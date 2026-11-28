@@ -35,8 +35,8 @@ tgagent = "tgagent.tui:main"
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "build>=1.2"]
 
 [project.urls]
-Homepage = "https://github.com/REPLACE_ME/telegram-agent-box"
-Issues = "https://github.com/REPLACE_ME/telegram-agent-box/issues"
+Homepage = "https://github.com/pmuhammadagus-byte/telegram-agent-box"
+Issues = "https://github.com/pmuhammadagus-byte/telegram-agent-box/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tgagent"]

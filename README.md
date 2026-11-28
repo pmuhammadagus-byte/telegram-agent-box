@@ -33,10 +33,10 @@ Selanjutnya, pilih salah satu:
 pip install telegram-agent-box
 
 # 2. langsung dari repo
-pip install "git+https://github.com/REPLACE_ME/telegram-agent-box.git"
+pip install "git+https://github.com/pmuhammadagus-byte/telegram-agent-box.git"
 
 # 3. dari checkout lokal
-git clone https://github.com/REPLACE_ME/telegram-agent-box.git
+git clone https://github.com/pmuhammadagus-byte/telegram-agent-box.git
 cd telegram-agent-box
 python -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
