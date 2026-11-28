@@ -1,5 +1,6 @@
 """Splash TUI: agent name, editable settings, tool list. Saves to .env."""
 
+import sys
 from pathlib import Path
 
 from tgagent import paths
@@ -121,18 +122,33 @@ class AgentApp(App):
         self.query_one("#status", Static).update("✓ tersimpan ke .env — restart untuk berlaku")
 
     def action_run_bot(self) -> None:
-        st = self.query_one("#status", Static)
-        st.update("menjalankan bot… (Ctrl+C/q untuk keluar)")
+        self.query_one("#status", Static).update("menjalankan bot… (Ctrl+C untuk keluar)")
         self.exit()
-        import asyncio
+        run_bot(self.values)
 
-        from tgagent.bot import main
 
-        try:
-            asyncio.run(main())
-        except KeyboardInterrupt:
-            pass
+def run_bot(values: dict[str, str]) -> None:
+    """The bot reads os.environ, so push the saved values in before importing it."""
+    import asyncio
+    import os
+
+    from tgagent.config import Settings
+
+    os.environ.update({k: v for k, v in values.items() if v})
+    try:
+        Settings().check()
+    except ValueError as e:
+        raise SystemExit(f"konfigurasi belum lengkap: {e}")
+    from tgagent.bot import main
+
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
 
 
 def main() -> None:
+    if "--bot" in sys.argv:  # tgagent --bot: run the bot without the splash
+        run_bot(load_env())
+        return
     AgentApp().run()

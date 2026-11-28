@@ -13,9 +13,17 @@ from tgagent import store
 from tgagent.agent import _split, run_agent
 from tgagent.config import Settings
 
-settings = Settings()
-bot = Bot(settings.TELEGRAM_BOT_TOKEN, default=DefaultBotProperties())
+# Created by setup() so importing (e.g. from the TUI) needs no token.
+settings: Settings | None = None
+bot: Bot | None = None
 dp = Dispatcher()
+
+
+def setup() -> None:
+    global settings, bot
+    if bot is None:
+        settings = Settings()
+        bot = Bot(settings.TELEGRAM_BOT_TOKEN, default=DefaultBotProperties())
 
 
 def _allowed(message: Message) -> bool:
@@ -89,4 +97,6 @@ async def handle_message(message: Message) -> None:
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    setup()
+    logger.info("agent running, sandbox %s", settings.SANDBOX_ROOT)
     await dp.start_polling(bot)

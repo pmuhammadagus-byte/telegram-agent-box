@@ -1,23 +1,14 @@
 import logging
-import os
 
 logger = logging.getLogger(__name__)
 
-# TEST_MODE=1 lets tests import the bot without a real token.
-if os.getenv("TEST_MODE") == "1":
-    os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST")
-    os.environ.setdefault("OPENAI_API_KEY", "test")
-
 from pydantic_ai import Agent  # noqa: E402
-from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool  # noqa: E402
 
 from tgagent import tools  # noqa: E402
 from tgagent.config import Settings  # noqa: E402
 
-settings = Settings()
-
-SYSTEM_PROMPT = f"""You are a coding and engineering agent on Telegram, working inside a Linux VM.
-Your sandbox root is {settings.SANDBOX_ROOT}; all paths are relative to it.
+SYSTEM_PROMPT = """You are a coding and engineering agent on Telegram, working inside a Linux VM.
+All paths are relative to the sandbox root; the bash tool always starts there.
 
 ## How you work
 - Work autonomously. The user gives a goal; you do all the steps. Do not ask for
@@ -37,16 +28,24 @@ Your sandbox root is {settings.SANDBOX_ROOT}; all paths are relative to it.
 Python 3.13, git, ripgrep available. Projects live under the sandbox root.
 """
 
-
-def _search_tool():
-    if settings.WEB_SEARCH == "exa":
-        from pydantic_ai.common_tools.exa import exa_search_tool
-
-        return exa_search_tool(max_results=5)
-    return duckduckgo_search_tool(max_results=5)
+_agent: Agent | None = None
 
 
-agent = Agent(settings.MODEL, system_prompt=SYSTEM_PROMPT, tools=[*tools.ALL, _search_tool()])
+def build(settings: Settings | None = None) -> Agent:
+    """Build the agent on first use, so importing needs neither token nor key."""
+    global _agent
+    if _agent is None:
+        settings = settings or Settings()
+        if settings.WEB_SEARCH == "exa":
+            from pydantic_ai.common_tools.exa import exa_search_tool
+
+            search = exa_search_tool(max_results=5)
+        else:
+            from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
+
+            search = duckduckgo_search_tool(max_results=5)
+        _agent = Agent(settings.MODEL, system_prompt=SYSTEM_PROMPT, tools=[*tools.ALL, search])
+    return _agent
 
 
 def _split(text: str, limit: int = 4000) -> list[str]:
@@ -55,7 +54,7 @@ def _split(text: str, limit: int = 4000) -> list[str]:
 
 async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -> str:
     try:
-        result = await agent.run(prompt, message_history=_to_msgs(history or []))
+        result = await build().run(prompt, message_history=_to_msgs(history or []))
         return str(result.output)
     except Exception:
         logger.exception("agent run failed")

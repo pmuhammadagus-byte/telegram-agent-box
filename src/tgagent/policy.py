@@ -10,8 +10,8 @@ from urllib.parse import urlparse
 from tgagent import paths
 from tgagent.config import Settings
 
-settings = Settings()
-ROOT = Path(settings.SANDBOX_ROOT).resolve()
+# Unvalidated on purpose: importing must not need a token, and tests retarget ROOT.
+ROOT = Path(Settings(validate=False).SANDBOX_ROOT)
 AUDIT = paths.AUDIT
 
 # Patterns rejected outright. Not a security boundary — the sandbox and git

@@ -20,15 +20,21 @@ class Settings:
     SANDBOX_ROOT: str
     ALLOWED_USER_IDS: set[int]
 
-    def __init__(self) -> None:
+    def __init__(self, validate: bool = True) -> None:
         self.TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
         self.OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
         self.ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
         self.EXA_API_KEY = os.getenv("EXA_API_KEY", "")
         self.MODEL = os.getenv("MODEL", "openai:gpt-4o")
         self.WEB_SEARCH = os.getenv("WEB_SEARCH", "duckduckgo").lower()
-        self.SANDBOX_ROOT = os.getenv("SANDBOX_ROOT", str(Path.home() / "tgagent-workspace"))
+        self.SANDBOX_ROOT = str(
+            Path(os.getenv("SANDBOX_ROOT", "~/tgagent-workspace")).expanduser().resolve()
+        )
         self.ALLOWED_USER_IDS = _int_set(os.getenv("ALLOWED_USER_IDS", ""))
+        if validate:
+            self.check()
+
+    def check(self) -> "Settings":
         if not self.TELEGRAM_BOT_TOKEN:
             raise ValueError("TELEGRAM_BOT_TOKEN is required")
         if not (self.OPENAI_API_KEY or self.ANTHROPIC_API_KEY):
@@ -43,3 +49,4 @@ class Settings:
             os.environ.setdefault("ANTHROPIC_API_KEY", self.ANTHROPIC_API_KEY)
         if self.EXA_API_KEY:
             os.environ.setdefault("EXA_API_KEY", self.EXA_API_KEY)
+        return self

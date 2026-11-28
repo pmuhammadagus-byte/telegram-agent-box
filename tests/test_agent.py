@@ -12,7 +12,7 @@ async def test_run_agent_uses_agent(monkeypatch):
             assert "message_history" in kw
             return FakeResult()
 
-    monkeypatch.setattr(agent_mod, "agent", FakeAgent())
+    monkeypatch.setattr(agent_mod, "_agent", FakeAgent())
     assert await run_agent("hello") == "hi there"
 
 
@@ -27,7 +27,7 @@ async def test_run_agent_falls_back_on_error(monkeypatch):
         async def run(self, *a, **kw):
             raise RuntimeError("llm down")
 
-    monkeypatch.setattr(agent_mod, "agent", Boom())
+    monkeypatch.setattr(agent_mod, "_agent", Boom())
     out = await run_agent("hi")
     assert "error" in out.lower()
 

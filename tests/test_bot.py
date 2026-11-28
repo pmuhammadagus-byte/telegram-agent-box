@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -10,7 +11,8 @@ import tgagent.bot as bot_mod
 def _owner(monkeypatch):
     """Handlers assume an owner exists; individual tests override as needed."""
     monkeypatch.setattr(store, "get_owner", lambda: 1)
-    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", {1})
+    monkeypatch.setattr(bot_mod, "settings", SimpleNamespace(ALLOWED_USER_IDS={1}, SANDBOX_ROOT="/tmp"))
+    monkeypatch.setattr(bot_mod, "bot", SimpleNamespace())
 
 
 def make_message(text=None, user_id=1):
