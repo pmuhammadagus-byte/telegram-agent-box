@@ -1,0 +1,183 @@
+"""Agent tools. Every filesystem access goes through policy.resolve()."""
+
+import asyncio
+import re
+import time
+from collections.abc import Awaitable, Callable
+from functools import wraps
+
+import httpx
+
+from tgagent import policy
+
+BASH_TIMEOUT = 120
+OUT_MAX = 8000
+
+
+def _trim(s: str, limit: int = OUT_MAX) -> str:
+    if len(s) <= limit:
+        return s
+    head = s[: limit // 2]
+    tail = s[-(limit // 2) :]
+    return f"{head}\n...<{len(s) - limit} chars trimmed>...\n{tail}"
+
+
+def _logged(name: str):
+    """Audit every tool call without repeating the boilerplate 9 times."""
+
+    def deco(fn: Callable[..., Awaitable[str]]):
+        @wraps(fn)
+        async def wrapper(**kwargs):
+            t0 = time.monotonic()
+            try:
+                out = await fn(**kwargs)
+                policy.audit(name, kwargs, "ok", int((time.monotonic() - t0) * 1000))
+                return out
+            except policy.PolicyError as e:
+                policy.audit(name, kwargs, f"blocked: {e}", int((time.monotonic() - t0) * 1000))
+                return f"ERROR: {e}"
+            except Exception as e:
+                policy.audit(name, kwargs, f"error: {e}", int((time.monotonic() - t0) * 1000))
+                return f"ERROR: {type(e).__name__}: {e}"
+
+        return wrapper
+
+    return deco
+
+
+@_logged("read_file")
+async def read_file(path: str, start: int = 1, end: int = 0) -> str:
+    """Read a text file inside the sandbox. start/end are 1-based lines; end=0 means to EOF."""
+    p = policy.resolve(path)
+    lines = p.read_text(errors="replace").splitlines()
+    end = end or len(lines)
+    chunk = lines[max(start - 1, 0) : end]
+    numbered = "\n".join(f"{i + start:>5}\t{ln}" for i, ln in enumerate(chunk))
+    return _trim(numbered) or "(empty file)"
+
+
+@_logged("write_file")
+async def write_file(path: str, content: str) -> str:
+    """Create or overwrite a file inside the sandbox."""
+    p = policy.resolve(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content)
+    return f"wrote {len(content)} chars to {policy.rel(p)}"
+
+
+@_logged("edit_file")
+async def edit_file(path: str, old: str, new: str) -> str:
+    """Replace an exact, unique occurrence of `old` with `new`. Fails if not exactly one match."""
+    p = policy.resolve(path)
+    text = p.read_text()
+    n = text.count(old)
+    if n != 1:
+        return f"ERROR: `old` matched {n} times in {policy.rel(p)}; must match exactly once"
+    p.write_text(text.replace(old, new, 1))
+    return f"edited {policy.rel(p)}"
+
+
+@_logged("list_dir")
+async def list_dir(path: str = ".") -> str:
+    """List directory entries (dirs end with /)."""
+    p = policy.resolve(path)
+    entries = sorted(p.iterdir(), key=lambda e: (not e.is_dir(), e.name))
+    return "\n".join(e.name + ("/" if e.is_dir() else "") for e in entries[:200]) or "(empty)"
+
+
+@_logged("glob")
+async def glob(pattern: str, path: str = ".") -> str:
+    """Find files matching a glob pattern, e.g. '**/*.py'."""
+    p = policy.resolve(path)
+    hits = [policy.rel(f) for f in list(p.glob(pattern))[:200]]
+    return "\n".join(hits) or "(no matches)"
+
+
+@_logged("grep")
+async def grep(pattern: str, path: str = ".", glob_filter: str = "") -> str:
+    """Search file contents with ripgrep. glob_filter e.g. '*.py'."""
+    p = policy.resolve(path)
+    cmd = ["rg", "-n", "--no-heading", "-m", "50", pattern]
+    if glob_filter:
+        cmd += ["-g", glob_filter]
+    cmd.append(str(p))
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), 30)
+    except TimeoutError:
+        proc.kill()
+        return "ERROR: grep timed out after 30s"
+    body = (out + err).decode(errors="replace").replace(str(policy.ROOT) + "/", "")
+    return _trim(body.strip()) or "(no matches)"
+
+
+@_logged("symbols")
+async def symbols(path: str = ".") -> str:
+    """List Python function/class definitions (name + file:line) via ripgrep."""
+    p = policy.resolve(path)
+    proc = await asyncio.create_subprocess_exec(
+        "rg", "-n", "--no-heading", r"^(class |def |async def )", str(p),
+        stdout=asyncio.subprocess.PIPE,
+    )
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), 30)
+    except TimeoutError:
+        proc.kill()
+        return "ERROR: symbols timed out after 30s"
+    body = out.decode(errors="replace").replace(str(policy.ROOT) + "/", "")
+    return _trim(body.strip()[:OUT_MAX * 2]) or "(no definitions)"
+
+
+@_logged("bash")
+async def bash(command: str, cwd: str = ".") -> str:
+    """Run a shell command in the sandbox. 120s timeout. Blocked commands return an error."""
+    policy.check_command(command)
+    p = policy.resolve(cwd)
+    if not policy.have_bwrap():
+        return "ERROR: bubblewrap is not installed; bash is disabled for safety"
+    proc = await asyncio.create_subprocess_exec(
+        *policy.bwrap_argv(),
+        "/bin/bash",
+        "-c",
+        command,
+        cwd=str(p),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+        start_new_session=True,
+    )
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), BASH_TIMEOUT)
+    except TimeoutError:
+        proc.kill()
+        return f"ERROR: timed out after {BASH_TIMEOUT}s"
+    return _trim(f"exit={proc.returncode}\n{out.decode(errors='replace')}")
+
+
+@_logged("web_fetch")
+async def web_fetch(url: str) -> str:
+    """Fetch a URL and return its text (HTML tags stripped), truncated."""
+    if not url.startswith(("http://", "https://")):
+        return "ERROR: url must start with http:// or https://"
+    policy.check_url(url)
+    async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
+        # follow redirects by hand so every hop is re-checked
+        for _ in range(5):
+            r = await c.get(url, headers={"User-Agent": "Mozilla/5.0 telegram-agent"})
+            if r.is_redirect and r.headers.get("location"):
+                url = str(httpx.URL(url).join(r.headers["location"]))
+                policy.check_url(url)
+                continue
+            break
+    text = r.text
+    if "<html" in text[:500].lower():
+        text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", text, flags=re.S | re.I)
+        text = re.sub(r"<[^>]+>", " ", text)
+        text = re.sub(r"\s+", " ", text)
+    return _trim(f"status={r.status_code}\n{text.strip()}")
+
+
+ALL = [
+    read_file, write_file, edit_file, list_dir, glob, grep, symbols, bash, web_fetch,
+]

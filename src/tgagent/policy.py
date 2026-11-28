@@ -1,0 +1,117 @@
+"""Sandbox path resolution, destructive-command denylist, and audit log."""
+
+import json
+import re
+import shutil
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+from tgagent import paths
+from tgagent.config import Settings
+
+settings = Settings()
+ROOT = Path(settings.SANDBOX_ROOT).resolve()
+AUDIT = paths.AUDIT
+
+# Patterns rejected outright. Not a security boundary — the sandbox and git
+# are. This catches the usual footguns before they run.
+DENY = [
+    re.compile(r"rm\s+-[a-zA-Z]*r[a-zA-Z]*\s+(/|~|\$HOME)(\s|$)"),
+    re.compile(r"rm\s+-[a-zA-Z]*f[a-zA-Z]*\s+(/|~|\$HOME)(\s|$)"),
+    re.compile(r"\bmkfs"),
+    re.compile(r"\bdd\b[^|]*of=/dev/"),
+    re.compile(r"\b(shutdown|reboot|halt|poweroff)\b"),
+    re.compile(r"\binit\s+0\b"),
+    re.compile(r":\s*\(\s*\)\s*\{"),
+    re.compile(r"git\s+push\b[^|]*\s(--force|-f)(\s|$)"),
+    re.compile(r"git\s+reset\s+--hard"),
+    re.compile(r"git\s+clean\s+-[a-zA-Z]*f[a-zA-Z]*d"),
+    re.compile(r">\s*/dev/sd[a-z]"),
+    re.compile(r">\s*/etc/"),
+]
+
+
+class PolicyError(Exception):
+    """Raised to the agent as a tool error."""
+
+
+def resolve(path: str) -> Path:
+    """Resolve `path` (relative to sandbox root) and refuse anything outside."""
+    p = Path(path)
+    p = (p if p.is_absolute() else ROOT / p).resolve()
+    if not p.is_relative_to(ROOT):
+        raise PolicyError(f"path outside sandbox {ROOT}: {path}")
+    return p
+
+
+def rel(p: Path) -> str:
+    return str(p.relative_to(ROOT)) or "."
+
+
+def have_bwrap() -> bool:
+    return shutil.which("bwrap") is not None
+
+
+def bwrap_argv() -> list[str]:
+    """Mount namespace for bash: sandbox root rw, system dirs read-only,
+    everything else (including home directories) absent."""
+    # No --unshare-pid: mounting a fresh /proc needs privileges this account
+    # lacks. Mount namespace alone still hides every path not bound below.
+    args = ["bwrap", "--die-with-parent", "--new-session", "--clearenv"]
+    args += ["--ro-bind", "/usr", "/usr"]
+    for link, target in (("/bin", "usr/bin"), ("/sbin", "usr/sbin"),
+                         ("/lib", "usr/lib"), ("/lib64", "usr/lib64")):
+        args += ["--symlink", target, link]
+    # /etc itself is never bound (it holds shadow); only what tools need.
+    for f in ("/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/ssl",
+              "/etc/ca-certificates", "/etc/passwd", "/etc/group", "/etc/localtime"):
+        if Path(f).exists():
+            args += ["--ro-bind", f, f]
+    args += [
+        "--proc", "/proc",
+        "--dev", "/dev",
+        "--tmpfs", "/tmp",
+        "--bind", str(ROOT), str(ROOT),
+        "--setenv", "HOME", "/tmp",
+        "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
+        "--setenv", "SANDBOX_ROOT", str(ROOT),
+        "--chdir", str(ROOT),
+    ]
+    return args
+
+
+def check_command(cmd: str) -> None:
+    for pat in DENY:
+        if pat.search(cmd):
+            raise PolicyError(
+                f"command blocked by denylist ({pat.pattern}). "
+                "Try a safer approach or a different command."
+            )
+
+
+# Cloud metadata endpoints. Everything else — including private LAN addresses —
+# is allowed by user decision. These two never serve a legitimate coding task
+# and hand out instance credentials.
+_METADATA_HOSTS = {"169.254.169.254", "metadata.google.internal", "metadata"}
+
+
+def check_url(url: str) -> None:
+    host = urlparse(url).hostname or ""
+    if host in _METADATA_HOSTS:
+        raise PolicyError(f"cloud metadata endpoint blocked: {host}")
+
+
+def audit(tool: str, args: dict, outcome: str, ms: int) -> None:
+    row = {
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "tool": tool,
+        "args": {k: str(v)[:200] for k, v in args.items()},
+        "outcome": outcome[:300],
+        "ms": ms,
+    }
+    try:
+        with AUDIT.open("a") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError:
+        pass

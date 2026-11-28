@@ -1,0 +1,45 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def _int_set(raw: str) -> set[int]:
+    return {int(x) for x in raw.replace(" ", "").split(",") if x}
+
+
+class Settings:
+    TELEGRAM_BOT_TOKEN: str
+    OPENAI_API_KEY: str
+    ANTHROPIC_API_KEY: str
+    EXA_API_KEY: str
+    MODEL: str
+    WEB_SEARCH: str
+    SANDBOX_ROOT: str
+    ALLOWED_USER_IDS: set[int]
+
+    def __init__(self) -> None:
+        self.TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+        self.OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+        self.ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+        self.EXA_API_KEY = os.getenv("EXA_API_KEY", "")
+        self.MODEL = os.getenv("MODEL", "openai:gpt-4o")
+        self.WEB_SEARCH = os.getenv("WEB_SEARCH", "duckduckgo").lower()
+        self.SANDBOX_ROOT = os.getenv("SANDBOX_ROOT", str(Path.home() / "tgagent-workspace"))
+        self.ALLOWED_USER_IDS = _int_set(os.getenv("ALLOWED_USER_IDS", ""))
+        if not self.TELEGRAM_BOT_TOKEN:
+            raise ValueError("TELEGRAM_BOT_TOKEN is required")
+        if not (self.OPENAI_API_KEY or self.ANTHROPIC_API_KEY):
+            raise ValueError("OPENAI_API_KEY or ANTHROPIC_API_KEY is required")
+        if self.WEB_SEARCH not in ("duckduckgo", "exa"):
+            raise ValueError("WEB_SEARCH must be duckduckgo or exa")
+        if self.WEB_SEARCH == "exa" and not self.EXA_API_KEY:
+            raise ValueError("WEB_SEARCH=exa requires EXA_API_KEY")
+        if self.OPENAI_API_KEY:
+            os.environ.setdefault("OPENAI_API_KEY", self.OPENAI_API_KEY)
+        if self.ANTHROPIC_API_KEY:
+            os.environ.setdefault("ANTHROPIC_API_KEY", self.ANTHROPIC_API_KEY)
+        if self.EXA_API_KEY:
+            os.environ.setdefault("EXA_API_KEY", self.EXA_API_KEY)

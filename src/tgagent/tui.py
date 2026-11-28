@@ -1,0 +1,138 @@
+"""Splash TUI: agent name, editable settings, tool list. Saves to .env."""
+
+from pathlib import Path
+
+from tgagent import paths
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Vertical
+from textual.widgets import Footer, Input, Label, ListItem, ListView, Static
+
+ENV = paths.ENV
+
+FIELDS = [
+    ("MODEL", "Model"),
+    ("WEB_SEARCH", "Web search"),
+    ("TELEGRAM_BOT_TOKEN", "Telegram token"),
+    ("EXA_API_KEY", "Exa API key"),
+    ("SANDBOX_ROOT", "Sandbox root"),
+]
+
+TOOLS = [
+    ("read_file", "baca file (range baris)"),
+    ("write_file", "tulis file"),
+    ("edit_file", "replace presisi"),
+    ("list_dir", "daftar direktori"),
+    ("glob", "cari file"),
+    ("grep", "cari isi file"),
+    ("symbols", "daftar def/class"),
+    ("bash", "jalankan perintah"),
+    ("web_fetch", "ambil URL"),
+    ("web_search", "pencarian web"),
+]
+
+
+def load_env() -> dict[str, str]:
+    out: dict[str, str] = {}
+    if ENV.exists():
+        for line in ENV.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip()
+    return out
+
+
+def save_env(values: dict[str, str], existing: dict[str, str]) -> None:
+    merged = {**existing, **{k: v for k, v in values.items() if v}}
+    ENV.write_text("".join(f"{k}={v}\n" for k, v in merged.items()))
+
+
+class SettingsItem(ListItem):
+    def __init__(self, key: str, label: str, value: str) -> None:
+        super().__init__(Label(f"{label:<16} {value or '(belum diisi)'}"))
+        self.key, self.label, self.value = key, label, value
+
+
+class AgentApp(App):
+    CSS = """
+    Screen { background: $surface; }
+    #title { text-align: center; color: $accent; text-style: bold; padding: 1 0; }
+    #sub { text-align: center; color: $text-muted; padding-bottom: 1; }
+    .hdr { color: $accent; text-style: bold; padding-top: 1; }
+    #status { color: $success; padding-top: 1; }
+    #editor { display: none; }
+    ListView { height: auto; max-height: 12; }
+    """
+    BINDINGS = [
+        Binding("q", "quit", "keluar"),
+        Binding("s", "save", "simpan"),
+        Binding("r", "run_bot", "jalankan bot"),
+    ]
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.values = load_env()
+        self.original = dict(self.values)
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static("T E L E G R A M   A G E N T", id="title")
+            sandbox = self.values.get("SANDBOX_ROOT", str(Path.home() / "tgagent-workspace"))
+            yield Static(f"engineering agent · {sandbox}", id="sub")
+            yield Static("─── Settings ───", classes="hdr")
+            yield ListView(
+                *[SettingsItem(k, lbl, self.values.get(k, "")) for k, lbl in FIELDS],
+                id="settings",
+            )
+            yield Static("─── Tools ───", classes="hdr")
+            yield ListView(
+                *[ListItem(Label(f"{n:<12} {d}")) for n, d in TOOLS], id="tools"
+            )
+            yield Input(placeholder="nilai baru, Enter simpan / Esc batal", id="editor")
+            yield Static("", id="status")
+            yield Footer()
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        if event.list_view.id != "settings":
+            return
+        item = event.item
+        if isinstance(item, SettingsItem):
+            ed = self.query_one("#editor", Input)
+            ed.value = item.value
+            ed.display = True
+            ed.focus()
+            self._editing = item
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        item = getattr(self, "_editing", None)
+        if item is None:
+            return
+        self.values[item.key] = event.value
+        item.value = event.value
+        item.query_one(Label).update(f"{item.label:<16} {event.value or '(belum diisi)'}")
+        event.input.display = False
+        self._editing = None
+        self.query_one("#settings", ListView).focus()
+
+    def action_save(self) -> None:
+        save_env(self.values, self.original)
+        self.original = dict(self.values)
+        self.query_one("#status", Static).update("✓ tersimpan ke .env — restart untuk berlaku")
+
+    def action_run_bot(self) -> None:
+        st = self.query_one("#status", Static)
+        st.update("menjalankan bot… (Ctrl+C/q untuk keluar)")
+        self.exit()
+        import asyncio
+
+        from tgagent.bot import main
+
+        try:
+            asyncio.run(main())
+        except KeyboardInterrupt:
+            pass
+
+
+def main() -> None:
+    AgentApp().run()

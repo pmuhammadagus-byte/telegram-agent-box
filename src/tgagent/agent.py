@@ -1,0 +1,74 @@
+import logging
+import os
+
+logger = logging.getLogger(__name__)
+
+# TEST_MODE=1 lets tests import the bot without a real token.
+if os.getenv("TEST_MODE") == "1":
+    os.environ.setdefault("TELEGRAM_BOT_TOKEN", "123456:TEST")
+    os.environ.setdefault("OPENAI_API_KEY", "test")
+
+from pydantic_ai import Agent  # noqa: E402
+from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool  # noqa: E402
+
+from tgagent import tools  # noqa: E402
+from tgagent.config import Settings  # noqa: E402
+
+settings = Settings()
+
+SYSTEM_PROMPT = f"""You are a coding and engineering agent on Telegram, working inside a Linux VM.
+Your sandbox root is {settings.SANDBOX_ROOT}; all paths are relative to it.
+
+## How you work
+- Work autonomously. The user gives a goal; you do all the steps. Do not ask for
+  permission, do not ask which tool to use, do not narrate your plan and wait.
+- Read before you write. Never edit a file you have not read in this conversation.
+- For bugs: reproduce first (write or run a failing test), then fix, then re-run
+  to prove it. Never say "fixed" or "works" without command output showing it.
+- After changing code, run the relevant tests. Show the real output.
+- Prefer edit_file over write_file for existing files. Prefer bash for tests,
+  git, package installs, builds.
+- If a tool returns ERROR, read it and try a different approach. Do not repeat
+  the same failing call.
+- Keep replies short: what you did, the evidence, what is left. No essays.
+- Reply in the user's language.
+
+## Environment
+Python 3.13, git, ripgrep available. Projects live under the sandbox root.
+"""
+
+
+def _search_tool():
+    if settings.WEB_SEARCH == "exa":
+        from pydantic_ai.common_tools.exa import exa_search_tool
+
+        return exa_search_tool(max_results=5)
+    return duckduckgo_search_tool(max_results=5)
+
+
+agent = Agent(settings.MODEL, system_prompt=SYSTEM_PROMPT, tools=[*tools.ALL, _search_tool()])
+
+
+def _split(text: str, limit: int = 4000) -> list[str]:
+    return [text[i : i + limit] for i in range(0, len(text), limit)] or [""]
+
+
+async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -> str:
+    try:
+        result = await agent.run(prompt, message_history=_to_msgs(history or []))
+        return str(result.output)
+    except Exception:
+        logger.exception("agent run failed")
+        return "Maaf, terjadi error saat memproses. Coba lagi."
+
+
+def _to_msgs(history: list[tuple[str, str]]):
+    from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
+
+    out = []
+    for role, content in history:
+        if role == "user":
+            out.append(ModelRequest(parts=[UserPromptPart(content=content)]))
+        else:
+            out.append(ModelResponse(parts=[TextPart(content=content)]))
+    return out

@@ -1,0 +1,53 @@
+from unittest.mock import AsyncMock
+
+import pytest
+
+import tgagent.store as store
+import tgagent.bot as bot_mod
+
+
+@pytest.fixture(autouse=True)
+def _owner(monkeypatch):
+    """Handlers assume an owner exists; individual tests override as needed."""
+    monkeypatch.setattr(store, "get_owner", lambda: 1)
+    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", {1})
+
+
+def make_message(text=None, user_id=1):
+    m = AsyncMock()
+    m.text = text
+    m.from_user.id = user_id
+    m.chat.id = 99
+    return m
+
+
+async def test_start():
+    m = make_message()
+    await bot_mod.cmd_start(m)
+    m.answer.assert_awaited_once()
+
+
+async def test_non_text_rejected():
+    m = make_message(text=None)
+    await bot_mod.handle_message(m)
+    assert "teks" in m.answer.await_args.args[0]
+
+
+async def test_message_flow(monkeypatch):
+    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", {1})
+    monkeypatch.setattr(store, "get_owner", lambda: 1)
+    monkeypatch.setattr(bot_mod, "run_agent", AsyncMock(return_value="reply"))
+    monkeypatch.setattr(store, "history", lambda cid: [("user", "old")])
+    added = []
+    monkeypatch.setattr(store, "add", lambda cid, role, c: added.append((role, c)))
+    m = make_message(text="hi")
+    await bot_mod.handle_message(m)
+    assert m.answer.await_args.args[0] == "reply"
+    assert added == [("user", "hi"), ("assistant", "reply")]
+
+
+async def test_allowlist_blocks(monkeypatch):
+    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", {42})
+    m = make_message(text="hi", user_id=1)
+    await bot_mod.handle_message(m)
+    assert m.answer.await_args.args[0] == "Not authorized."
