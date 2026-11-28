@@ -124,11 +124,10 @@ Disimpan di `~/.tgagent/.env` (ubah lewat TUI). Override lokasi dengan
 
 ```bash
 pip install -e ".[dev]"
-TEST_MODE=1 pytest -q
+pytest -q
 python -m build --wheel
 ```
 
-`TEST_MODE=1` menyuntik token palsu supaya test jalan tanpa kredensial.
 
 ## Lisensi
 
