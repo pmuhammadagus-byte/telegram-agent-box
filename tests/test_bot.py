@@ -55,6 +55,32 @@ async def test_allowlist_blocks(monkeypatch):
     assert "/auth" in m.answer.await_args.args[0]
 
 
+async def test_owner_auto_allowed(monkeypatch):
+    """Owner must not be rejected as an un-authed stranger."""
+    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", set())
+    monkeypatch.setattr(store, "get_owner", lambda: 1)
+    monkeypatch.setattr(store, "is_authed", lambda uid: False)
+    monkeypatch.setattr(bot_mod, "run_agent", AsyncMock(return_value="reply"))
+    monkeypatch.setattr(store, "history", lambda cid: [])
+    monkeypatch.setattr(store, "add", lambda *a: None)
+    m = make_message(text="hi", user_id=1)
+    await bot_mod.handle_message(m)
+    assert m.answer.await_args.args[0] == "reply"
+
+
+async def test_reset_requires_auth(monkeypatch):
+    """An unauthorized user must not be able to wipe the owner's history."""
+    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", set())
+    monkeypatch.setattr(store, "get_owner", lambda: 1)
+    monkeypatch.setattr(store, "is_authed", lambda uid: False)
+    cleared = []
+    monkeypatch.setattr(store, "clear", lambda cid: cleared.append(cid))
+    m = make_message(user_id=999)
+    await bot_mod.cmd_reset(m)
+    assert cleared == []
+    assert "Akses ditolak" in m.answer.await_args.args[0]
+
+
 async def test_auth_code(monkeypatch):
     monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", set())
     monkeypatch.setattr(bot_mod.settings, "AUTH_CODE", "rahasia123", raising=False)

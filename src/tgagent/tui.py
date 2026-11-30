@@ -32,7 +32,7 @@ TOOLS = [
     ("symbols", "daftar def/class"),
     ("bash", "jalankan perintah"),
     ("web_fetch", "ambil URL"),
-    ("web_search", "pencarian web"),
+    ("web_search", "pencarian web (duckduckgo/exa)"),
 ]
 
 

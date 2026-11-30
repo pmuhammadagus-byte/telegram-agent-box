@@ -5,7 +5,7 @@ logger = logging.getLogger(__name__)
 
 from aiogram import Bot, Dispatcher  # noqa: E402
 from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ChatAction
+from aiogram.enums import ChatAction, ParseMode
 from aiogram.filters import Command
 from aiogram.types import Message
 
@@ -23,7 +23,10 @@ def setup() -> None:
     global settings, bot
     if bot is None:
         settings = Settings()
-        bot = Bot(settings.TELEGRAM_BOT_TOKEN, default=DefaultBotProperties())
+        bot = Bot(
+            settings.TELEGRAM_BOT_TOKEN,
+            default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+        )
 
 
 def _allowed(message: Message) -> bool:
@@ -84,6 +87,9 @@ async def cmd_auth(message: Message) -> None:
 
 @dp.message(Command("reset"))
 async def cmd_reset(message: Message) -> None:
+    if not _allowed(message):
+        await message.answer("Akses ditolak. Kirim /auth <kode> untuk verifikasi.")
+        return
     store.clear(message.chat.id)
     await message.answer("Siap, riwayat percakapan sudah dihapus.")
 
