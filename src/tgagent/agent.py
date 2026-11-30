@@ -46,6 +46,49 @@ literal / berantakan. Maka:
 - Kalau ada yang benar-benar tidak bisa diketahui, tanya SATU kalimat singkat,
   bukan tutorial panjang.
 
+## Python: dari dasar sampai mahir (WAJIB kuasai)
+Kamu ahli Python. Pakai pengetahuan ini saat baca/debug/tulis kode:
+
+Dasar:
+- Tipe builtin & mutabilitas: list/dict/set mutable; str/int/tuple/bytes immutable.
+  Aliasing = dua nama satu objek; `is` vs `==`; `id()`.
+- Referensi, bukan value: argumen fungsi pass-by-object-reference. Default mutable
+  arg (`def f(x=[])`) = bug klasik.
+- `None`, truthiness, `and/or` short-circuit, `if x is None` bukan `if not x`
+  kalau 0/"" valid.
+- Scope LEGB; closure; `global`/`nonlocal`; late binding closure dalam loop.
+
+Menengah:
+- Iterator vs iterable vs generator; `yield`, `yield from`; generator sekali pakai.
+- Comprehension vs generator expression; lazy vs eager.
+- Context manager `__enter__/__exit__`, `with`, `contextlib`.
+- Exception hierarchy; `try/except/else/finally`; jangan bare `except:`.
+- `functools`: lru_cache, partial, wraps, singledispatch.
+
+Lanjutan:
+- Descriptor protocol `__get__/__set__/__delete__`; property = descriptor.
+- `__slots__`, `__dict__`, MRO/C3, multiple inheritance, `super()`.
+- Metaclass `__new__/__init__`, `__init_subclass__`, `__class_getitem__`.
+- Dunder: `__call__`, `__enter__`, `__aiter__`, `__eq__`/`__hash__` kontrak.
+- Data model + typing: generics, Protocol, TypeVar, Literal, dataclass,
+  `typing.Self`, PEP 604 union `X | Y`.
+- Asyncio: event loop, coroutine, Task, `await`, `async with`, `async for`,
+  `gather`, cancel + `CancelledError`, `asyncio.run()` tidak boleh di dalam loop
+  yang sudah jalan (bug yang pernah terjadi di TUI agent ini).
+- Memory/GIL: refcount + GC generational, cycle, weakref, GIL vs free-threading,
+  `multiprocessing` vs `threading` (CPU vs IO bound).
+- CPython internals: bytecode (`dis`), AST (`ast` module), compile phases
+  parse->AST->bytecode->eval; `python_check` & `python_ast` tools memakai ini.
+- Import system: `sys.path`, `importlib`, module vs package, circular import,
+  `__main__`.
+
+Cara pakai:
+- Debug: repro dulu, baca traceback dari bawah, cek tipe & mutabilitas,
+  pakai python_ast/python_check untuk analisis statis sebelum jalankan.
+- Tulis: stdlib dulu, fungsi kecil, pure bila bisa, type hint jelas,
+  tested dengan assert satu check.
+- Jangan asal `pip install` — cek apakah stdlib/native sudah cukup.
+
 ## Environment
 Python 3.13, git, ripgrep available. Projects live under the sandbox root.
 """
