@@ -4,6 +4,8 @@ Agent teknik di chat Telegram. Kamu beri tujuan, dia yang kerjakan: baca dan
 ubah file, jalankan perintah dan test, cari di web — lalu balas dengan bukti
 output, bukan klaim.
 
+Satu perintah jalan: `tgagent --bot` (baca setting dari `~/.tgagent/.env`).
+
 ```
 Kamu:  "repo di cs-bot rusak setelah upgrade, cari penyebabnya dan perbaiki"
 Bot:   1. list_dir cs-bot-prod
@@ -44,22 +46,29 @@ pip install -e ".[dev]"
 
 ## Menjalankan
 
+Dua cara:
+
 ```bash
-tgagent
+tgagent          # TUI: isi setting, tekan r untuk jalankan bot
+tgagent --bot    # langsung jalan tanpa TUI (baca ~/.tgagent/.env)
 ```
 
 TUI terbuka. Isi:
 
 | Kolom | Isi |
 |---|---|
-| Model | `openai:gpt-4o` atau `anthropic:claude-sonnet-5-5` |
+| Model | `openai:gpt-4o`, `openai:<nama>` (via `OPENAI_BASE_URL`), atau `anthropic:claude-sonnet-5-5` |
+| OpenAI API key | key untuk provider OpenAI-compatible |
+| API base URL | endpoint OpenAI-compatible (mis. `https://api.tokenobral.my.id/v1`) |
 | Web search | `duckduckgo` (tanpa key) atau `exa` (butuh `EXA_API_KEY`) |
 | Telegram token | dari [@BotFather](https://t.me/BotFather) |
+| Auth code | kode untuk `/auth` (lihat bawah) |
 | Exa API key | opsional |
 | Sandbox root | folder yang boleh disentuh agent, default `~/tgagent-workspace` |
 
 Tekan `s` untuk menyimpan, `r` untuk menjalankan bot. Perubahan setting
-berlaku setelah restart.
+berlaku setelah restart. (`r` menjalankan bot setelah TUI ditutup — aman dari
+`asyncio.run()` di dalam event loop Textual.)
 
 **Ambil token**: kirim `/newbot` ke @BotFather, ikuti instruksinya.
 **Ambil API key**: [OpenAI](https://platform.openai.com/api-keys) atau
@@ -68,9 +77,15 @@ berlaku setelah restart.
 ### Pemilik bot
 
 Setelah bot jalan, **kirim pesan pertama dari akunmu**. Pengirim pertama
-menjadi pemilik dan dicatat di log; pesan dari orang lain setelah itu ditolak.
+menjadi pemilik, dan pemilik selalu diizinkan (tidak perlu `/auth`). Pesan dari
+orang lain setelah itu ditolak sampai mereka kirim `/auth <kode>` yang benar.
+
 Untuk menetapkan pemilik lebih dulu, isi `ALLOWED_USER_IDS` (ID numerik
-Telegram-mu, misalnya dari [@userinfobot](https://t.me/userinfobot)).
+Telegram-mu, misalnya dari [@userinfobot](https://t.me/userinfobot)). Kalau
+`ALLOWED_USER_IDS` diisi, hanya ID di dalamnya yang dilayani.
+
+`/start`, `/help`, dan `/auth` boleh dipakai siapa saja; `/reset` dan pesan
+biasa hanya untuk pengguna yang diizinkan.
 
 ## Perintah bot
 
