@@ -52,7 +52,7 @@ def build(settings: Settings | None = None) -> Agent:
         if settings.WEB_SEARCH == "exa":
             from pydantic_ai.common_tools.exa import exa_search_tool
 
-            search = exa_search_tool(max_results=5)
+            search = exa_search_tool(api_key=settings.EXA_API_KEY, num_results=5)
         else:
             from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
 
