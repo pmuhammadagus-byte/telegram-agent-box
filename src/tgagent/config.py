@@ -20,6 +20,7 @@ class Settings:
     GITHUB_USER: str
     AUTO_LEARN: bool
     SCIENCE_RESEARCH: bool
+    FAST_MODE: bool
 
     @staticmethod
     def _int_set(raw: str) -> set[int]:
@@ -41,6 +42,7 @@ class Settings:
         self.GITHUB_USER = os.getenv("GITHUB_USER", "pmuhammadagus-byte")
         self.AUTO_LEARN = os.getenv("AUTO_LEARN", "1") not in ("0", "false", "no")
         self.SCIENCE_RESEARCH = os.getenv("SCIENCE_RESEARCH", "1") not in ("0", "false", "no")
+        self.FAST_MODE = os.getenv("FAST_MODE", "1") not in ("0", "false", "no")
         if validate:
             self.check()
 

@@ -258,8 +258,9 @@ async def science_research(topic: str) -> str:
     from tgagent import agent
     from tgagent.config import Settings
 
-    if not Settings(validate=False).SCIENCE_RESEARCH:
-        return "science research disabled"
+    settings = Settings(validate=False)
+    if not settings.SCIENCE_RESEARCH or settings.FAST_MODE:
+        return "mode cepat: riset sains dinonaktifkan (set FAST_MODE=0 untuk aktifkan)"
     if not topic.strip():
         return "ERROR: empty topic"
     result = await agent.build_science().run(topic)
