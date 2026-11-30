@@ -214,6 +214,48 @@ PELAJARAN YANG PERNAH KAMU SIMPAN (pakai bila relevan):
 PESAN USER: {prompt}"""
 
 
+LEARN_PROMPT = """Dari interaksi ini, ekstrak SATU pelajaran singkat (maks 1 kalimat) yang
+berguna untuk sesi berikutnya: pola bug, preferensi user, atau pendekatan yang
+berhasil. Jawab HANYA kalimatnya, tanpa penjelasan. Kalau tidak ada yang
+bermanfaat, jawab: TIDAK_ADA.
+
+PESAN USER: {prompt}
+JAWABAN AGEN: {reply}"""
+
+
+async def _auto_learn(prompt: str, reply: str) -> None:
+    """Extract a durable lesson after every successful run, without being asked."""
+    import asyncio
+
+    from tgagent import paths
+    from tgagent.config import Settings
+
+    try:
+        if not Settings(validate=False).AUTO_LEARN:
+            return
+        from pydantic_ai import Agent
+
+        settings = Settings(validate=False)
+        learner = Agent(_model(settings), system_prompt=(
+            "Ekstrak SATU pelajaran singkat (maks 1 kalimat) dari interaksi. "
+            "Jawab HANYA kalimatnya. Kalau tak ada yang bermanfaat, jawab: TIDAK_ADA."
+        ))
+        resp = await learner.run(
+            LEARN_PROMPT.format(prompt=prompt[-500:], reply=reply[-500:])
+        )
+        text = str(resp.output).strip()
+        if not text or "TIDAK_ADA" in text.upper() or len(text) > 300:
+            return
+        existing = paths.LESSONS.read_text() if paths.LESSONS.exists() else ""
+        if text in existing:
+            return
+        with paths.LESSONS.open("a") as f:
+            f.write(f"- {text}\n")
+        logger.info("auto-learned: %s", text[:100])
+    except Exception:
+        logger.exception("auto-learn failed")
+
+
 async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -> str:
     try:
         from tgagent import paths
@@ -225,7 +267,11 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -
             prompt=prompt,
         )
         result = await build().run(ctx, message_history=_to_msgs(history or []))
-        return str(result.output)
+        reply = str(result.output)
+        # Learn independently — never block the user's reply.
+        import asyncio
+        asyncio.create_task(_auto_learn(prompt, reply))
+        return reply
     except Exception:
         logger.exception("agent run failed")
         return "Maaf, terjadi error saat memproses. Coba lagi."

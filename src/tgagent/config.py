@@ -18,6 +18,7 @@ class Settings:
     AUTH_CODE: str
     OPENAI_BASE_URL: str
     GITHUB_USER: str
+    AUTO_LEARN: bool
 
     @staticmethod
     def _int_set(raw: str) -> set[int]:
@@ -37,6 +38,7 @@ class Settings:
         self.ALLOWED_USER_IDS = self._int_set(os.getenv("ALLOWED_USER_IDS", ""))
         self.AUTH_CODE = os.getenv("AUTH_CODE", "")
         self.GITHUB_USER = os.getenv("GITHUB_USER", "pmuhammadagus-byte")
+        self.AUTO_LEARN = os.getenv("AUTO_LEARN", "1") not in ("0", "false", "no")
         if validate:
             self.check()
 
