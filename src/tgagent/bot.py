@@ -27,8 +27,7 @@ def setup() -> None:
 
 
 def _allowed(message: Message) -> bool:
-    """First ever sender becomes the owner and is written to .env.
-    After that only the owner (and any ALLOWED_USER_IDS) is served."""
+    """Owner, allowlisted IDs, or users who already entered the right AUTH_CODE."""
     uid = message.from_user.id
     if uid in settings.ALLOWED_USER_IDS:
         return True
@@ -38,7 +37,7 @@ def _allowed(message: Message) -> bool:
         store.set_owner(uid, message.from_user.username or "")
         logger.warning("owner claimed: %s (@%s)", uid, message.from_user.username)
         return True
-    return False
+    return store.is_authed(uid)
 
 
 async def _keep_typing(chat_id: int) -> None:
@@ -62,24 +61,40 @@ async def _reply(message: Message, text: str) -> None:
 @dp.message(Command("start", "help"))
 async def cmd_start(message: Message) -> None:
     await message.answer(
-        f"Saya agent engineering di {settings.SANDBOX_ROOT}.\n"
-        "Beri tujuan, saya kerjakan. /reset untuk hapus riwayat."
+        "Selamat datang. Saya asisten AI engineering Anda, bekerja langsung di "
+        f"dalam workspace <code>{settings.SANDBOX_ROOT}</code>.\n\n"
+        "Sampaikan tujuannya — debugging, refactor, menulis kode, membaca "
+        "repositori, atau menjalankan tes — dan saya kerjakan langsung.\n\n"
+        "/reset untuk menghapus riwayat percakapan."
     )
+
+
+@dp.message(Command("auth"))
+async def cmd_auth(message: Message) -> None:
+    parts = (message.text or "").split(maxsplit=1)
+    code = parts[1] if len(parts) > 1 else ""
+    if not code or code != settings.AUTH_CODE:
+        await message.answer("Kode salah.")
+        return
+    store.set_authed(message.from_user.id)
+    await message.answer("Akses diberikan.")
 
 
 @dp.message(Command("reset"))
 async def cmd_reset(message: Message) -> None:
     store.clear(message.chat.id)
-    await message.answer("Riwayat dihapus.")
+    await message.answer("Siap, riwayat percakapan sudah dihapus.")
 
 
 @dp.message()
 async def handle_message(message: Message) -> None:
     if not _allowed(message):
-        await message.answer("Not authorized.")
+        await message.answer("Akses ditolak. Kirim /auth <kode> untuk verifikasi.")
         return
     if not message.text:
-        await message.answer("Saya hanya memproses teks.")
+        await message.answer(
+            "Maaf, saya baru bisa memproses pesan teks. Silakan kirim sebagai teks."
+        )
         return
     chat_id = message.chat.id
     history = store.history(chat_id)

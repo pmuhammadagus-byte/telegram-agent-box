@@ -77,6 +77,7 @@ Telegram-mu, misalnya dari [@userinfobot](https://t.me/userinfobot)).
 | Perintah | Fungsi |
 |---|---|
 | `/start`, `/help` | penjelasan singkat |
+| `/auth <kode>` | verifikasi akses dengan `AUTH_CODE` (sekali per akun) |
 | `/reset` | hapus riwayat percakapan chat ini |
 
 Selain itu, kirim teks biasa. Agent menyimpan 30 pesan terakhir per chat.
@@ -111,9 +112,11 @@ Disimpan di `~/.tgagent/.env` (ubah lewat TUI). Override lokasi dengan
 | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | — | minimal satu |
 | `MODEL` | `openai:gpt-4o` | format `provider:model` |
 | `WEB_SEARCH` | `duckduckgo` | `duckduckgo` atau `exa` |
+| `OPENAI_BASE_URL` | — | endpoint OpenAI-compatible; `MODEL=openai:<nama>` |
 | `EXA_API_KEY` | — | wajib bila `WEB_SEARCH=exa` |
 | `SANDBOX_ROOT` | `~/tgagent-workspace` | folder kerja agent |
 | `ALLOWED_USER_IDS` | — | ID Telegram yang diizinkan, pisah koma |
+| `AUTH_CODE` | — | kode akses; user kirim `/auth <kode>` sekali lalu diingat |
 
 ## Tool
 

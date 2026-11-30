@@ -52,4 +52,32 @@ async def test_allowlist_blocks(monkeypatch):
     monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", {42})
     m = make_message(text="hi", user_id=1)
     await bot_mod.handle_message(m)
-    assert m.answer.await_args.args[0] == "Not authorized."
+    assert "/auth" in m.answer.await_args.args[0]
+
+
+async def test_auth_code(monkeypatch):
+    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", set())
+    monkeypatch.setattr(bot_mod.settings, "AUTH_CODE", "rahasia123", raising=False)
+    authed = set()
+    monkeypatch.setattr(store, "is_authed", lambda uid: uid in authed)
+    monkeypatch.setattr(store, "set_authed", authed.add)
+    monkeypatch.setattr(bot_mod, "run_agent", AsyncMock(return_value="reply"))
+    monkeypatch.setattr(store, "history", lambda cid: [])
+    monkeypatch.setattr(store, "add", lambda *a: None)
+
+    blocked = make_message(text="hi", user_id=7)
+    await bot_mod.handle_message(blocked)
+    assert "/auth" in blocked.answer.await_args.args[0]
+
+    bad = make_message(text="/auth salah", user_id=7)
+    await bot_mod.cmd_auth(bad)
+    assert "salah" in bad.answer.await_args.args[0]
+    assert not authed
+
+    good = make_message(text="/auth rahasia123", user_id=7)
+    await bot_mod.cmd_auth(good)
+    assert 7 in authed
+
+    ok = make_message(text="hi", user_id=7)
+    await bot_mod.handle_message(ok)
+    assert ok.answer.await_args.args[0] == "reply"

@@ -13,6 +13,8 @@ ENV = paths.ENV
 
 FIELDS = [
     ("MODEL", "Model"),
+    ("OPENAI_API_KEY", "OpenAI API key"),
+    ("OPENAI_BASE_URL", "API base URL"),
     ("WEB_SEARCH", "Web search"),
     ("TELEGRAM_BOT_TOKEN", "Telegram token"),
     ("EXA_API_KEY", "Exa API key"),
@@ -44,9 +46,13 @@ def load_env() -> dict[str, str]:
     return out
 
 
+FIELD_KEYS = {k for k, _ in FIELDS}
+
+
 def save_env(values: dict[str, str], existing: dict[str, str]) -> None:
-    merged = {**existing, **{k: v for k, v in values.items() if v}}
-    ENV.write_text("".join(f"{k}={v}\n" for k, v in merged.items()))
+    # Only keep known fields, drop anything else
+    filtered = {k: v for k, v in {**existing, **values}.items() if k in FIELD_KEYS and v}
+    ENV.write_text("".join(f"{k}={v}\n" for k, v in filtered.items()))
 
 
 class SettingsItem(ListItem):

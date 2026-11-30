@@ -59,6 +59,20 @@ def get_owner() -> int | None:
 
 
 def set_owner(uid: int, username: str) -> None:
+    """First claim wins — later callers are ignored."""
     with _conn() as c:
         c.execute("CREATE TABLE IF NOT EXISTS owner(id INTEGER PRIMARY KEY, username TEXT)")
         c.execute("INSERT OR IGNORE INTO owner(id, username) VALUES(?,?)", (uid, username))
+
+
+def is_authed(uid: int) -> bool:
+    with _conn() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS authed(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP)")
+        row = c.execute("SELECT 1 FROM authed WHERE id=?", (uid,)).fetchone()
+    return row is not None
+
+
+def set_authed(uid: int) -> None:
+    with _conn() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS authed(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP)")
+        c.execute("INSERT OR IGNORE INTO authed(id) VALUES(?)", (uid,))

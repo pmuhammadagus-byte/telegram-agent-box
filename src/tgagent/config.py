@@ -6,10 +6,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def _int_set(raw: str) -> set[int]:
-    return {int(x) for x in raw.replace(" ", "").split(",") if x}
-
-
 class Settings:
     TELEGRAM_BOT_TOKEN: str
     OPENAI_API_KEY: str
@@ -19,6 +15,12 @@ class Settings:
     WEB_SEARCH: str
     SANDBOX_ROOT: str
     ALLOWED_USER_IDS: set[int]
+    AUTH_CODE: str
+    OPENAI_BASE_URL: str
+
+    @staticmethod
+    def _int_set(raw: str) -> set[int]:
+        return {int(x) for x in raw.replace(" ", "").split(",") if x}
 
     def __init__(self, validate: bool = True) -> None:
         self.TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -30,7 +32,9 @@ class Settings:
         self.SANDBOX_ROOT = str(
             Path(os.getenv("SANDBOX_ROOT", "~/tgagent-workspace")).expanduser().resolve()
         )
-        self.ALLOWED_USER_IDS = _int_set(os.getenv("ALLOWED_USER_IDS", ""))
+        self.OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "")
+        self.ALLOWED_USER_IDS = self._int_set(os.getenv("ALLOWED_USER_IDS", ""))
+        self.AUTH_CODE = os.getenv("AUTH_CODE", "")
         if validate:
             self.check()
 
@@ -49,4 +53,6 @@ class Settings:
             os.environ.setdefault("ANTHROPIC_API_KEY", self.ANTHROPIC_API_KEY)
         if self.EXA_API_KEY:
             os.environ.setdefault("EXA_API_KEY", self.EXA_API_KEY)
+        if self.OPENAI_BASE_URL:
+            os.environ.setdefault("OPENAI_BASE_URL", self.OPENAI_BASE_URL)
         return self

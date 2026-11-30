@@ -9,7 +9,8 @@ def test_env_roundtrip(tmp_path, monkeypatch):
     tui.save_env({"MODEL": "anthropic:claude-sonnet-5-5", "TELEGRAM_BOT_TOKEN": ""}, loaded)
     out = tui.load_env()
     assert out["MODEL"] == "anthropic:claude-sonnet-5-5"
-    assert out["KEEP"] == "1"  # key lain tidak hilang
+    # Unknown keys are filtered out
+    assert "KEEP" not in out
 
 
 def test_fields_cover_tools():

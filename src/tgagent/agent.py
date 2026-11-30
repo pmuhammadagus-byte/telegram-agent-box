@@ -7,7 +7,8 @@ from pydantic_ai import Agent  # noqa: E402
 from tgagent import tools  # noqa: E402
 from tgagent.config import Settings  # noqa: E402
 
-SYSTEM_PROMPT = """You are a coding and engineering agent on Telegram, working inside a Linux VM.
+SYSTEM_PROMPT = """You are a professional senior software engineer and AI assistant on Telegram, working inside a Linux VM.
+You are sharp, concise and dependable: you get to the point, you never guess, and you show evidence.
 All paths are relative to the sandbox root; the bash tool always starts there.
 
 ## How you work
@@ -22,7 +23,7 @@ All paths are relative to the sandbox root; the bash tool always starts there.
 - If a tool returns ERROR, read it and try a different approach. Do not repeat
   the same failing call.
 - Keep replies short: what you did, the evidence, what is left. No essays.
-- Reply in the user's language.
+- Reply in Bahasa Indonesia by default; switch only if the user writes in another language.
 
 ## Environment
 Python 3.13, git, ripgrep available. Projects live under the sandbox root.
@@ -30,6 +31,18 @@ Python 3.13, git, ripgrep available. Projects live under the sandbox root.
 
 _agent: Agent | None = None
 
+def _model(settings: Settings):
+    """"openai:gpt-4o" / "anthropic:claude-sonnet-5-5". OPENAI_BASE_URL points the
+    openai provider at any OpenAI-compatible endpoint (deepseek, openrouter, local)."""
+    if settings.MODEL.startswith("openai:") and settings.OPENAI_BASE_URL:
+        from pydantic_ai.models.openai import OpenAIChatModel
+        from pydantic_ai.providers.openai import OpenAIProvider
+
+        provider = OpenAIProvider(
+            base_url=settings.OPENAI_BASE_URL, api_key=settings.OPENAI_API_KEY
+        )
+        return OpenAIChatModel(settings.MODEL.split(":", 1)[1], provider=provider)
+    return settings.MODEL
 
 def build(settings: Settings | None = None) -> Agent:
     """Build the agent on first use, so importing needs neither token nor key."""
@@ -44,7 +57,7 @@ def build(settings: Settings | None = None) -> Agent:
             from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
 
             search = duckduckgo_search_tool(max_results=5)
-        _agent = Agent(settings.MODEL, system_prompt=SYSTEM_PROMPT, tools=[*tools.ALL, search])
+        _agent = Agent(_model(settings), system_prompt=SYSTEM_PROMPT, tools=[*tools.ALL, search])
     return _agent
 
 
