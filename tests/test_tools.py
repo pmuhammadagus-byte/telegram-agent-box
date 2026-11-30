@@ -57,3 +57,35 @@ async def test_audit_written(_sandbox):
     await tools.write_file(path="a.txt", content="z")
     log = (_sandbox / "audit.log").read_text()
     assert '"tool": "write_file"' in log
+
+
+async def test_python_ast(_sandbox):
+    src = '''import os
+X = 1
+class Foo:
+    def bar(self, a):
+        return os.getcwd()
+async def baz():
+    pass
+'''
+    await tools.write_file(path="m.py", content=src)
+    out = await tools.python_ast(path="m.py")
+    assert "FUNCTIONS (2)" in out and "bar:" in out and "baz:" in out
+    assert "CLASSES (1)" in out and "Foo:" in out
+    assert "IMPORTS" in out and "os" in out
+    assert "X = ..." in out
+
+
+async def test_python_ast_syntax_error(_sandbox):
+    await tools.write_file(path="bad.py", content="def oops(:\n")
+    out = await tools.python_ast(path="bad.py")
+    assert out.startswith("ERROR: SyntaxError")
+
+
+async def test_python_check(_sandbox):
+    await tools.write_file(path="ok.py", content="x = 1\n")
+    ok = await tools.python_check(path="ok.py")
+    assert ok.startswith("OK:")
+    await tools.write_file(path="bad.py", content="def x(:\n")
+    bad = await tools.python_check(path="bad.py")
+    assert bad.startswith("SyntaxError")

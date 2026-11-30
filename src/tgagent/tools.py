@@ -1,6 +1,7 @@
 """Agent tools. Every filesystem access goes through policy.resolve()."""
 
 import asyncio
+import ast
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -178,6 +179,75 @@ async def web_fetch(url: str) -> str:
     return _trim(f"status={r.status_code}\n{text.strip()}")
 
 
+@_logged("python_ast")
+async def python_ast(path: str, kind: str = "all") -> str:
+    """Analyze Python source with the AST: classes/functions/imports/calls/globals.
+
+    kind: 'all' | 'functions' | 'classes' | 'imports' | 'calls' | 'globals'.
+    Never executes the code — pure static parse.
+    """
+    src = policy.resolve(path).read_text(errors="replace")
+    try:
+        tree = ast.parse(src, filename=path)
+    except SyntaxError as e:
+        return f"ERROR: SyntaxError line {e.lineno}: {e.msg}"
+    out: list[str] = []
+    want = lambda k: kind in ("all", k)
+    if want("functions"):
+        fns = [
+            f"{n.name}:{n.lineno}"
+            for n in ast.walk(tree)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ]
+        out.append("FUNCTIONS (" + str(len(fns)) + "): " + ", ".join(fns[:100]))
+    if want("classes"):
+        cls = [f"{n.name}:{n.lineno}" for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
+        out.append("CLASSES (" + str(len(cls)) + "): " + ", ".join(cls[:100]))
+    if want("imports"):
+        imps = []
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                imps += [a.name for a in n.names]
+            elif isinstance(n, ast.ImportFrom):
+                imps.append(f"{n.module}.{','.join(a.name for a in n.names)}")
+        out.append("IMPORTS (" + str(len(imps)) + "): " + ", ".join(sorted(set(imps))[:100]))
+    if want("calls"):
+        calls = []
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute)):
+                name = n.func.id if isinstance(n.func, ast.Name) else n.func.attr
+                calls.append(name)
+        out.append("CALLS: " + ", ".join(sorted(set(calls))[:100]))
+    if want("globals"):
+        globs = []
+        for n in tree.body:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    args = [a.arg for a in n.args.args]
+                    globs.append(f"def {n.name}({', '.join(args)})")
+                else:
+                    globs.append(f"class {n.name}")
+            elif isinstance(n, (ast.Assign, ast.AnnAssign)):
+                targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                for t in targets:
+                    if isinstance(t, ast.Name):
+                        globs.append(f"{t.id} = ...")
+        out.append("TOP-LEVEL (" + str(len(globs)) + "): " + ", ".join(globs[:100]))
+    return _trim("\n".join(out))
+
+
+@_logged("python_check")
+async def python_check(path: str) -> str:
+    """Syntax-check a Python file (compile without running). Returns errors or OK."""
+    src = policy.resolve(path).read_text(errors="replace")
+    try:
+        compile(src, path, "exec")
+    except SyntaxError as e:
+        return f"SyntaxError line {e.lineno} col {e.offset}: {e.msg}\n{e.text or ''}"
+    return f"OK: {path} compiles cleanly ({len(src.splitlines())} lines)"
+
+
 ALL = [
-    read_file, write_file, edit_file, list_dir, glob, grep, symbols, bash, web_fetch,
+    read_file, write_file, edit_file, list_dir, glob, grep, symbols,
+    python_ast, python_check, bash, web_fetch,
 ]

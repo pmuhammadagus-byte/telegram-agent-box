@@ -30,6 +30,8 @@ TOOLS = [
     ("glob", "cari file"),
     ("grep", "cari isi file"),
     ("symbols", "daftar def/class"),
+    ("python_ast", "analisis AST Python"),
+    ("python_check", "cek syntax Python"),
     ("bash", "jalankan perintah"),
     ("web_fetch", "ambil URL"),
     ("web_search", "pencarian web (duckduckgo/exa)"),
