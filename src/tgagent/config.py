@@ -3,7 +3,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
+from tgagent.paths import ENV
+
+load_dotenv(ENV)
 
 
 class Settings:
