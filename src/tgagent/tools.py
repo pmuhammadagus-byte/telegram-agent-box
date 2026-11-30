@@ -247,6 +247,25 @@ async def python_check(path: str) -> str:
     return f"OK: {path} compiles cleanly ({len(src.splitlines())} lines)"
 
 
+@_logged("science_research")
+async def science_research(topic: str) -> str:
+    """Ask the dedicated science/engineering LLM (LLM #2) to research a topic.
+
+    It has web search and deep knowledge of math, physics, CS theory,
+    engineering, algorithms, systems and scientific history. Use for questions
+    needing rigorous, sourced technical answers — not for trivial lookups.
+    """
+    from tgagent import agent
+    from tgagent.config import Settings
+
+    if not Settings(validate=False).SCIENCE_RESEARCH:
+        return "science research disabled"
+    if not topic.strip():
+        return "ERROR: empty topic"
+    result = await agent.build_science().run(topic)
+    return _trim(str(result.output))
+
+
 @_logged("add_tool")
 async def add_tool(name: str, code: str) -> str:
     """Author a NEW tool and register it for future runs (self-growth).
@@ -329,5 +348,5 @@ def load_dynamic_tools() -> list:
 
 ALL = [
     read_file, write_file, edit_file, list_dir, glob, grep, symbols,
-    python_ast, python_check, add_tool, learn, recall_lessons, bash, web_fetch,
+    python_ast, python_check, add_tool, science_research, learn, recall_lessons, bash, web_fetch,
 ]

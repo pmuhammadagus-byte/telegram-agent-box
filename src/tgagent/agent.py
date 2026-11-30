@@ -154,6 +154,13 @@ Kamu bisa berkembang sendiri:
 - Selalu perbaiki dirimu: kalau menemukan bug di agent ini, perbaiki source,
   jalankan tes, lalu learn() agar tidak terulang.
 
+## Dua LLM (pakai keduanya)
+- Kamu (LLM utama) = engineer eksekutor: file, bash, test, git, tugas sehari-hari.
+- LLM ke-2 = sarjana sains/teknik lewat tool science_research(topic).
+  Pakai WAJIB bila pertanyaan butuh riset mendalam / sains / teori / fakta
+  teknis yang bisa berubah (algoritma, matematika, fisika, sistem, Paper,
+  standar, sejarah sains). Jangan jawab dari ingatan kalau bisa riset.
+
 ## Environment
 Python 3.13, git, ripgrep available. Projects live under the sandbox root.
 """
@@ -193,6 +200,46 @@ def build(settings: Settings | None = None) -> Agent:
             tools=[*tools.ALL, *dyn, search],
         )
     return _agent
+
+
+# ---- LLM ke-2: sarjana sains & teknik -------------------------------------
+SCIENCE_SYSTEM = """Kamu sarjana sains, teknik, dan ilmu komputer. Tugasmu SATU:
+riset topik teknis lalu jawab dengan ilmu yang benar, bukan opini.
+
+Kuasai: fisika, matematika (aljabar, kalkulus, statistik, probabilitas),
+ilmu komputer (algoritma, struktur data, kompleksitas, arsitektur, sistem
+operasi, jaringan, basis data, kriptografi, machine learning), teknik
+(elektronik, kontrol, sinyal, termodinamika), dan sejarah sains.
+
+Aturan:
+- Pakai web search untuk fakta yang bisa berubah / butuh sumber (versi, angka,
+  paper, standar). Jangan mengarang angka atau sitasi.
+- Jawab ringkas, terstruktur, plain text (Telegram: tanpa markdown/backtick).
+- Sertakan angka/satuan bila relevan. Bedakan fakta vs perkiraan.
+- Kalau tidak yakin, katakan tidak yakin — jangan kasih jawaban palsu.
+- Utamakan penjelasan sebab-akibat, bukan hafalan.
+"""
+
+_science_agent = None
+
+
+def build_science(settings: Settings | None = None):
+    """LLM kedua, khusus riset sains/teknik. Dipakai via tool science_research."""
+    global _science_agent
+    if _science_agent is None:
+        settings = settings or Settings(validate=False)
+        if settings.WEB_SEARCH == "exa":
+            from pydantic_ai.common_tools.exa import exa_search_tool
+
+            search = exa_search_tool(api_key=settings.EXA_API_KEY, num_results=5)
+        else:
+            from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
+
+            search = duckduckgo_search_tool(max_results=5)
+        _science_agent = Agent(
+            _model(settings), system_prompt=SCIENCE_SYSTEM, tools=[search]
+        )
+    return _science_agent
 
 
 def _split(text: str, limit: int = 4000) -> list[str]:

@@ -19,6 +19,7 @@ class Settings:
     OPENAI_BASE_URL: str
     GITHUB_USER: str
     AUTO_LEARN: bool
+    SCIENCE_RESEARCH: bool
 
     @staticmethod
     def _int_set(raw: str) -> set[int]:
@@ -39,6 +40,7 @@ class Settings:
         self.AUTH_CODE = os.getenv("AUTH_CODE", "")
         self.GITHUB_USER = os.getenv("GITHUB_USER", "pmuhammadagus-byte")
         self.AUTO_LEARN = os.getenv("AUTO_LEARN", "1") not in ("0", "false", "no")
+        self.SCIENCE_RESEARCH = os.getenv("SCIENCE_RESEARCH", "1") not in ("0", "false", "no")
         if validate:
             self.check()
 
