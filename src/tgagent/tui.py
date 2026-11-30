@@ -17,6 +17,7 @@ FIELDS = [
     ("OPENAI_BASE_URL", "API base URL"),
     ("WEB_SEARCH", "Web search"),
     ("TELEGRAM_BOT_TOKEN", "Telegram token"),
+    ("AUTH_CODE", "Auth code"),
     ("EXA_API_KEY", "Exa API key"),
     ("SANDBOX_ROOT", "Sandbox root"),
 ]
@@ -81,6 +82,7 @@ class AgentApp(App):
         super().__init__()
         self.values = load_env()
         self.original = dict(self.values)
+        self.run_requested = False
 
     def compose(self) -> ComposeResult:
         with Vertical():
@@ -129,8 +131,8 @@ class AgentApp(App):
 
     def action_run_bot(self) -> None:
         self.query_one("#status", Static).update("menjalankan bot… (Ctrl+C untuk keluar)")
+        self.run_requested = True
         self.exit()
-        run_bot(self.values)
 
 
 def run_bot(values: dict[str, str]) -> None:
@@ -157,4 +159,7 @@ def main() -> None:
     if "--bot" in sys.argv:  # tgagent --bot: run the bot without the splash
         run_bot(load_env())
         return
-    AgentApp().run()
+    app = AgentApp()
+    app.run()
+    if app.run_requested:  # run bot AFTER Textual's event loop has closed
+        run_bot(app.values)

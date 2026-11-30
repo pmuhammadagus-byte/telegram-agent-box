@@ -33,6 +33,8 @@ def _allowed(message: Message) -> bool:
         return True
     if settings.ALLOWED_USER_IDS:
         return False
+    if store.get_owner() == uid:
+        return True
     if not store.get_owner():
         store.set_owner(uid, message.from_user.username or "")
         logger.warning("owner claimed: %s (@%s)", uid, message.from_user.username)
