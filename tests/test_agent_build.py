@@ -3,6 +3,27 @@
 import os
 
 
+def test_run_agent_injects_context(monkeypatch):
+    """Every prompt must carry GitHub user + no-gh-auth context."""
+    import asyncio
+
+    import tgagent.agent as agent_mod
+
+    captured = {}
+
+    class FakeAgent:
+        async def run(self, prompt, message_history=None):
+            captured["prompt"] = prompt
+            return type("R", (), {"output": "ok"})()
+
+    monkeypatch.setattr(agent_mod, "build", lambda: FakeAgent())
+    out = asyncio.run(agent_mod.run_agent("hitung repo saya"))
+    assert out == "ok"
+    assert "pmuhammadagus-byte" in captured["prompt"]
+    assert "jangan tanya lagi" in captured["prompt"]
+    assert "hitung repo saya" in captured["prompt"]
+
+
 def test_build_with_exa(monkeypatch):
     """Exa must be selectable and build even with a placeholder key."""
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")

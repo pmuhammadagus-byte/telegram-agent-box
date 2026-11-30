@@ -8,7 +8,7 @@ async def test_run_agent_uses_agent(monkeypatch):
 
     class FakeAgent:
         async def run(self, prompt, **kw):
-            assert prompt == "hello"
+            assert "hello" in prompt  # context is injected around user prompt
             assert "message_history" in kw
             return FakeResult()
 

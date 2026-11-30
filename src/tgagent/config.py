@@ -17,6 +17,7 @@ class Settings:
     ALLOWED_USER_IDS: set[int]
     AUTH_CODE: str
     OPENAI_BASE_URL: str
+    GITHUB_USER: str
 
     @staticmethod
     def _int_set(raw: str) -> set[int]:
@@ -35,6 +36,7 @@ class Settings:
         self.OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "")
         self.ALLOWED_USER_IDS = self._int_set(os.getenv("ALLOWED_USER_IDS", ""))
         self.AUTH_CODE = os.getenv("AUTH_CODE", "")
+        self.GITHUB_USER = os.getenv("GITHUB_USER", "pmuhammadagus-byte")
         if validate:
             self.check()
 

@@ -86,9 +86,23 @@ def _split(text: str, limit: int = 4000) -> list[str]:
     return [text[i : i + limit] for i in range(0, len(text), limit)] or [""]
 
 
+CONTEXT = """KONTEKS RUNTIME (pakai ini, jangan tanya lagi):
+- Username GitHub pemilik: {user}. "repo saya"/"akun saya" = {user}.
+- gh TIDAK login di sandbox. JANGAN minta gh auth login untuk data publik.
+- Untuk data GitHub publik, panggil tool web_fetch pada
+  https://api.github.com/users/{user}/repos?per_page=100
+  (Link header rel=last -> page terakhir; hitung total dari situ).
+- Jawab PENDek, plain text, tanpa markdown, tanpa tutorial. Kalau bisa hitung
+  sendiri, hitung langsung lalu beri angkanya.
+
+PESAN USER: {prompt}"""
+
+
 async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -> str:
     try:
-        result = await build().run(prompt, message_history=_to_msgs(history or []))
+        from tgagent.config import Settings
+        ctx = CONTEXT.format(user=Settings(validate=False).GITHUB_USER, prompt=prompt)
+        result = await build().run(ctx, message_history=_to_msgs(history or []))
         return str(result.output)
     except Exception:
         logger.exception("agent run failed")

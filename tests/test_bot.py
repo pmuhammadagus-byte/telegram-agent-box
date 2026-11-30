@@ -81,6 +81,21 @@ async def test_reset_requires_auth(monkeypatch):
     assert "Akses ditolak" in m.answer.await_args.args[0]
 
 
+async def test_reply_strips_markdown(monkeypatch):
+    """Telegram renders no markdown; backticks/stars/headers must go."""
+    m = MagicMock()
+    m.answer = AsyncMock()
+    await bot_mod._reply(
+        m, "# Judul\n`kode` dan **tebal**\n- item satu\n- item dua"
+    )
+    out = m.answer.await_args.args[0]
+    assert "`" not in out
+    assert "**" not in out
+    assert "#" not in out
+    assert "• item satu" in out
+    assert "kode dan tebal" in out
+
+
 async def test_reply_escapes_html(monkeypatch):
     """LLM output containing '<' or '&' must not break Telegram HTML parse."""
     m = MagicMock()

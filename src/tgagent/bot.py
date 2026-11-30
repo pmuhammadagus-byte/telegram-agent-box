@@ -1,6 +1,7 @@
 import asyncio
 import html
 import logging
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -56,9 +57,20 @@ async def _keep_typing(chat_id: int) -> None:
         await asyncio.sleep(4)
 
 
+def _strip_md(text: str) -> str:
+    """Telegram renders no markdown; strip what the LLM insists on emitting."""
+    text = re.sub(r"```[a-zA-Z0-9]*\n?", "", text)  # fenced code blocks
+    text = re.sub(r"`([^`]*)`", r"\1", text)         # inline code
+    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)   # bold
+    text = re.sub(r"(?<!\w)\*([^*]+)\*(?!\w)", r"\1", text)  # italic
+    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.M)         # headers
+    text = re.sub(r"^\s*[-*]\s+", "• ", text, flags=re.M)      # bullets
+    return text
+
+
 async def _reply(message: Message, text: str) -> None:
-    # Escape FIRST, then split: '&' -> '&amp;' bisa membengkakkan 4000 char
-    # mentah jadi 20000 char, melebihi batas 4096 char per pesan Telegram.
+    # Strip markdown first, then escape & split so Telegram never sees tags.
+    text = _strip_md(text)
     for chunk in _split(html.escape(text)):
         try:
             await message.answer(chunk)
