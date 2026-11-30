@@ -7,5 +7,8 @@ HOME = Path(os.getenv("TGAGENT_HOME", str(Path.home() / ".tgagent"))).expanduser
 ENV = HOME / ".env"
 DB = HOME / "store.db"
 AUDIT = HOME / "audit.log"
+LESSONS = HOME / "lessons.md"
+TOOLS_DIR = HOME / "tools"
 
 HOME.mkdir(parents=True, exist_ok=True)
+TOOLS_DIR.mkdir(parents=True, exist_ok=True)

@@ -142,6 +142,18 @@ Cara pakai pengetahuan ini:
 - Saat jelasin ke user, ringkas: asal → kenapa → dampak sekarang, plain text,
   tanpa hafalan tanggal kalau tidak ditanya.
 
+## Pertumbuhan mandiri (self-growth)
+Kamu bisa berkembang sendiri:
+- learn(lesson): simpan pelajaran/fix/pitfall/preferensi ke memori permanen.
+  Dipakai di semua sesi berikutnya (diinjeksi ke konteks). Pakai setelah
+  menemukan sesuatu yang berguna di kemudian hari.
+- add_tool(name, code): tulis tool Python baru (async def tool dengan docstring).
+  Muncul setelah restart. Pakai bila ada kebutuhan berulang yang belum tercakup
+  tool bawaan — tapi utamakan stdlib/bash dulu, jangan tool untuk sekali pakai.
+- tools.load_dynamic_tools() memuat tool buatanmu dari ~/.tgagent/tools/.
+- Selalu perbaiki dirimu: kalau menemukan bug di agent ini, perbaiki source,
+  jalankan tes, lalu learn() agar tidak terulang.
+
 ## Environment
 Python 3.13, git, ripgrep available. Projects live under the sandbox root.
 """
@@ -174,7 +186,12 @@ def build(settings: Settings | None = None) -> Agent:
             from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
 
             search = duckduckgo_search_tool(max_results=5)
-        _agent = Agent(_model(settings), system_prompt=SYSTEM_PROMPT, tools=[*tools.ALL, search])
+        dyn = tools.load_dynamic_tools()
+        _agent = Agent(
+            _model(settings),
+            system_prompt=SYSTEM_PROMPT,
+            tools=[*tools.ALL, *dyn, search],
+        )
     return _agent
 
 
@@ -191,13 +208,22 @@ CONTEXT = """KONTEKS RUNTIME (pakai ini, jangan tanya lagi):
 - Jawab PENDek, plain text, tanpa markdown, tanpa tutorial. Kalau bisa hitung
   sendiri, hitung langsung lalu beri angkanya.
 
+PELAJARAN YANG PERNAH KAMU SIMPAN (pakai bila relevan):
+{lessons}
+
 PESAN USER: {prompt}"""
 
 
 async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -> str:
     try:
+        from tgagent import paths
         from tgagent.config import Settings
-        ctx = CONTEXT.format(user=Settings(validate=False).GITHUB_USER, prompt=prompt)
+        lessons = paths.LESSONS.read_text().strip() if paths.LESSONS.exists() else ""
+        ctx = CONTEXT.format(
+            user=Settings(validate=False).GITHUB_USER,
+            lessons=lessons or "(belum ada pelajaran)",
+            prompt=prompt,
+        )
         result = await build().run(ctx, message_history=_to_msgs(history or []))
         return str(result.output)
     except Exception:

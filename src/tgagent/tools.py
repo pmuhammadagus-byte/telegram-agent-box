@@ -247,7 +247,87 @@ async def python_check(path: str) -> str:
     return f"OK: {path} compiles cleanly ({len(src.splitlines())} lines)"
 
 
+@_logged("add_tool")
+async def add_tool(name: str, code: str) -> str:
+    """Author a NEW tool and register it for future runs (self-growth).
+
+    `name` = filename (letters/digits/underscore only, no .py). `code` must
+    define an async function named `tool` with a docstring — that docstring is
+    what the agent sees as the tool description. Example:
+        async def tool(text: str) -> str:
+            "Return the text reversed."
+            return text[::-1]
+    The tool becomes available after the agent restarts. Invalid code is
+    rejected before writing.
+    """
+    from tgagent import paths
+
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,40}", name):
+        return "ERROR: invalid tool name"
+    try:
+        compile(code, name, "exec")
+    except SyntaxError as e:
+        return f"ERROR: SyntaxError line {e.lineno}: {e.msg}"
+    if "async def tool(" not in code:
+        return "ERROR: code must define 'async def tool(...)'"
+    path = paths.TOOLS_DIR / f"{name}.py"
+    path.write_text(code)
+    return f"tool '{name}' saved to {path}; available after restart"
+
+
+@_logged("learn")
+async def learn(lesson: str) -> str:
+    """Save a durable lesson to memory so you get smarter across sessions.
+
+    Use after discovering a fix, a pitfall, a user preference, or a better
+    approach. One short line per lesson. Deduplicated automatically.
+    """
+    from tgagent import paths
+
+    text = lesson.strip()
+    if not text:
+        return "ERROR: empty lesson"
+    existing = paths.LESSONS.read_text() if paths.LESSONS.exists() else ""
+    if text in existing:
+        return "already known"
+    with paths.LESSONS.open("a") as f:
+        f.write(f"- {text}\n")
+    return f"learned: {text[:120]}"
+
+
+@_logged("recall_lessons")
+async def recall_lessons() -> str:
+    """Read all lessons you have learned. Call this when a task may benefit."""
+    from tgagent import paths
+
+    if not paths.LESSONS.exists():
+        return "(no lessons yet)"
+    return _trim(paths.LESSONS.read_text().strip() or "(no lessons yet)")
+
+
+def load_dynamic_tools() -> list:
+    """Import user-authored tools from TOOLS_DIR. Each .py file may define a
+    module-level `tool` (an async callable) with a docstring; it is registered
+    as a named tool. Bad files are skipped, never crash the agent."""
+    import importlib.util
+
+    from tgagent import paths
+
+    out = []
+    for f in sorted(paths.TOOLS_DIR.glob("*.py")):
+        try:
+            spec = importlib.util.spec_from_file_location(f"dyn_{f.stem}", f)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            fn = getattr(mod, "tool", None)
+            if callable(fn) and getattr(fn, "__doc__", None):
+                out.append(fn)
+        except Exception:
+            continue
+    return out
+
+
 ALL = [
     read_file, write_file, edit_file, list_dir, glob, grep, symbols,
-    python_ast, python_check, bash, web_fetch,
+    python_ast, python_check, add_tool, learn, recall_lessons, bash, web_fetch,
 ]
