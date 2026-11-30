@@ -140,7 +140,25 @@ async def handle_message(message: Message) -> None:
 
 
 async def main() -> None:
+    import asyncio
+    import signal
+
     logging.basicConfig(level=logging.INFO)
     setup()
-    logger.info("agent running, sandbox %s", settings.SANDBOX_ROOT)
-    await dp.start_polling(bot)
+    logger.info("agent running, sandbox %s (Ctrl+C to stop)", settings.SANDBOX_ROOT)
+
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except NotImplementedError:
+            pass
+
+    # handle_signals=False: we own shutdown via the event above. This also
+    # works after Textual has installed its own signal handlers.
+    poller = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
+    await stop.wait()
+    logger.info("stop requested, shutting down polling")
+    await dp.stop_polling()
+    await asyncio.gather(poller, return_exceptions=True)
