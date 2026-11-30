@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -79,6 +79,40 @@ async def test_reset_requires_auth(monkeypatch):
     await bot_mod.cmd_reset(m)
     assert cleared == []
     assert "Akses ditolak" in m.answer.await_args.args[0]
+
+
+async def test_reply_escapes_html(monkeypatch):
+    """LLM output containing '<' or '&' must not break Telegram HTML parse."""
+    m = MagicMock()
+    m.answer = AsyncMock()
+    await bot_mod._reply(m, "x < 5 & y > 3")
+    assert m.answer.await_args.args[0] == "x &lt; 5 &amp; y &gt; 3"
+
+
+async def test_reply_fallback_strips_parse_mode(monkeypatch):
+    """If HTML parse still fails, resend raw with parse_mode=None."""
+    m = MagicMock()
+    calls = []
+
+    async def answer(text, **kw):
+        calls.append((text, kw))
+        if len(calls) == 1:
+            raise Exception("can't parse entities")
+
+    m.answer = answer
+    await bot_mod._reply(m, "plain < text")
+    assert calls[-1] == ("plain < text", {"parse_mode": None})
+
+
+async def test_empty_auth_code_grants_nothing(monkeypatch):
+    """A missing AUTH_CODE must not let '/auth' authenticate anyone."""
+    monkeypatch.setattr(bot_mod.settings, "AUTH_CODE", "", raising=False)
+    authed = set()
+    monkeypatch.setattr(store, "set_authed", authed.add)
+    m = make_message(text="/auth", user_id=42)
+    await bot_mod.cmd_auth(m)
+    assert authed == set()
+    assert "dikonfigurasi" in m.answer.await_args.args[0]
 
 
 async def test_auth_code(monkeypatch):

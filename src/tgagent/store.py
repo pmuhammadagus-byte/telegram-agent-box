@@ -51,18 +51,39 @@ def clear(chat_id: int) -> None:
         c.execute("DELETE FROM messages WHERE chat_id=?", (chat_id,))
 
 
+def _owner_table(c: sqlite3.Connection) -> None:
+    # owner2 holds exactly one row (slot=1). The old `owner` table used uid as
+    # PRIMARY KEY, so a second caller could insert a second "owner" silently.
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS owner2("
+        " slot INTEGER PRIMARY KEY CHECK(slot=1), uid INTEGER NOT NULL,"
+        " username TEXT)"
+    )
+    # One-time migration from the old multi-row table.
+    if not c.execute("SELECT 1 FROM owner2 LIMIT 1").fetchone():
+        try:
+            row = c.execute("SELECT id, username FROM owner ORDER BY id LIMIT 1").fetchone()
+            if row:
+                c.execute("INSERT OR IGNORE INTO owner2(slot,uid,username) VALUES(1,?,?)", row)
+        except sqlite3.OperationalError:
+            pass
+
+
 def get_owner() -> int | None:
     with _conn() as c:
-        c.execute("CREATE TABLE IF NOT EXISTS owner(id INTEGER PRIMARY KEY, username TEXT)")
-        row = c.execute("SELECT id FROM owner LIMIT 1").fetchone()
+        _owner_table(c)
+        row = c.execute("SELECT uid FROM owner2 WHERE slot=1").fetchone()
     return row[0] if row else None
 
 
 def set_owner(uid: int, username: str) -> None:
     """First claim wins — later callers are ignored."""
     with _conn() as c:
-        c.execute("CREATE TABLE IF NOT EXISTS owner(id INTEGER PRIMARY KEY, username TEXT)")
-        c.execute("INSERT OR IGNORE INTO owner(id, username) VALUES(?,?)", (uid, username))
+        _owner_table(c)
+        c.execute(
+            "INSERT OR IGNORE INTO owner2(slot,uid,username) VALUES(1,?,?)",
+            (uid, username),
+        )
 
 
 def is_authed(uid: int) -> bool:

@@ -1,4 +1,5 @@
 import asyncio
+import html
 import logging
 
 logger = logging.getLogger(__name__)
@@ -56,11 +57,14 @@ async def _keep_typing(chat_id: int) -> None:
 
 
 async def _reply(message: Message, text: str) -> None:
-    for chunk in _split(text):
+    # Escape FIRST, then split: '&' -> '&amp;' bisa membengkakkan 4000 char
+    # mentah jadi 20000 char, melebihi batas 4096 char per pesan Telegram.
+    for chunk in _split(html.escape(text)):
         try:
             await message.answer(chunk)
         except Exception:
-            await message.answer(chunk.replace("`", "").replace("*", "").replace("_", ""))
+            # Last resort: unescape and send as raw text with no parse mode.
+            await message.answer(html.unescape(chunk), parse_mode=None)
 
 
 @dp.message(Command("start", "help"))
@@ -76,6 +80,11 @@ async def cmd_start(message: Message) -> None:
 
 @dp.message(Command("auth"))
 async def cmd_auth(message: Message) -> None:
+    # An empty AUTH_CODE must never grant access — otherwise "/auth" with no
+    # argument authenticates anyone.
+    if not settings.AUTH_CODE:
+        await message.answer("Auth code belum dikonfigurasi.")
+        return
     parts = (message.text or "").split(maxsplit=1)
     code = parts[1] if len(parts) > 1 else ""
     if not code or code != settings.AUTH_CODE:
