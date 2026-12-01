@@ -445,6 +445,138 @@ async def code_stats(path: str = ".") -> str:
     return _trim(f"files={len(rows)} total_code_lines={total}\n{body}")
 
 
+def _defs_and_calls(tree: ast.AST) -> tuple[dict[str, int], set[str]]:
+    """Map function name -> line, and the set of plain-name calls made anywhere."""
+    defs, calls = {}, set()
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            defs.setdefault(n.name, n.lineno)
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+            calls.add(n.func.id)
+    return defs, calls
+
+
+@_logged("python_callgraph")
+async def python_callgraph(path: str, function: str = "") -> str:
+    """Map how functions call each other in a Python FILE (AST, never runs it).
+
+    With `function` set: list its callers and what it calls. Without: list
+    defined-but-never-called candidates (likely dead code) and module entry
+    points (functions not called by anything). Method/attribute calls
+    (self.x, obj.y) are not tracked — a name that looks unused may be reached
+    that way.
+    """
+    p = policy.resolve(path)
+    if not p.is_file():
+        return f"ERROR: {policy.rel(p)} is not a file (pass a single .py file)"
+    try:
+        tree = ast.parse(p.read_text(errors="replace"), filename=str(p))
+    except SyntaxError as e:
+        return f"ERROR: SyntaxError line {e.lineno}: {e.msg}"
+    defs, calls = _defs_and_calls(tree)
+    if not defs:
+        return "(no function definitions)"
+    if function:
+        if function not in defs:
+            return f"ERROR: no function named '{function}'. defined: {', '.join(sorted(defs))}"
+        callers = sorted({
+            n.name
+            for n in ast.walk(tree)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and any(isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+                    and c.func.id == function for c in ast.walk(n))
+        })
+        body = next(n for n in ast.walk(tree)
+                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and n.name == function)
+        callees = sorted({
+            c.func.id for c in ast.walk(body)
+            if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+        })
+        return (f"CALLERS of {function} ({function}:{defs[function]}): "
+                f"{', '.join(callers) or '(none)'}\n"
+                f"CALLEES of {function}: {', '.join(callees) or '(none)'}")
+    dead = sorted(name for name in defs if name not in calls and not name.startswith("__"))
+    entry = sorted(name for name in defs
+                   if name not in calls and name not in dead and name.startswith("__"))
+    body = "\n".join(f"{name}:{lineno}" for name, lineno in sorted(defs.items()))
+    return (f"defined={len(defs)} called_names={len(calls)}\n"
+            f"DEAD CODE CANDIDATES ({len(dead)}): "
+            f"{', '.join(dead) or '(none)'}\n"
+            f"ENTRY POINTS (dunders, never called): {', '.join(entry) or '(none)'}\n"
+            f"ALL DEFS:\n{body}")
+
+
+def _cyclomatic(node: ast.AST) -> int:
+    """McCabe cyclomatic complexity: 1 + every decision point."""
+    c = 1
+    for n in ast.walk(node):
+        if isinstance(n, (ast.If, ast.For, ast.AsyncFor, ast.While,
+                          ast.ExceptHandler, ast.With, ast.AsyncWith,
+                          ast.IfExp, ast.ListComp, ast.SetComp,
+                          ast.DictComp, ast.GeneratorExp)):
+            c += 1
+        elif isinstance(n, ast.BoolOp):
+            # `a and b and c` = 2 decisions. BoolOp.values holds the operands.
+            c += len(n.values) - 1
+    return c
+
+
+def _nesting(node: ast.AST) -> int:
+    """Max depth of nested compound blocks (def/if/for/while/with/try)."""
+    depth = 0
+
+    def walk(n: ast.AST, d: int) -> None:
+        nonlocal depth
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.If,
+                          ast.For, ast.AsyncFor, ast.While, ast.With,
+                          ast.AsyncWith, ast.Try)):
+            d += 1
+            depth = max(depth, d)
+        for c in ast.iter_child_nodes(n):
+            walk(c, d)
+
+    walk(node, 0)
+    return depth
+
+
+@_logged("python_complexity")
+async def python_complexity(path: str, top_n: int = 15) -> str:
+    """Report cyclomatic complexity + nesting depth per function (AST, never runs).
+
+    Flags functions that are hard to reason about: cyclomatic complexity
+    > 10 (McCabe's "high risk" threshold) or nesting depth > 4. Empty
+    `top_n` cap for a file lists every function.
+    """
+    p = policy.resolve(path)
+    if not p.is_file():
+        return f"ERROR: {policy.rel(p)} is not a file (pass a single .py file)"
+    try:
+        tree = ast.parse(p.read_text(errors="replace"), filename=str(p))
+    except SyntaxError as e:
+        return f"ERROR: SyntaxError line {e.lineno}: {e.msg}"
+    rows = []
+    for n in ast.walk(tree):
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        cc = _cyclomatic(n)
+        depth = _nesting(n)
+        rows.append((cc, n.name, n.lineno, depth))
+    rows.sort(reverse=True)
+    if not rows:
+        return "(no function definitions)"
+    total_cc = sum(r[0] for r in rows)
+    hot = [r for r in rows if r[0] > 10 or r[3] > 4]
+    shown = rows[:max(0, top_n)]
+    body = "\n".join(f"cc={cc:<3} nest={d}  {name}:{line}"
+                     for cc, name, line, d in shown)
+    flag = ("\nHOTSPOTS (cc>10 or nest>4): "
+            + ", ".join(f"{n}:{l}" for _, n, l, _ in hot)
+            if hot else "")
+    return (f"functions={len(rows)} total_cc={total_cc}\n"
+            f"{body}{flag}")
+
+
 @_logged("git_diff")
 async def git_diff(path: str = ".") -> str:
     """Short git status + stat of uncommitted changes in a repo."""
@@ -470,6 +602,7 @@ async def run_pytest(path: str = ".", args: str = "-q") -> str:
 
 ALL = [
     read_file, write_file, edit_file, list_dir, glob, grep, symbols,
-    python_ast, python_check, add_tool, science_research, learn, recall_lessons,
+    python_ast, python_check, python_callgraph, python_complexity, add_tool,
+    science_research, learn, recall_lessons,
     bash, web_fetch, http_request, json_query, code_stats, git_diff, run_pytest,
 ]
