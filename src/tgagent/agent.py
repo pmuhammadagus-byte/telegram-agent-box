@@ -1,4 +1,5 @@
 import logging
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -142,10 +143,11 @@ CONTEXT = """KONTEKS RUNTIME (pakai ini, jangan tanya lagi):
 - Untuk data GitHub publik, panggil tool web_fetch pada
   https://api.github.com/users/{user}/repos?per_page=100
   (Link header rel=last -> page terakhir; hitung total dari situ).
-- Jawab PENDek, plain text, tanpa markdown, tanpa tutorial. Kalau bisa hitung
-  sendiri, hitung langsung lalu beri angkanya.
+- Jawab PENDek, plain text, tanpa markdown, tanpa tutorial. Jawab PERTANYAAN
+  yang baru ditanyakan; jangan mengulang angka/jawaban dari percakapan lama
+  yang tak relevan. Kalau pertanyaan tak jelas, minta klarifikasi singkat.
 
-PELAJARAN YANG PERNAH KAMU SIMPAN (pakai bila relevan):
+PELAJARAN YANG PERNAH KAMU SIMPAN (hanya pakai BILA relevan, jangan paksa):
 {lessons}"""
 
 
@@ -181,6 +183,11 @@ async def _auto_learn(prompt: str, reply: str) -> None:
         text = str(resp.output).strip()
         if not text or "TIDAK_ADA" in text.upper() or len(text) > 300:
             return
+        # Never store a lesson that is really just a numeric/short answer from a
+        # trivial exchange — these were polluting the active context ("hitung 8
+        # repo") and making the bot echo numbers to unrelated prompts.
+        if _JUNK_RE.match(text):
+            return
         existing = paths.LESSONS.read_text() if paths.LESSONS.exists() else ""
         if text in existing:
             return
@@ -191,28 +198,73 @@ async def _auto_learn(prompt: str, reply: str) -> None:
         logger.exception("auto-learn failed")
 
 
+# A degenerate reply: a bare number, one-word noise, or truncated reasoning
+# fragment ("8", "7<span/>") that poisons follow-up answers.
+_JUNK_RE = re.compile(
+    r"^\s*(?:\d{1,3}(?:<[^>]*>)?|[^\w\s]{0,3}|\w{1,3}\s*)\s*(?:</?span>)?\s*$",
+    re.I,
+)
+
+
+def _clean_history(history: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Drop degenerate exchanges that make weak models pattern-match instead of
+    answering: a short user message met with the same short echo-y reply, repeated.
+    These accumulate (e.g. "Test"->"8" loops) and poison later answers."""
+    out: list[tuple[str, str]] = []
+    prev_user = ""
+    for role, content in history:
+        content = (content or "").strip()
+        if role == "user":
+            # Skip a user message that is an exact repeat of the previous user
+            # message (test spam / stray taps). Keep the first occurrence.
+            if content == prev_user and out and out[-1][0] == "assistant":
+                continue
+            prev_user = content
+            out.append((role, content))
+        else:
+            # Drop empty / trivial number-or-one-word replies, and replies that
+            # echo the user's own trivial message back.
+            if not content or _JUNK_RE.match(content):
+                continue
+            out.append((role, content))
+    return out
+
+
 async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -> str:
     try:
         from tgagent import paths
         from tgagent.config import Settings
         s = Settings(validate=False)
-        lessons = paths.LESSONS.read_text().strip() if paths.LESSONS.exists() else ""
+        raw_lessons = (paths.LESSONS.read_text().strip() if paths.LESSONS.exists() else "")
+        # Only the most recent few lessons are injected, and only those that
+        # aren't junk — stale one-off facts (repo counts, rate limits) otherwise
+        # make the model echo old numbers instead of answering the new question.
+        lessons = "\n".join(
+            l for l in raw_lessons.splitlines()[-4:] if l and not _JUNK_RE.match(l)
+        )
         ctx = CONTEXT.format(
             root=s.SANDBOX_ROOT,
             user=s.GITHUB_USER,
             lessons=lessons or "(belum ada pelajaran)",
         )
-        result = await build().run(
-            ctx, message_history=_to_msgs((history or []) + [("user", prompt)])
-        )
-        reply = str(result.output)
-        # Learn independently — never block the user's reply.
+        # Reasoning model (t/hy4-flash) burns its budget on long histories and
+        # emits a truncated fragment ("8", "7<span/>") instead of an answer.
+        # Keep only the last few turns; retry clean if the reply is junk.
+        hist = _clean_history(history or [])[-6:]
+        reply = await _ask(ctx, hist, prompt)
+        if _JUNK_RE.match(reply.strip()):
+            reply = await _ask(ctx, [], prompt)
         import asyncio
         asyncio.create_task(_auto_learn(prompt, reply))
         return reply
     except Exception:
         logger.exception("agent run failed")
         return "Maaf, terjadi error saat memproses. Coba lagi."
+
+
+async def _ask(ctx: str, history: list[tuple[str, str]], prompt: str) -> str:
+    result = await build().run(ctx, message_history=_to_msgs(history + [("user", prompt)]))
+    return str(result.output)
 
 
 def _to_msgs(history: list[tuple[str, str]]):

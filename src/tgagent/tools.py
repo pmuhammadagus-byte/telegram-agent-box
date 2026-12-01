@@ -2,6 +2,7 @@
 
 import asyncio
 import ast
+import json
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -379,7 +380,96 @@ def load_dynamic_tools() -> list:
     return out
 
 
+@_logged("http_request")
+async def http_request(url: str, method: str = "GET", body: str = "") -> str:
+    """HTTP GET/POST with optional raw body. Returns status + first 4000 chars."""
+    if not url.startswith(("http://", "https://")):
+        return "ERROR: url must start with http:// or https://"
+    policy.check_url(url)
+    method = method.upper()
+    if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        return "ERROR: unsupported method"
+    try:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
+            r = await c.request(
+                method, url,
+                content=body or None,
+                headers={"User-Agent": "Mozilla/5.0 telegram-agent",
+                         "Content-Type": "application/json"},
+            )
+    except Exception as e:
+        return f"ERROR: {type(e).__name__}: {e}"
+    return _trim(f"status={r.status_code}\n{r.text[:4000]}")
+
+
+@_logged("json_query")
+async def json_query(path: str, query: str = "") -> str:
+    """Read a JSON file; dot-path query (e.g. 'models.0.id'). Empty = whole file."""
+    p = policy.resolve(path)
+    try:
+        data = json.loads(p.read_text())
+    except Exception as e:
+        return f"ERROR: {type(e).__name__}: {e}"
+    if query:
+        for part in query.split("."):
+            try:
+                data = data[int(part)] if isinstance(data, list) else data[part]
+            except (KeyError, IndexError, TypeError, ValueError) as e:
+                return f"ERROR: path '{query}' failed at '{part}': {e}"
+    out = json.dumps(data, indent=2, ensure_ascii=False)
+    return _trim(out[:OUT_MAX])
+
+
+@_logged("code_stats")
+async def code_stats(path: str = ".") -> str:
+    """LOC per Python file under a directory (stdlib tokenize, no deps)."""
+    import io
+    import tokenize
+    p = policy.resolve(path)
+    files = sorted(p.rglob("*.py")) if p.is_dir() else [p]
+    rows = []
+    for f in files[:200]:
+        try:
+            src = f.read_text(errors="replace")
+            toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
+            code = sum(1 for t in toks
+                       if t.type not in (tokenize.NL, tokenize.NEWLINE,
+                                         tokenize.COMMENT, tokenize.INDENT,
+                                         tokenize.DEDENT, tokenize.ENDMARKER))
+            rows.append((code, str(f).replace(str(policy.ROOT) + "/", "")))
+        except Exception:
+            continue
+    rows.sort(reverse=True)
+    total = sum(r[0] for r in rows)
+    body = "\n".join(f"{n:5d}  {name}" for n, name in rows[:40])
+    return _trim(f"files={len(rows)} total_code_lines={total}\n{body}")
+
+
+@_logged("git_diff")
+async def git_diff(path: str = ".") -> str:
+    """Short git status + stat of uncommitted changes in a repo."""
+    p = policy.resolve(path)
+    # bwrap always --chdir ROOT, so pass an explicit -C instead of relying on cwd.
+    return await bash(
+        command=f"git -C {p} status --short && echo '---' && git -C {p} diff --stat",
+        cwd=".",
+    )
+
+
+@_logged("run_pytest")
+async def run_pytest(path: str = ".", args: str = "-q") -> str:
+    """Run pytest in a directory; returns the tail of output (test proof)."""
+    # Denylist blocks nothing here; args are plain flags, not shell metachars.
+    if any(c in args for c in ";&|$`\n"):
+        return "ERROR: args contain shell metacharacters"
+    p = policy.resolve(path)
+    return await bash(
+        command=f"cd {p} && .venv/bin/python -m pytest {args} 2>&1 | tail -40", cwd="."
+    )
+
+
 ALL = [
     read_file, write_file, edit_file, list_dir, glob, grep, symbols,
-    python_ast, python_check, add_tool, science_research, learn, recall_lessons, bash, web_fetch,
+    python_ast, python_check, add_tool, science_research, learn, recall_lessons,
+    bash, web_fetch, http_request, json_query, code_stats, git_diff, run_pytest,
 ]
