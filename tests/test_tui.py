@@ -22,5 +22,12 @@ def test_env_roundtrip(tmp_path, monkeypatch):
 
 
 def test_fields_cover_tools():
-    names = {n for n, _ in tui.TOOLS}
-    assert {"bash", "read_file", "web_search"} <= names
+    names = {n for _, items in tui.TOOLS for n, _ in items}
+    assert {"bash", "read_file", "web_search", "python_security", "market_quote"} <= names
+
+
+def test_flags_tools_registered():
+    from tgagent import tools
+    reg = {f.__name__ for f in tools.ALL}
+    names = {n for _, items in tui.TOOLS for n, _ in items}
+    assert names - {"web_search"} <= reg

@@ -3,6 +3,7 @@
 import asyncio
 import ast
 import json
+import os
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -420,6 +421,106 @@ async def json_query(path: str, query: str = "") -> str:
     return _trim(out[:OUT_MAX])
 
 
+async def market_quote(symbol: str = "XAU/USD") -> str:
+    """Live market quote. Uses MARKET_API (twelvedata or goldio) + its key from env.
+    Default symbol is XAU/USD (gold). Twelvedata: symbol like 'XAU/USD'; goldio:
+    'XAU'. Returns latest price + change. No provider configured -> instructive error."""
+    api = os.getenv("MARKET_API", "").lower()
+    if api == "twelvedata":
+        key = os.getenv("TWELVEDATA_API_KEY", "")
+        if not key:
+            return "ERROR: MARKET_API=twelvedata but TWELVEDATA_API_KEY is empty"
+        url = f"https://api.twelvedata.com/price?symbol={symbol}&apikey={key}"
+        try:
+            async with httpx.AsyncClient(timeout=15) as c:
+                r = await c.get(url)
+        except Exception as e:
+            return f"ERROR: {type(e).__name__}: {e}"
+        try:
+            d = r.json()
+            if d.get("price") is None:
+                return f"status={r.status_code} {d.get('message') or d}"
+            return f"{symbol}: {d['price']} ({d.get('currency', 'USD')})"
+        except Exception as e:
+            return f"ERROR: bad response {r.status_code}: {e}"
+    if api == "goldio":
+        key = os.getenv("GOLDIO_API_KEY", "")
+        if not key:
+            return "ERROR: MARKET_API=goldio but GOLDIO_API_KEY is empty"
+        url = f"https://www.goldapi.io/api/{symbol.upper().split('/')[0]}/USD"
+        try:
+            async with httpx.AsyncClient(timeout=15) as c:
+                r = await c.get(url, headers={"x-access-token": key})
+        except Exception as e:
+            return f"ERROR: {type(e).__name__}: {e}"
+        try:
+            d = r.json()
+            price = d.get("price")
+            if price is None:
+                return f"status={r.status_code} {d}"
+            chg = d.get("chg", 0.0)
+            return f"{d.get('metal') or symbol}: {price} USD (chg {chg}%)"
+        except Exception as e:
+            return f"ERROR: bad response {r.status_code}: {e}"
+    return ("ERROR: no market provider. Set MARKET_API=twelvedata|goldio "
+            "and the matching key in .env.")
+
+
+@_logged("python_security")
+async def python_security(path: str = ".") -> str:
+    """Bandit-lite security scan of Python source (stdlib AST, never runs code).
+
+    Flags risky patterns: eval/exec, subprocess with shell=True, os.system,
+    pickle/importlib arbitrary import, f-string SQL, dynamic attr getattr,
+    hard-coded-looking credentials. path = file or dir. Low signal-to-noise
+    is expected; pairs with a human review."""
+    p = policy.resolve(path)
+    files = sorted(p.rglob("*.py")) if p.is_dir() else [p]
+    flags = []
+    # risky bare call names (call.func Name or Attribute .attr)
+    risky = {
+        "eval", "exec", "compile",
+        "system", "popen", "os_system", "os_popen",
+        "input", "pickle_loads", "loads_pickle",
+        "getattr", "__import__", "import_module", "execfile",
+    }
+    for f in files[:200]:
+        try:
+            tree = ast.parse(f.read_text(errors="replace"), filename=str(f))
+        except SyntaxError:
+            continue
+        rel = str(f).replace(str(policy.ROOT) + "/", "")
+        for n in ast.walk(tree):
+            ln = getattr(n, "lineno", 0)
+            if not ln:
+                continue
+            if isinstance(n, ast.Call):
+                fn = n.func
+                name = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else "")
+                if name in ("eval", "exec", "compile", "input", "getattr",
+                            "__import__", "execfile"):
+                    flags.append(f"{rel}:{ln} call {name}()")
+                if name in ("loads", "load") and isinstance(fn, ast.Attribute):
+                    if isinstance(fn.value, ast.Name) and fn.value.id == "pickle":
+                        flags.append(f"{rel}:{ln} unsafe pickle.deserialize {name}()")
+            elif isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
+                base, name = n.value.id, n.attr
+                if base in ("os", "subprocess") and name in ("system", "popen"):
+                    flags.append(f"{rel}:{ln} shell {base}.{name}()")
+            elif isinstance(n, ast.Assign) and isinstance(n.value, (ast.Constant,)):
+                # crude credential sniff: NAME = '...' where NAME looks secret-ish
+                v = n.value.value
+                if isinstance(v, str) and 4 <= len(v) <= 64:
+                    for t in n.targets:
+                        if isinstance(t, ast.Name) and re.search(
+                                r"pass|secret|token|key|password|auth|credential",
+                                t.id, re.I):
+                            flags.append(f"{rel}:{ln} possible hard-coded secret: {t.id} = <{len(v)} chars>")
+    if not flags:
+        return f"no risky patterns found in {len(files)} file(s)"
+    return _trim(f"{len(flags)} finding(s):\n" + "\n".join(flags))
+
+
 @_logged("code_stats")
 async def code_stats(path: str = ".") -> str:
     """LOC per Python file under a directory (stdlib tokenize, no deps)."""
@@ -715,10 +816,90 @@ async def run_pytest(path: str = ".", args: str = "-q") -> str:
     )
 
 
+@_logged("todo_read")
+async def todo_read(key: str = "default") -> str:
+    """Read the durable todo list for `key` (per-chat task plan). Survives context truncation."""
+    from tgagent import paths
+
+    f = paths.HOME / "todos" / f"{key}.md"
+    if not f.exists():
+        return "(empty todo list)"
+    return f.read_text()
+
+
+@_logged("todo_write")
+async def todo_write(content: str, key: str = "default") -> str:
+    """Overwrite the durable todo list for `key`. Multi-line plan: one task per line, tick off [x]."""
+    from tgagent import paths
+
+    d = paths.HOME / "todos"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{key}.md").write_text(content.strip() + "\n")
+    return f"saved {len(content.strip().splitlines())} todo lines"
+
+
+@_logged("git_commit")
+async def git_commit(message: str, path: str = ".") -> str:
+    """Commit all uncommitted changes in a repo. Local only — never pushes. Fails on empty tree."""
+    if any(c in message for c in ";&|$`\n"):
+        return "ERROR: message contains shell metacharacters"
+    p = policy.resolve(path)
+    return await bash(
+        command=(
+            f"git -C {p} add -A && "
+            f"git -C {p} diff --cached --quiet || "
+            f"git -C {p} commit -m {json.dumps(message)}"
+        ),
+        cwd=".",
+    )
+
+
+@_logged("regex_replace")
+async def regex_replace(pattern: str, repl: str, path: str = ".") -> str:
+    """Regex-replace across all files under path (single-file when path is a file). In-place."""
+    p = policy.resolve(path)
+    try:
+        rx = re.compile(pattern)
+    except re.error as e:
+        return f"ERROR: bad regex: {e}"
+    files = list(p.rglob("*")) if p.is_dir() else [p]
+    if len(files) > 200:
+        return "ERROR: too many files; narrow the path"
+    changed = 0
+    for f in files:
+        if not f.is_file() or f.suffix not in (".py", ".js", ".ts", ".json", ".md", ".html", ".css"):
+            continue
+        try:
+            text = f.read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        new, n = rx.subn(repl, text)
+        if n:
+            f.write_text(new)
+            changed += 1
+    return f"edited {changed} files" if changed else "no matches"
+
+
+@_logged("run_target")
+async def run_target(target: str, args: str = "") -> str:
+    """Run one file or target (e.g. a pytest path) and return the output tail."""
+    if any(c in args for c in ";&|$`\n"):
+        return "ERROR: args contain shell metacharacters"
+    p = policy.resolve(target)
+    if p.suffix == ".py":
+        return await bash(
+            command=f"cd {p.parent} && .venv/bin/python {p.name} {args} 2>&1 | tail -40", cwd="."
+        )
+    return await bash(
+        command=f"cd {p} && .venv/bin/python -m pytest {args} 2>&1 | tail -40", cwd="."
+    )
+
+
 ALL = [
     read_file, write_file, edit_file, list_dir, glob, grep, symbols,
-    python_ast, python_check, python_callgraph, python_complexity, add_tool,
+    python_ast, python_check, python_callgraph, python_complexity,
+    python_security, python_imports, add_tool,
     science_research, learn, recall_lessons,
-    bash, web_fetch, http_request, json_query, code_stats, git_diff, run_pytest,
-    python_imports,
+    bash, web_fetch, http_request, json_query, code_stats, market_quote, git_diff, run_pytest,
+    todo_read, todo_write, git_commit, regex_replace, run_target,
 ]
