@@ -135,8 +135,27 @@ Disimpan di `~/.tgagent/.env` (ubah lewat TUI). Override lokasi dengan
 
 ## Tool
 
-`read_file` · `write_file` · `edit_file` · `list_dir` · `glob` · `grep` ·
-`symbols` · `bash` · `web_fetch` · `web_search`
+File & shell:
+- `read_file` · `write_file` · `edit_file` · `list_dir` · `glob` · `grep` ·
+  `symbols`
+- `bash` — shell dalam sandbox bubblewrap (denylist + timeout 120s)
+- `git_diff` · `run_pytest`
+
+Web & data:
+- `web_fetch` · `web_search` · `http_request`
+- `json_query` · `code_stats`
+
+Python (semua AST / compile, tidak pernah mengeksekusi):
+- `python_ast` — kelas/fungsi/import/call/top-level
+- `python_check` — syntax-check
+- `python_callgraph` — relasi caller/callee + kandidat dead code
+- `python_complexity` — McCabe cyclomatic + kedalaman nesting, hotspot cc>10
+- `python_imports` — import tak terpakai + nama top-level tak terdefinisi
+
+Metakognisi & pertumbuhan:
+- `science_research` — LLM kedua untuk riset sains/teknik mendalam
+- `learn` · `recall_lessons` — memori lintas sesi
+- `add_tool` — tulis tool baru saat jalan (self-growth, diload saat restart)
 
 ## Pengembangan
 

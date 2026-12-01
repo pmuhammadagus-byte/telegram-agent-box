@@ -577,6 +577,121 @@ async def python_complexity(path: str, top_n: int = 15) -> str:
             f"{body}{flag}")
 
 
+import builtins as _b
+_BUILTINS = set(dir(_b))
+
+
+@_logged("python_imports")
+async def python_imports(path: str, check_undefined: bool = True) -> str:
+    """Lint imports and top-level names of a Python FILE via AST (never runs it).
+
+    Reports:
+    - every import statement (what, from-where, alias)
+    - UNUSED: imported names never referenced anywhere in the file
+    - UNDEFINED: top-level names used but neither defined, imported, nor builtin
+
+    `check_undefined=False` only reports imports. Wildcard imports (from x
+    import *) are flagged because their names can't be tracked statically.
+    """
+    p = policy.resolve(path)
+    if not p.is_file():
+        return f"ERROR: {policy.rel(p)} is not a file (pass a single .py file)"
+    try:
+        tree = ast.parse(p.read_text(errors="replace"), filename=str(p))
+    except SyntaxError as e:
+        return f"ERROR: SyntaxError line {e.lineno}: {e.msg}"
+
+    imports: list[str] = []            # "line 3: import os"
+    imported: dict[str, str] = {}      # bound name -> where ("line 3")
+    used: set[str] = set()             # every Name load anywhere
+    undefined: list[str] = []
+
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                local = (a.asname or a.name).split(".")[0]
+                imports.append(f"{n.lineno}: import {a.name}"
+                               + (f" as {a.asname}" if a.asname else ""))
+                imported.setdefault(local, f"line {n.lineno}")
+        elif isinstance(n, ast.ImportFrom):
+            for a in n.names:
+                if a.name == "*":
+                    imports.append(f"{n.lineno}: from {n.module} import * (untracked)")
+                    continue
+                local = a.asname or a.name
+                imports.append(f"{n.lineno}: from {n.module} import {local}")
+                imported.setdefault(local, f"line {n.lineno}")
+        elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+            used.add(n.id)
+
+    # Names bound ANYWHERE — top-level assigns, but also function params and
+    # locals. Without this, a function parameter (def solve(x)) would be
+    # misreported as "undefined" the moment it is used inside its own body.
+    bound: set[str] = set()
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            bound.add(n.name)
+            bound.update(a.arg for a in n.args.args + n.args.posonlyargs
+                         + n.args.kwonlyargs)
+            if n.args.vararg:
+                bound.add(n.args.vararg.arg)
+            if n.args.kwarg:
+                bound.add(n.args.kwarg.arg)
+        elif isinstance(n, ast.ClassDef):
+            bound.add(n.name)
+        elif isinstance(n, ast.Import):
+            bound.update((a.asname or a.name).split(".")[0] for a in n.names)
+        elif isinstance(n, ast.ImportFrom):
+            bound.update(a.asname or a.name for a in n.names if a.name != "*")
+        elif isinstance(n, (ast.Assign, ast.AnnAssign)):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            for t in targets:
+                if isinstance(t, ast.Name):
+                    bound.add(t.id)
+        elif isinstance(n, ast.comprehension):
+            for tgt in ast.walk(n.target):
+                if isinstance(tgt, ast.Name):
+                    bound.add(tgt.id)
+        elif isinstance(n, (ast.For, ast.AsyncFor)):
+            for tgt in ast.walk(n.target):
+                if isinstance(tgt, ast.Name):
+                    bound.add(tgt.id)
+        elif isinstance(n, (ast.With, ast.AsyncWith)):
+            for it in n.items:
+                for tgt in ast.walk(it.optional_vars):
+                    if isinstance(tgt, ast.Name):
+                        bound.add(tgt.id)
+        elif isinstance(n, (ast.ExceptHandler,)):
+            if n.name:
+                bound.add(n.name)
+
+    if check_undefined:
+        # Only flag names never bound anywhere: they are undefined in every scope.
+        for n in ast.walk(tree):
+            if not isinstance(n, ast.Name) or not isinstance(n.ctx, ast.Load):
+                continue
+            if n.id not in bound and n.id not in imported and n.id not in _BUILTINS:
+                undefined.append(f"{n.lineno}: {n.id}")
+
+    unused = sorted(k for k in imported if k not in used)
+    star = sorted(i for i in imports if "*" in i)
+    out = ["IMPORTS:"]
+    out += ["  " + i for i in imports] or ["  (none)"]
+    if unused:
+        out.append(f"UNUSED ({len(unused)}): "
+                   + ", ".join(f"{name} ({imported[name]})" for name in unused))
+    else:
+        out.append("UNUSED (0)")
+    out.append(f"WILDCARD IMPORTS: {', '.join(star) or '(none)'}")
+    if check_undefined:
+        if undefined:
+            out.append(f"UNDEFINED TOP-LEVEL NAMES ({len(undefined)}): "
+                       + ", ".join(dict.fromkeys(undefined)))
+        else:
+            out.append("UNDEFINED (0)")
+    return _trim("\n".join(out))
+
+
 @_logged("git_diff")
 async def git_diff(path: str = ".") -> str:
     """Short git status + stat of uncommitted changes in a repo."""
@@ -605,4 +720,5 @@ ALL = [
     python_ast, python_check, python_callgraph, python_complexity, add_tool,
     science_research, learn, recall_lessons,
     bash, web_fetch, http_request, json_query, code_stats, git_diff, run_pytest,
+    python_imports,
 ]

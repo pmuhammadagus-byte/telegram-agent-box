@@ -1,4 +1,67 @@
-"""Tests for the Python-expert AST tools (call graph, complexity)."""
+"""Tests for the Python-expert AST tools (call graph, complexity, imports)."""
+
+
+async def test_imports_reports_unused_and_undefined(_sandbox):
+    code = (
+        "import os\n"
+        "import sys as system\n"
+        "from math import sqrt, cos\n"
+        "x = sqrt(4) + system.argv[0]\n"
+        "y = mystery_name\n"
+    )
+    (_sandbox / "i.py").write_text(code)
+    out = await tools.python_imports(path="i.py")
+    assert "import os" in out
+    assert "import sys as system" in out
+    assert "from math import sqrt" in out and "from math import cos" in out
+    assert "UNUSED" in out and "cos" in out       # imported, never used
+    assert "os" in out                            # imported, never used
+    assert "UNDEFINED" in out and "mystery_name" in out
+    assert "TOP-LEVEL NAMES (1):" in out  # only mystery_name; sqrt is imported
+
+
+async def test_imports_wildcard_flagged(_sandbox):
+    (_sandbox / "w.py").write_text("from pkg import *\n")
+    out = await tools.python_imports(path="w.py")
+    assert "WILDCARD" in out and "untracked" in out
+
+
+async def test_imports_clean_file(_sandbox):
+    (_sandbox / "c.py").write_text("import json\nx = json.dumps(1)\n")
+    out = await tools.python_imports(path="c.py")
+    assert "UNUSED (0)" in out
+    assert "UNDEFINED (0)" in out
+
+
+async def test_imports_param_not_undefined(_sandbox):
+    # A function parameter used inside its own body is NOT undefined.
+    (_sandbox / "p.py").write_text(
+        "import math\n"
+        "def solve(x):\n"
+        "    return math.sqrt(x)\n"
+    )
+    out = await tools.python_imports(path="p.py")
+    assert "UNDEFINED (0)" in out
+    assert "UNDEFINED" in out and "x" not in out.split("UNDEFINED")[1]
+
+
+async def test_imports_loop_and_except_bounds(_sandbox):
+    (_sandbox / "e.py").write_text(
+        "try:\n"
+        "    pass\n"
+        "except ValueError as err:\n"
+        "    print(err)\n"
+        "for item in range(3):\n"
+        "    print(item)\n"
+    )
+    out = await tools.python_imports(path="e.py")
+    assert "UNDEFINED (0)" in out
+
+
+async def test_imports_rejects_directory_and_syntax_error(_sandbox):
+    assert "is not a file" in await tools.python_imports(path=".")
+    (_sandbox / "bad.py").write_text("def oops(:\n")
+    assert "ERROR: SyntaxError" in await tools.python_imports(path="bad.py")
 
 import pytest
 
