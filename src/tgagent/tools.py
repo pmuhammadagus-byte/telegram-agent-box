@@ -3,9 +3,11 @@
 import asyncio
 import ast
 import json
+import statistics
 import os
 import re
 import time
+from urllib.parse import quote
 from collections.abc import Awaitable, Callable
 from functools import wraps
 
@@ -466,6 +468,191 @@ async def market_quote(symbol: str = "XAU/USD") -> str:
             "and the matching key in .env.")
 
 
+@_logged("trade_analyze")
+async def trade_analyze(symbol: str = "XAU/USD", interval: str = "1h") -> str:
+    """PRO trade analysis from TwelveData (default XAU/USD spot gold). One time_series
+    request; all indicators computed in Python (no TA lib, saves rate limit). Outputs:
+    EMA 9/21/50, RSI(14), MACD, Stochastic, ATR(14), Bollinger, pivot S/R, ADX trend
+    strength, multi-factor confluence score and a concrete entry/TP/SL plan (RR 2:1).
+    Supports any TwelveData symbol (EUR/USD, BTC/USD, GC=F). Requires TWELVEDATA_API_KEY."""
+    sym = symbol.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9/=\-]+", sym):
+        return "ERROR: symbol must be uppercase letters/digits/=/=- (e.g. XAU/USD, BTC/USD)"
+    interval = interval.strip().lower()
+    if interval not in ("1m", "5m", "15m", "30m", "1h", "4h", "1d"):
+        return "ERROR: interval must be 1m,5m,15m,30m,1h,4h,1d"
+    from tgagent.config import Settings
+    key = Settings().TWELVEDATA_API_KEY
+    if not key:
+        return "ERROR: TWELVEDATA_API_KEY not configured in .env"
+    url = ("https://api.twelvedata.com/time_series?"
+           f"symbol={quote(sym)}&interval={interval}&outputsize=120&apikey={key}")
+    policy.check_url(url)
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.get(url)
+        d = r.json()
+        if "values" not in d:
+            return f"ERROR: TwelveData: {str(d.get('message', d))[:200]}"
+        vals = list(reversed(d["values"]))  # oldest -> newest
+        times = [v["datetime"] for v in vals]
+        o = [float(v["open"]) for v in vals]
+        h = [float(v["high"]) for v in vals]
+        l = [float(v["low"]) for v in vals]
+        c_ = [float(v["close"]) for v in vals]
+    except Exception as e:
+        return f"ERROR: fetch/parse failed: {type(e).__name__}: {e}"
+    if len(c_) < 55:
+        return f"ERROR: only {len(c_)} bars; need >=55 for EMA50/ADX"
+
+    # --- stdlib indicators -------------------------------------------------
+    def ema(vals, n):
+        k = 2 / (n + 1)
+        out = list(vals)
+        for i in range(1, len(vals)):
+            out[i] = vals[i] * k + out[i - 1] * (1 - k)
+        return out
+
+    def sma(vals, n):
+        return [sum(vals[i - n + 1:i + 1]) / n if i >= n - 1 else None
+                for i in range(len(vals))]
+
+    def rsi(vals, n=14):
+        gains = [max(vals[i] - vals[i - 1], 0) for i in range(1, len(vals))]
+        losses = [max(vals[i - 1] - vals[i], 0) for i in range(1, len(vals))]
+        ag, al = sum(gains[:n]) / n, sum(losses[:n]) / n
+        for i in range(n, len(gains)):
+            ag = (ag * (n - 1) + gains[i]) / n
+            al = (al * (n - 1) + losses[i]) / n
+        return 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
+
+    def atr(h, l, c, n=14):
+        tr = [h[0] - l[0]]
+        tr += [max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1]))
+               for i in range(1, len(c))]
+        a = sum(tr[:n]) / n
+        for i in range(n, len(tr)):
+            a = (a * (n - 1) + tr[i]) / n
+        return a
+
+    def macd(vals):
+        e12, e26 = ema(vals, 12), ema(vals, 26)
+        line = [a - b for a, b in zip(e12, e26)]
+        sig = ema(line, 9)
+        return line[-1], sig[-1], line[-1] - sig[-1]
+
+    def stoch(h, l, c, n=14):
+        hh, ll = max(h[-n:]), min(l[-n:])
+        return 100 * (c[-1] - ll) / (hh - ll) if hh != ll else 50.0
+
+    def adx(h, l, c, n=14):
+        up, dn = [], []
+        for i in range(1, len(c)):
+            du, dd = h[i] - h[i - 1], l[i - 1] - l[i]
+            up.append(du if du > dd and du > 0 else 0.0)
+            dn.append(dd if dd > du and dd > 0 else 0.0)
+        tr = atr(h, l, c, n)
+        if tr == 0 or len(up) < n:
+            return None, None
+        su, sd = sum(up[:n]), sum(dn[:n])
+        dxs = []
+        for i in range(n, len(up)):
+            su = su - su / n + up[i]
+            sd = sd - sd / n + dn[i]
+            if su + sd:
+                dxs.append(100 * abs(su - sd) / (su + sd))
+        if not dxs:
+            return None, None
+        a = sum(dxs[:n]) / n
+        for x in dxs[n:]:
+            a = (a * (n - 1) + x) / n
+        di_plus = 100 * su / (su + sd) if su + sd else 0
+        di_minus = 100 * sd / (su + sd) if su + sd else 0
+        return a, (di_plus, di_minus)
+
+    price = c_[-1]
+    e9, e21, e50 = ema(c_, 9), ema(c_, 21), ema(c_, 50)
+    bb20 = sma(c_, 20)
+    bb_mid = bb20[-1] if bb20[-1] is not None else price
+    sd20 = statistics.pstdev(c_[-20:])
+    bb_up, bb_lo = bb_mid + 2 * sd20, bb_mid - 2 * sd20
+    r, a = rsi(c_), atr(h, l, c_)
+    mac, sig, hist = macd(c_)
+    st = stoch(h, l, c_)
+    adx_v, di = adx(h, l, c_)
+    hi, lo = max(h), min(l)
+    pivot = (hi + lo + price) / 3
+    r1, s1 = 2 * pivot - lo, 2 * pivot - hi
+    r2, s2 = pivot + (hi - lo), pivot - (hi - lo)
+    trend = "BULLISH" if e9[-1] > e21[-1] > e50[-1] else (
+            "BEARISH" if e9[-1] < e21[-1] < e50[-1] else "SIDEWAYS")
+    strong = adx_v is not None and adx_v > 25
+
+    # confluence score: each aligned factor contributes a vote
+    votes = 0
+    total = 0
+    def vote(cond):
+        nonlocal votes, total
+        total += 1
+        votes += 1 if cond else 0
+    vote(e9[-1] > e21[-1])
+    vote(e21[-1] > e50[-1])
+    vote(mac > sig)
+    vote(50 < r < 70)
+    vote(st > 50)
+    if di:
+        vote(di[0] > di[1])
+    conf = f"{votes}/{total}"
+
+    lines = [
+        f"=== {sym} · {interval} · PRO ANALYSIS ===",
+        f"Source: TwelveData | {len(c_)} bar | {times[0]} -> {times[-1]}",
+        f"Price {price:.3f} | Trend {trend}" + (" (STRONG, ADX%.1f)" % adx_v if strong else ""),
+        "",
+        "[INDICATORS]",
+        f"  EMA9 {e9[-1]:.2f}  EMA21 {e21[-1]:.2f}  EMA50 {e50[-1]:.2f}",
+        f"  RSI14 {r:.1f}  Stoch14 {st:.1f}  MACD {mac:.2f} (signal {sig:.2f}, hist {hist:.2f})",
+        f"  ATR14 {a:.2f}  BB20 [{bb_lo:.2f} | {bb_mid:.2f} | {bb_up:.2f}]",
+        f"  ADX14 {adx_v:.1f}" if adx_v is not None else "  ADX n/a",
+        f"  Confluence (bull votes): {conf}",
+        "",
+        "[KEY LEVELS]",
+        f"  Resistance: R1 {r1:.2f}  R2 {r2:.2f}  SessionHigh {hi:.2f}",
+        f"  Support:    S1 {s1:.2f}  S2 {s2:.2f}  SessionLow  {lo:.2f}",
+        "",
+        "[TRADE PLAN]",
+    ]
+    rr = 2.0
+    bull = trend != "BEARISH" and votes >= total / 2
+    if bull:
+        entry = price
+        sl = min(s1, entry - 1.5 * a)
+        risk = entry - sl
+        tp1, tp2 = entry + rr * risk, entry + 3 * risk
+        lines += [
+            f"  Bias: BUY (confluence {conf}, {trend})",
+            f"  Entry {entry:.2f} | SL {sl:.2f} (risk {risk:.2f}, {a:.1f} ATR)",
+            f"  TP1 {tp1:.2f} (RR 2:1) | TP2 {tp2:.2f} (RR 3:1)",
+            f"  Better entry: pullback to S1 {s1:.2f}; invalidate if close < {s2:.2f}.",
+        ]
+    else:
+        entry = price
+        sl = max(r1, entry + 1.5 * a)
+        risk = sl - entry
+        tp1, tp2 = entry - rr * risk, entry - 3 * risk
+        lines += [
+            f"  Bias: SELL / WAIT (confluence {conf}, {trend})",
+            f"  Entry {entry:.2f} | SL {sl:.2f} (risk {risk:.2f}, {a:.1f} ATR)",
+            f"  TP1 {tp1:.2f} (RR 2:1) | TP2 {tp2:.2f} (RR 3:1)",
+            f"  Better entry: rally to R1 {r1:.2f}; invalidate if close > {r2:.2f}.",
+        ]
+    lines += [
+        "",
+        "Risk 1-2% per trade. Confirm with news/higher timeframe. Not financial advice.",
+    ]
+    return "\n".join(lines)
+
+
 @_logged("python_security")
 async def python_security(path: str = ".") -> str:
     """Bandit-lite security scan of Python source (stdlib AST, never runs code).
@@ -900,6 +1087,6 @@ ALL = [
     python_ast, python_check, python_callgraph, python_complexity,
     python_security, python_imports, add_tool,
     science_research, learn, recall_lessons,
-    bash, web_fetch, http_request, json_query, code_stats, market_quote, git_diff, run_pytest,
+    bash, web_fetch, http_request, json_query, code_stats, market_quote, trade_analyze, git_diff, run_pytest,
     todo_read, todo_write, git_commit, regex_replace, run_target,
 ]
