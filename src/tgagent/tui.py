@@ -49,11 +49,14 @@ def load_env() -> dict[str, str]:
     return out
 
 
-FIELD_KEYS = {k for k, _ in FIELDS}
+FIELD_KEYS = {k for k, _ in FIELDS} | {
+    "ALLOWED_USER_IDS", "AUTO_LEARN", "SCIENCE_RESEARCH", "FAST_MODE", "GITHUB_USER",
+}
 
 
 def save_env(values: dict[str, str], existing: dict[str, str]) -> None:
-    # Only keep known fields, drop anything else
+    # Preserve every known key — including settings without an editor field.
+    # Dropping them on save silently reset FAST_MODE/AUTO_LEARN/etc. to defaults.
     filtered = {k: v for k, v in {**existing, **values}.items() if k in FIELD_KEYS and v}
     ENV.write_text("".join(f"{k}={v}\n" for k, v in filtered.items()))
 
