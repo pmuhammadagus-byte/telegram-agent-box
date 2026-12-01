@@ -90,9 +90,26 @@ tgagent          # TUI: isi setting, tekan r untuk jalankan bot
 tgagent --bot    # langsung jalan tanpa TUI (baca ~/.tgagent/.env)
 ```
 
-TUI terbuka. Isi:
+TUI punya dua panel bertumpuk: **Settings** di atas, **Tool catalog** di bawah.
+Keduanya bisa di-scroll. Katalog di-generate otomatis dari tool yang terdaftar
+(`tools.ALL` + tool dinamis), jadi selalu lengkap dan sinkron dengan kode.
 
-| Kolom | Isi |
+```text
+┌ SETTINGS ─────────────────────────────────────────────┐
+│ Model · OpenAI key · Base URL · Web search · Exa key   │
+│ Market API + key · Sandbox root · Auth code · Bot token│
+└────────────────────────────────────────────────────────┘
+┌ TOOL CATALOG · 31 tools ──────────────────────────────┐
+│ File & shell · Git & testing · Web & data             │
+│ Analisis Python (AST) · Metakognisi & pertumbuhan     │
+└────────────────────────────────────────────────────────┘
+s simpan   r jalankan bot   esc batal   q keluar
+```
+
+Navigasi: panah ↑/↓ memilih setting/tool, Enter mengedit nilai, Esc membatalkan.
+Deskripsi tool tampil lengkap. Setting:
+
+| Setting | Isi |
 |---|---|
 | Model | `openai:gpt-4o`, `openai:<nama>` (via `OPENAI_BASE_URL`), atau `anthropic:claude-sonnet-5-5` |
 | OpenAI API key | key untuk provider OpenAI-compatible |
@@ -101,6 +118,7 @@ TUI terbuka. Isi:
 | Telegram token | dari [@BotFather](https://t.me/BotFather) |
 | Auth code | kode untuk `/auth` (lihat bawah) |
 | Exa API key | opsional |
+| Market API + key | `twelvedata` atau `goldio` + key-nya (untuk `market_quote`) |
 | Sandbox root | folder yang boleh disentuh agent, default `~/tgagent-workspace` |
 
 Tekan `s` untuk menyimpan, `r` untuk menjalankan bot. Perubahan setting
