@@ -11,7 +11,7 @@ from tgagent import paths
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, ScrollableContainer, Vertical
-from textual.widgets import Footer, Input, Label, ListItem, ListView, Static
+from textual.widgets import Input, Label, ListItem, ListView, Static
 
 ENV = paths.ENV
 
@@ -127,24 +127,33 @@ class AgentApp(App):
     TITLE = "Telegram Agent — Engineering Bot"
     CSS = """
     Screen { background: #0b1020; color: #d5dbe6; }
-    #banner { background: #16213b; padding: 1 3; }
-    #brand { color: #7ee7c1; text-style: bold; }
-    #sub { color: #8b94ab; }
-    #main { layout: horizontal; }
-    #settings-col, #tools-col { width: 1fr; padding: 0 1; border: round #2f3b57; margin: 0 1; }
+    #banner { background: #16213b; padding: 1 3; height: 3; }
+    #brand { color: #7ee7c1; text-style: bold; width: 20; }
+    #sub { color: #8b94ab; width: 1fr; }
+    #main { height: 1fr; }
+    #settings-col, #tools-col {
+        width: 1fr;
+        height: 1fr;
+        padding: 0 1;
+        border: round #2f3b57;
+        margin: 0 1;
+    }
     .ghdr { color: #7ee7c1; text-style: bold; padding: 1 1 0 1; }
     .ghdr2 { color: #aeb8cc; text-style: italic; padding: 1 1 0 1; }
-    ListView { height: auto; }
+    #settings { height: 1fr; }
+    #tools-scroll { height: 1fr; }
+    .tools-list { height: auto; }
     ListItem { padding: 0 1; }
     ListItem:hover { background: #16213b; }
     #editor { display: none; margin: 1 3; }
-    #status { color: #7ee7c1; padding: 1 3; }
-    #hint { color: #5b6577; padding: 0 3 1 3; }
+    #status { color: #7ee7c1; padding: 0 3; height: 1; }
+    #hint { color: #5b6577; padding: 0 3 1 3; height: 1; }
     """
     BINDINGS = [
         Binding("q", "quit", "Keluar"),
         Binding("s", "save", "Simpan"),
         Binding("r", "run_bot", "Jalankan bot"),
+        Binding("escape", "cancel_edit", "Batal edit", show=False),
     ]
 
     def __init__(self) -> None:
@@ -160,7 +169,7 @@ class AgentApp(App):
                 yield Static("TELEGRAM AGENT", id="brand")
                 yield Static("  ·  ENGINEERING BOT  ·  PYTHON TOOLS  ·  sandbox: " + sandbox, id="sub")
 
-            with ScrollableContainer(id="main"):
+            with Horizontal(id="main"):
                 with Vertical(id="settings-col"):
                     yield _group_header("SETTINGS")
                     yield ListView(
@@ -169,16 +178,17 @@ class AgentApp(App):
                     )
                 with Vertical(id="tools-col"):
                     yield _group_header("TOOL CATALOG")
-                    for title, items in TOOLS:
-                        yield Static(title, classes="ghdr2")
-                        yield ListView(
-                            *[ListItem(Label(f"{n:<22} {d}")) for n, d in items],
-                        )
+                    with ScrollableContainer(id="tools-scroll"):
+                        for title, items in TOOLS:
+                            yield Static(title, classes="ghdr2")
+                            yield ListView(
+                                *[ListItem(Label(f"{n:<22} {d}")) for n, d in items],
+                                classes="tools-list",
+                            )
 
             yield Input(placeholder="nilai baru, Enter simpan / Esc batal", id="editor")
             yield Static("", id="status")
-            yield Static("[s] simpan   [r] jalankan bot   [q] keluar   — pilih baris lalu ketik nilai", id="hint")
-            yield Footer()
+            yield Static("s simpan   r jalankan bot   esc batal   q keluar", id="hint")
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         item = event.item
@@ -200,6 +210,14 @@ class AgentApp(App):
         item.query_one(Label).update(f"{item.label:<30} {shown}")
         event.input.display = False
         self._editing = None
+        self.query_one("#status", Static).update("")
+
+    def action_cancel_edit(self) -> None:
+        ed = self.query_one("#editor", Input)
+        if ed.display:
+            ed.display = False
+            self._editing = None
+            self.query_one("#status", Static).update("")
 
     def action_save(self) -> None:
         save_env(self.values, self.original)
