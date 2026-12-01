@@ -20,6 +20,14 @@ settings: Settings | None = None
 bot: Bot | None = None
 dp = Dispatcher()
 
+# aiogram dispatches handlers concurrently. Without a per-chat lock two messages
+# sent seconds apart read the same history and reply out of order.
+_chat_locks: dict[int, asyncio.Lock] = {}
+
+
+def _chat_lock(chat_id: int) -> asyncio.Lock:
+    return _chat_locks.setdefault(chat_id, asyncio.Lock())
+
 
 def setup() -> None:
     global settings, bot
@@ -126,17 +134,18 @@ async def handle_message(message: Message) -> None:
         )
         return
     chat_id = message.chat.id
-    history = store.history(chat_id)
-    store.add(chat_id, "user", message.text)
+    async with _chat_lock(chat_id):
+        history = store.history(chat_id)
+        store.add(chat_id, "user", message.text)
 
-    typing = asyncio.create_task(_keep_typing(chat_id))
-    try:
-        reply = await run_agent(message.text, history)
-    finally:
-        typing.cancel()
+        typing = asyncio.create_task(_keep_typing(chat_id))
+        try:
+            reply = await run_agent(message.text, history)
+        finally:
+            typing.cancel()
 
-    store.add(chat_id, "assistant", reply)
-    await _reply(message, reply)
+        store.add(chat_id, "assistant", reply)
+        await _reply(message, reply)
 
 
 async def main() -> None:

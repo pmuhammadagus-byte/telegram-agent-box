@@ -98,7 +98,7 @@ async def glob(pattern: str, path: str = ".") -> str:
 async def grep(pattern: str, path: str = ".", glob_filter: str = "") -> str:
     """Search file contents with ripgrep. glob_filter e.g. '*.py'."""
     p = policy.resolve(path)
-    cmd = ["rg", "-n", "--no-heading", "-m", "50", pattern]
+    cmd = ["rg", "-n", "--no-heading", "-m", "50", "--", pattern]
     if glob_filter:
         cmd += ["-g", glob_filter]
     cmd.append(str(p))
@@ -292,7 +292,13 @@ async def add_tool(name: str, code: str) -> str:
         return "ERROR: code must define 'async def tool(...)'"
     path = paths.TOOLS_DIR / f"{name}.py"
     path.write_text(code)
-    return f"tool '{name}' saved to {path}; available after restart"
+    # invalidate agent singleton so new tool is picked up without restart
+    try:
+        from tgagent import agent as _a
+        _a._agent = None
+    except Exception:
+        pass
+    return f"tool '{name}' saved to {path}; available immediately (agent cache invalidated)"
 
 
 @_logged("learn")
@@ -333,9 +339,35 @@ def load_dynamic_tools() -> list:
 
     from tgagent import paths
 
+    ALLOWED_TOP_LEVEL = {
+        ast.FunctionDef, ast.AsyncFunctionDef, ast.Import, ast.ImportFrom,
+        ast.Assign, ast.AnnAssign, ast.ClassDef, ast.Expr,
+    }
+
+    def _has_dangerous_top_level(node: ast.AST) -> bool:
+        for n in node.body:
+            if isinstance(n, ast.Expr):
+                if isinstance(n.value, ast.Constant) and isinstance(n.value.value, str):
+                    continue  # docstring
+                return True  # bare call like os.system(...) => reject
+            if isinstance(n, (ast.Assign, ast.AnnAssign)):
+                # Only literal constants are safe: `x = os.system(...)` would
+                # execute at import time via exec_module below.
+                val = getattr(n, "value", None)
+                if not isinstance(val, ast.Constant):
+                    return True
+                continue  # literal assignment (e.g. CONSTANT = "...")
+            if type(n) not in ALLOWED_TOP_LEVEL:
+                return True
+        return False
+
     out = []
     for f in sorted(paths.TOOLS_DIR.glob("*.py")):
         try:
+            src = f.read_text()
+            tree = ast.parse(src, filename=str(f))
+            if _has_dangerous_top_level(tree):
+                continue  # reject: top-level code execution risk
             spec = importlib.util.spec_from_file_location(f"dyn_{f.stem}", f)
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
