@@ -41,45 +41,50 @@ FIELDS = [
       ("AUTH_CODE", "Kode akses")]),
 ]
 
-# (name, blurb) per tool section.
-TOOLS = [
-    ("File & shell",
-     [("read_file", "baca file (range baris)"),
-      ("write_file", "tulis file"),
-      ("edit_file", "replace presisi"),
-      ("list_dir", "daftar direktori"),
-      ("glob", "cari file"),
-      ("grep", "cari isi file"),
-      ("symbols", "daftar def/class"),
-      ("bash", "jalankan perintah (sandbox)"),
-      ("run_target", "jalankan satu file/target test")]),
-    ("Git & testing",
-     [("git_diff", "git status + diff stat"),
-      ("git_commit", "commit lokal (tanpa push)"),
-      ("run_pytest", "jalankan pytest")]),
-    ("Web & data",
-     [("web_fetch", "ambil URL"),
-      ("web_search", "pencarian web (duckduckgo/exa)"),
-      ("http_request", "HTTP GET/POST"),
-      ("json_query", "baca JSON + dot-path"),
-      ("code_stats", "LOC per file Python"),
-      ("market_quote", "harga emas/forex/saham live")]),
-    ("Analisis Python (AST, tanpa eksekusi)",
-     [("python_ast", "kelas/fungsi/import/call"),
-      ("python_check", "cek syntax"),
-      ("python_callgraph", "relasi caller/callee + dead code"),
-      ("python_complexity", "McCabe + nesting, flag hotspot"),
-      ("python_imports", "import tak terpakai + nama tak terdefinisi"),
-      ("python_security", "scan bandit-lite (eval/exec, shell, pickle, secret)")]),
-    ("Metakognisi & pertumbuhan",
-     [("science_research", "riset sains/teknik via LLM kedua"),
-      ("learn", "simpan pelajaran"),
-      ("recall_lessons", "baca pelajaran tersimpan"),
-      ("add_tool", "tulis tool baru (self-growth)"),
-      ("todo_read", "baca todo list per-chat"),
-      ("todo_write", "simpan todo list per-chat"),
-      ("regex_replace", "replace regex massal")]),
-]
+# (name, blurb) per tool section. GENERATED from the live tool registry so the
+# catalog can never drift from what the agent can actually call. Static tools
+# come from tools.ALL; user-authored tools come from load_dynamic_tools().
+def _build_tools() -> list[tuple[str, list[tuple[str, str]]]]:
+    from tgagent import tools
+
+    # Priority order for known tools; anything unlisted lands in "Lainnya".
+    groups: list[tuple[str, list[str]]] = [
+        ("File & shell", ["read_file", "write_file", "edit_file", "list_dir", "glob",
+                          "grep", "symbols", "bash", "run_target"]),
+        ("Git & testing", ["git_diff", "git_commit", "run_pytest"]),
+        ("Web & data", ["web_fetch", "web_search", "http_request", "json_query",
+                        "code_stats", "market_quote"]),
+        ("Analisis Python (AST)", ["python_ast", "python_check", "python_callgraph",
+                                   "python_complexity", "python_imports", "python_security"]),
+        ("Metakognisi & pertumbuhan", ["science_research", "learn", "recall_lessons",
+                                       "add_tool", "todo_read", "todo_write", "regex_replace"]),
+    ]
+    reg: dict[str, str] = {}
+    for f in list(tools.ALL) + list(tools.load_dynamic_tools()):
+        name = getattr(f, "name", None) or getattr(f, "__name__", None)
+        if not name:
+            continue
+        desc = (getattr(f, "description", None) or (f.__doc__ or "").strip().split("\n")[0])
+        # Keep the catalog scannable: first sentence, hard-capped width.
+        desc = desc.split(".")[0].strip()
+        if len(desc) > 58:
+            desc = desc[:55].rstrip() + "…"
+        reg[name] = desc or name
+    # web_search is supplied by the pydantic-ai toolset, not tools.ALL.
+    reg.setdefault("web_search", "pencarian web (duckduckgo/exa)")
+    known = {n for _, ns in groups for n in ns}
+    extra = sorted(n for n in reg if n not in known)
+    if extra:
+        groups.append(("Lainnya (tool dinamis)", extra))
+    out = []
+    for title, names in groups:
+        items = [(n, reg[n]) for n in names if n in reg]
+        if items:
+            out.append((title, items))
+    return out
+
+
+TOOLS = _build_tools()
 
 FLAT_FIELDS = [(k, lbl) for _, items in FIELDS for k, lbl in items]
 
@@ -131,17 +136,22 @@ class AgentApp(App):
     #brand { color: #7ee7c1; text-style: bold; width: 20; }
     #sub { color: #8b94ab; width: 1fr; }
     #main { height: 1fr; }
-    #settings-col, #tools-col {
-        width: 1fr;
-        height: 1fr;
+    #settings-panel {
+        height: 2fr; width: 1fr;
+        padding: 0 1;
+        border: round #2f3b57;
+        margin: 0 1 1 1;
+    }
+    #tools-panel {
+        height: 3fr; width: 1fr;
         padding: 0 1;
         border: round #2f3b57;
         margin: 0 1;
     }
+    #settings-scroll { height: 1fr; }
+    #tools-scroll { height: 1fr; }
     .ghdr { color: #7ee7c1; text-style: bold; padding: 1 1 0 1; }
     .ghdr2 { color: #aeb8cc; text-style: italic; padding: 1 1 0 1; }
-    #settings { height: 1fr; }
-    #tools-scroll { height: 1fr; }
     .tools-list { height: auto; }
     ListItem { padding: 0 1; }
     ListItem:hover { background: #16213b; }
@@ -169,20 +179,21 @@ class AgentApp(App):
                 yield Static("TELEGRAM AGENT", id="brand")
                 yield Static("  ·  ENGINEERING BOT  ·  PYTHON TOOLS  ·  sandbox: " + sandbox, id="sub")
 
-            with Horizontal(id="main"):
-                with Vertical(id="settings-col"):
+            with Vertical(id="main"):
+                with Vertical(id="settings-panel"):
                     yield _group_header("SETTINGS")
-                    yield ListView(
-                        *[SettingsItem(k, lbl, self.values.get(k, "")) for k, lbl in FLAT_FIELDS],
-                        id="settings",
-                    )
-                with Vertical(id="tools-col"):
-                    yield _group_header("TOOL CATALOG")
+                    with ScrollableContainer(id="settings-scroll"):
+                        yield ListView(
+                            *[SettingsItem(k, lbl, self.values.get(k, "")) for k, lbl in FLAT_FIELDS],
+                            id="settings",
+                        )
+                with Vertical(id="tools-panel"):
+                    yield _group_header(f"TOOL CATALOG  ·  {sum(len(v) for _, v in TOOLS)} tools")
                     with ScrollableContainer(id="tools-scroll"):
                         for title, items in TOOLS:
                             yield Static(title, classes="ghdr2")
                             yield ListView(
-                                *[ListItem(Label(f"{n:<22} {d}")) for n, d in items],
+                                *[ListItem(Label(f"{n:<26} {d}")) for n, d in items],
                                 classes="tools-list",
                             )
 
