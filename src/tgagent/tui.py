@@ -10,7 +10,7 @@ from pathlib import Path
 from tgagent import paths
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, ScrollableContainer, Vertical
+from textual.containers import Horizontal, Vertical
 from textual.widgets import Input, Label, ListItem, ListView, Static
 
 ENV = paths.ENV
@@ -65,10 +65,6 @@ def _build_tools() -> list[tuple[str, list[tuple[str, str]]]]:
         if not name:
             continue
         desc = (getattr(f, "description", None) or (f.__doc__ or "").strip().split("\n")[0])
-        # Keep the catalog scannable: first sentence, hard-capped width.
-        desc = desc.split(".")[0].strip()
-        if len(desc) > 58:
-            desc = desc[:55].rstrip() + "…"
         reg[name] = desc or name
     # web_search is supplied by the pydantic-ai toolset, not tools.ALL.
     reg.setdefault("web_search", "pencarian web (duckduckgo/exa)")
@@ -148,13 +144,15 @@ class AgentApp(App):
         border: round #2f3b57;
         margin: 0 1;
     }
-    #settings-scroll { height: 1fr; }
-    #tools-scroll { height: 1fr; }
+    #settings-list, #tools-list { height: 1fr; }
     .ghdr { color: #7ee7c1; text-style: bold; padding: 1 1 0 1; }
     .ghdr2 { color: #aeb8cc; text-style: italic; padding: 1 1 0 1; }
-    .tools-list { height: auto; }
+    .tool-item { height: auto; padding: 0 1; }
+    .tool-item Label { width: 1fr; }
+    ListView { scrollbar-size-vertical: 1; }
     ListItem { padding: 0 1; }
     ListItem:hover { background: #16213b; }
+    ListView:focus ListItem.--highlight { background: #1f3a5f; color: #eaf2ff; }
     #editor { display: none; margin: 1 3; }
     #status { color: #7ee7c1; padding: 0 3; height: 1; }
     #hint { color: #5b6577; padding: 0 3 1 3; height: 1; }
@@ -182,20 +180,18 @@ class AgentApp(App):
             with Vertical(id="main"):
                 with Vertical(id="settings-panel"):
                     yield _group_header("SETTINGS")
-                    with ScrollableContainer(id="settings-scroll"):
-                        yield ListView(
-                            *[SettingsItem(k, lbl, self.values.get(k, "")) for k, lbl in FLAT_FIELDS],
-                            id="settings",
-                        )
+                    yield ListView(
+                        *[SettingsItem(k, lbl, self.values.get(k, "")) for k, lbl in FLAT_FIELDS],
+                        id="settings-list",
+                    )
                 with Vertical(id="tools-panel"):
                     yield _group_header(f"TOOL CATALOG  ·  {sum(len(v) for _, v in TOOLS)} tools")
-                    with ScrollableContainer(id="tools-scroll"):
-                        for title, items in TOOLS:
-                            yield Static(title, classes="ghdr2")
-                            yield ListView(
-                                *[ListItem(Label(f"{n:<26} {d}")) for n, d in items],
-                                classes="tools-list",
-                            )
+                    items: list[ListItem] = []
+                    for title, tools in TOOLS:
+                        items.append(ListItem(Static(title, classes="ghdr2"), classes="tool-item"))
+                        for n, d in tools:
+                            items.append(ListItem(Label(f"{n:<26} {d}"), classes="tool-item"))
+                    yield ListView(*items, id="tools-list")
 
             yield Input(placeholder="nilai baru, Enter simpan / Esc batal", id="editor")
             yield Static("", id="status")
