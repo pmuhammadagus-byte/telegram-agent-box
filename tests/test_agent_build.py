@@ -21,7 +21,7 @@ def test_run_agent_injects_context(monkeypatch):
     assert out == "ok"
     assert "pmuhammadagus-byte" in captured["prompt"]
     assert "jangan tanya lagi" in captured["prompt"]
-    assert "hitung repo saya" in captured["prompt"]
+    assert "hitung repo saya" not in captured["prompt"]  # prompt is a user message now
 
 
 def test_build_with_exa(monkeypatch):

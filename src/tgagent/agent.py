@@ -146,9 +146,7 @@ CONTEXT = """KONTEKS RUNTIME (pakai ini, jangan tanya lagi):
   sendiri, hitung langsung lalu beri angkanya.
 
 PELAJARAN YANG PERNAH KAMU SIMPAN (pakai bila relevan):
-{lessons}
-
-PESAN USER: {prompt}"""
+{lessons}"""
 
 
 LEARN_PROMPT = """Dari interaksi ini, ekstrak SATU pelajaran singkat (maks 1 kalimat) yang
@@ -203,9 +201,10 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -
             root=s.SANDBOX_ROOT,
             user=s.GITHUB_USER,
             lessons=lessons or "(belum ada pelajaran)",
-            prompt=prompt,
         )
-        result = await build().run(ctx, message_history=_to_msgs(history or []))
+        result = await build().run(
+            ctx, message_history=_to_msgs((history or []) + [("user", prompt)])
+        )
         reply = str(result.output)
         # Learn independently — never block the user's reply.
         import asyncio

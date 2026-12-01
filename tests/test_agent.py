@@ -8,8 +8,11 @@ async def test_run_agent_uses_agent(monkeypatch):
 
     class FakeAgent:
         async def run(self, prompt, **kw):
-            assert "hello" in prompt  # context is injected around user prompt
+            # Context is the system prompt; the user prompt is the last message.
+            assert "hello" not in prompt
             assert "message_history" in kw
+            msgs = kw["message_history"]
+            assert msgs[-1].parts[0].content == "hello"
             return FakeResult()
 
     monkeypatch.setattr(agent_mod, "_agent", FakeAgent())
