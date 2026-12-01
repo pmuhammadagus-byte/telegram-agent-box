@@ -1,4 +1,8 @@
-"""Splash TUI: agent name, editable settings, tool list. Saves to .env."""
+"""Splash TUI: branded header, grouped editable settings, grouped tool catalog.
+
+Everything is Textual + stdlib. Secrets are masked in the display but stored
+verbatim on save. Saving preserves every known key so nothing silently resets.
+"""
 
 import sys
 from pathlib import Path
@@ -6,53 +10,78 @@ from pathlib import Path
 from tgagent import paths
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Vertical
+from textual.containers import Horizontal, ScrollableContainer, Vertical
 from textual.widgets import Footer, Input, Label, ListItem, ListView, Static
 
 ENV = paths.ENV
 
+# Keys rendered masked; the real value stays in .env.
+SECRET_KEYS = {
+    "OPENAI_API_KEY", "TELEGRAM_BOT_TOKEN", "AUTH_CODE", "EXA_API_KEY",
+    "TWELVEDATA_API_KEY", "GOLDIO_API_KEY",
+}
+
+# (env_key, label) per settings section.
 FIELDS = [
-    ("MODEL", "Model"),
-    ("OPENAI_API_KEY", "OpenAI API key"),
-    ("OPENAI_BASE_URL", "API base URL"),
-    ("WEB_SEARCH", "Web search"),
-    ("TELEGRAM_BOT_TOKEN", "Telegram token"),
-    ("AUTH_CODE", "Auth code"),
-    ("EXA_API_KEY", "Exa API key"),
-    ("SANDBOX_ROOT", "Sandbox root"),
+    ("Robot",
+     [("TELEGRAM_BOT_TOKEN", "Bot token (BotFather)")]),
+    ("Model / LLM",
+     [("MODEL", "Model (provider:model)"),
+      ("OPENAI_API_KEY", "OpenAI key"),
+      ("OPENAI_BASE_URL", "Base URL (OpenAI-compatible)")]),
+    ("Web search",
+     [("WEB_SEARCH", "duckduckgo | exa"),
+      ("EXA_API_KEY", "Exa key (bila WEB_SEARCH=exa)")]),
+    ("Market data",
+     [("MARKET_API", "twelvedata | goldio"),
+      ("TWELVEDATA_API_KEY", "Twelvedata key"),
+      ("GOLDIO_API_KEY", "Goldio key")]),
+    ("Sandbox & akses",
+     [("SANDBOX_ROOT", "Folder kerja (sandbox)"),
+      ("AUTH_CODE", "Kode akses")]),
 ]
 
+# (name, blurb) per tool section.
 TOOLS = [
-    ("read_file", "baca file (range baris)"),
-    ("write_file", "tulis file"),
-    ("edit_file", "replace presisi"),
-    ("list_dir", "daftar direktori"),
-    ("glob", "cari file"),
-    ("grep", "cari isi file"),
-    ("symbols", "daftar def/class"),
-    ("bash", "jalankan perintah (sandbox)"),
-    ("git_diff", "git status + diff stat"),
-    ("run_pytest", "jalankan pytest"),
-    ("web_fetch", "ambil URL"),
-    ("web_search", "pencarian web (duckduckgo/exa)"),
-    ("http_request", "HTTP GET/POST"),
-    ("json_query", "baca JSON + dot-path"),
-    ("code_stats", "LOC per file Python"),
-    ("python_ast", "analisis AST (kelas/fungsi/import/call)"),
-    ("python_check", "cek syntax Python"),
-    ("python_callgraph", "relasi caller/callee + dead code"),
-    ("python_complexity", "McCabe + nesting, flag hotspot"),
-    ("python_imports", "import tak terpakai + nama tak terdefinisi"),
-    ("science_research", "riset sains/teknik via LLM kedua"),
-    ("learn", "simpan pelajaran"),
-    ("recall_lessons", "baca pelajaran tersimpan"),
-    ("add_tool", "tulis tool baru (self-growth)"),
-    ("todo_read", "baca todo list per-chat"),
-    ("todo_write", "simpan todo list per-chat"),
-    ("git_commit", "commit lokal (tanpa push)"),
-    ("regex_replace", "replace regex massal"),
-    ("run_target", "jalankan satu file/target test"),
+    ("File & shell",
+     [("read_file", "baca file (range baris)"),
+      ("write_file", "tulis file"),
+      ("edit_file", "replace presisi"),
+      ("list_dir", "daftar direktori"),
+      ("glob", "cari file"),
+      ("grep", "cari isi file"),
+      ("symbols", "daftar def/class"),
+      ("bash", "jalankan perintah (sandbox)"),
+      ("run_target", "jalankan satu file/target test")]),
+    ("Git & testing",
+     [("git_diff", "git status + diff stat"),
+      ("git_commit", "commit lokal (tanpa push)"),
+      ("run_pytest", "jalankan pytest")]),
+    ("Web & data",
+     [("web_fetch", "ambil URL"),
+      ("web_search", "pencarian web (duckduckgo/exa)"),
+      ("http_request", "HTTP GET/POST"),
+      ("json_query", "baca JSON + dot-path"),
+      ("code_stats", "LOC per file Python"),
+      ("market_quote", "harga emas/forex/saham live")]),
+    ("Analisis Python (AST, tanpa eksekusi)",
+     [("python_ast", "kelas/fungsi/import/call"),
+      ("python_check", "cek syntax"),
+      ("python_callgraph", "relasi caller/callee + dead code"),
+      ("python_complexity", "McCabe + nesting, flag hotspot"),
+      ("python_imports", "import tak terpakai + nama tak terdefinisi"),
+      ("python_security", "scan bandit-lite (eval/exec, shell, pickle, secret)")]),
+    ("Metakognisi & pertumbuhan",
+     [("science_research", "riset sains/teknik via LLM kedua"),
+      ("learn", "simpan pelajaran"),
+      ("recall_lessons", "baca pelajaran tersimpan"),
+      ("add_tool", "tulis tool baru (self-growth)"),
+      ("todo_read", "baca todo list per-chat"),
+      ("todo_write", "simpan todo list per-chat"),
+      ("regex_replace", "replace regex massal")]),
 ]
+
+FLAT_FIELDS = [(k, lbl) for _, items in FIELDS for k, lbl in items]
 
 
 def load_env() -> dict[str, str]:
@@ -66,38 +95,56 @@ def load_env() -> dict[str, str]:
     return out
 
 
-FIELD_KEYS = {k for k, _ in FIELDS} | {
+FIELD_KEYS = {k for k, _ in FLAT_FIELDS} | {
     "ALLOWED_USER_IDS", "AUTO_LEARN", "SCIENCE_RESEARCH", "FAST_MODE", "GITHUB_USER",
+    "ANTHROPIC_API_KEY",
 }
 
 
 def save_env(values: dict[str, str], existing: dict[str, str]) -> None:
-    # Preserve every known key — including settings without an editor field.
-    # Dropping them on save silently reset FAST_MODE/AUTO_LEARN/etc. to defaults.
     filtered = {k: v for k, v in {**existing, **values}.items() if k in FIELD_KEYS and v}
     ENV.write_text("".join(f"{k}={v}\n" for k, v in filtered.items()))
 
 
+def _mask(value: str) -> str:
+    if not value:
+        return "(belum diisi)"
+    return "•" * min(len(value), 12)
+
+
 class SettingsItem(ListItem):
     def __init__(self, key: str, label: str, value: str) -> None:
-        super().__init__(Label(f"{label:<16} {value or '(belum diisi)'}"))
+        shown = _mask(value) if key in SECRET_KEYS else (value or "(belum diisi)")
+        super().__init__(Label(f"{label:<30} {shown}"))
         self.key, self.label, self.value = key, label, value
 
 
+def _group_header(text: str) -> Static:
+    return Static(f"▍ {text.upper()}", classes="ghdr")
+
+
 class AgentApp(App):
+    TITLE = "Telegram Agent — Engineering Bot"
     CSS = """
-    Screen { background: $surface; }
-    #title { text-align: center; color: $accent; text-style: bold; padding: 1 0; }
-    #sub { text-align: center; color: $text-muted; padding-bottom: 1; }
-    .hdr { color: $accent; text-style: bold; padding-top: 1; }
-    #status { color: $success; padding-top: 1; }
-    #editor { display: none; }
-    ListView { height: auto; max-height: 12; }
+    Screen { background: #0b1020; color: #d5dbe6; }
+    #banner { background: #16213b; padding: 1 3; }
+    #brand { color: #7ee7c1; text-style: bold; }
+    #sub { color: #8b94ab; }
+    #main { layout: horizontal; }
+    #settings-col, #tools-col { width: 1fr; padding: 0 1; border: round #2f3b57; margin: 0 1; }
+    .ghdr { color: #7ee7c1; text-style: bold; padding: 1 1 0 1; }
+    .ghdr2 { color: #aeb8cc; text-style: italic; padding: 1 1 0 1; }
+    ListView { height: auto; }
+    ListItem { padding: 0 1; }
+    ListItem:hover { background: #16213b; }
+    #editor { display: none; margin: 1 3; }
+    #status { color: #7ee7c1; padding: 1 3; }
+    #hint { color: #5b6577; padding: 0 3 1 3; }
     """
     BINDINGS = [
-        Binding("q", "quit", "keluar"),
-        Binding("s", "save", "simpan"),
-        Binding("r", "run_bot", "jalankan bot"),
+        Binding("q", "quit", "Keluar"),
+        Binding("s", "save", "Simpan"),
+        Binding("r", "run_bot", "Jalankan bot"),
     ]
 
     def __init__(self) -> None:
@@ -107,33 +154,41 @@ class AgentApp(App):
         self.run_requested = False
 
     def compose(self) -> ComposeResult:
+        sandbox = self.values.get("SANDBOX_ROOT", str(Path.home() / "tgagent-workspace"))
         with Vertical():
-            yield Static("T E L E G R A M   A G E N T", id="title")
-            sandbox = self.values.get("SANDBOX_ROOT", str(Path.home() / "tgagent-workspace"))
-            yield Static(f"engineering agent · {sandbox}", id="sub")
-            yield Static("─── Settings ───", classes="hdr")
-            yield ListView(
-                *[SettingsItem(k, lbl, self.values.get(k, "")) for k, lbl in FIELDS],
-                id="settings",
-            )
-            yield Static("─── Tools ───", classes="hdr")
-            yield ListView(
-                *[ListItem(Label(f"{n:<12} {d}")) for n, d in TOOLS], id="tools"
-            )
+            with Horizontal(id="banner"):
+                yield Static("TELEGRAM AGENT", id="brand")
+                yield Static("  ·  ENGINEERING BOT  ·  PYTHON TOOLS  ·  sandbox: " + sandbox, id="sub")
+
+            with ScrollableContainer(id="main"):
+                with Vertical(id="settings-col"):
+                    yield _group_header("SETTINGS")
+                    yield ListView(
+                        *[SettingsItem(k, lbl, self.values.get(k, "")) for k, lbl in FLAT_FIELDS],
+                        id="settings",
+                    )
+                with Vertical(id="tools-col"):
+                    yield _group_header("TOOL CATALOG")
+                    for title, items in TOOLS:
+                        yield Static(title, classes="ghdr2")
+                        yield ListView(
+                            *[ListItem(Label(f"{n:<22} {d}")) for n, d in items],
+                        )
+
             yield Input(placeholder="nilai baru, Enter simpan / Esc batal", id="editor")
             yield Static("", id="status")
+            yield Static("[s] simpan   [r] jalankan bot   [q] keluar   — pilih baris lalu ketik nilai", id="hint")
             yield Footer()
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
-        if event.list_view.id != "settings":
-            return
         item = event.item
-        if isinstance(item, SettingsItem):
-            ed = self.query_one("#editor", Input)
-            ed.value = item.value
-            ed.display = True
-            ed.focus()
-            self._editing = item
+        if not isinstance(item, SettingsItem):
+            return
+        ed = self.query_one("#editor", Input)
+        ed.value = item.value
+        ed.display = True
+        ed.focus()
+        self._editing = item
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         item = getattr(self, "_editing", None)
@@ -141,10 +196,10 @@ class AgentApp(App):
             return
         self.values[item.key] = event.value
         item.value = event.value
-        item.query_one(Label).update(f"{item.label:<16} {event.value or '(belum diisi)'}")
+        shown = _mask(event.value) if item.key in SECRET_KEYS else (event.value or "(belum diisi)")
+        item.query_one(Label).update(f"{item.label:<30} {shown}")
         event.input.display = False
         self._editing = None
-        self.query_one("#settings", ListView).focus()
 
     def action_save(self) -> None:
         save_env(self.values, self.original)
@@ -158,7 +213,6 @@ class AgentApp(App):
 
 
 def run_bot(values: dict[str, str]) -> None:
-    """The bot reads os.environ, so push the saved values in before importing it."""
     import asyncio
     import os
 
@@ -178,10 +232,10 @@ def run_bot(values: dict[str, str]) -> None:
 
 
 def main() -> None:
-    if "--bot" in sys.argv:  # tgagent --bot: run the bot without the splash
+    if "--bot" in sys.argv:
         run_bot(load_env())
         return
     app = AgentApp()
     app.run()
-    if app.run_requested:  # run bot AFTER Textual's event loop has closed
+    if app.run_requested:
         run_bot(app.values)

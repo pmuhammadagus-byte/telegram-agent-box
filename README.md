@@ -6,6 +6,43 @@ output, bukan klaim.
 
 Satu perintah jalan: `tgagent --bot` (baca setting dari `~/.tgagent/.env`).
 
+## Quick Start (copy-paste)
+
+```bash
+git clone https://github.com/pmuhammadagus-byte/telegram-agent-box.git
+cd telegram-agent-box
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example ~/.tgagent/.env   # lalu isi token + API key via TUI: tgagent
+tgagent                           # isi setting, tekan s, lalu r
+```
+
+Jalankan permanen sebagai systemd user service (auto-restart, tahan session):
+
+```bash
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/tgagent-bot.service <<'EOF'
+[Unit]
+Description=Telegram agent bot (tgagent)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/path/ke/telegram-agent-box
+ExecStart=/path/ke/telegram-agent-box/.venv/bin/tgagent --bot
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now tgagent-bot.service
+systemctl --user status tgagent-bot.service
+```
+
+Verifikasi: `pytest -q` (112 test) lalu kirim pesan ke bot.
+
 ```
 Kamu:  "repo di cs-bot rusak setelah upgrade, cari penyebabnya dan perbaiki"
 Bot:   1. list_dir cs-bot-prod
@@ -129,6 +166,9 @@ Disimpan di `~/.tgagent/.env` (ubah lewat TUI). Override lokasi dengan
 | `WEB_SEARCH` | `duckduckgo` | `duckduckgo` atau `exa` |
 | `OPENAI_BASE_URL` | — | endpoint OpenAI-compatible; `MODEL=openai:<nama>` |
 | `EXA_API_KEY` | — | wajib bila `WEB_SEARCH=exa` |
+| `MARKET_API` | — | `twelvedata` atau `goldio`; isi key-nya |
+| `TWELVEDATA_API_KEY` | — | wajib bila `MARKET_API=twelvedata` |
+| `GOLDIO_API_KEY` | — | wajib bila `MARKET_API=goldio` |
 | `SANDBOX_ROOT` | `~/tgagent-workspace` | folder kerja agent |
 | `ALLOWED_USER_IDS` | — | ID Telegram yang diizinkan, pisah koma |
 | `AUTH_CODE` | — | kode akses; user kirim `/auth <kode>` sekali lalu diingat |
@@ -146,6 +186,8 @@ File & shell:
 Web & data:
 - `web_fetch` · `web_search` · `http_request`
 - `json_query` · `code_stats`
+- `market_quote` — harga live (default `XAU/USD` emas); pakai `MARKET_API` +
+  `TWELVEDATA_API_KEY`/`GOLDIO_API_KEY`
 
 Python (semua AST / compile, tidak pernah mengeksekusi):
 - `python_ast` — kelas/fungsi/import/call/top-level
@@ -153,11 +195,27 @@ Python (semua AST / compile, tidak pernah mengeksekusi):
 - `python_callgraph` — relasi caller/callee + kandidat dead code
 - `python_complexity` — McCabe cyclomatic + kedalaman nesting, hotspot cc>10
 - `python_imports` — import tak terpakai + nama top-level tak terdefinisi
+- `python_security` — scan bandit-lite: `eval`/`exec`, `os.system`/`subprocess
+  shell=True`, `pickle.loads`, hard-coded key/secret; murni AST, tak menjalankan
 
 Metakognisi & pertumbuhan:
 - `science_research` — LLM kedua untuk riset sains/teknik mendalam
 - `learn` · `recall_lessons` — memori lintas sesi
 - `add_tool` — tulis tool baru saat jalan (self-growth, diload saat restart)
+
+Contoh penggunaan:
+
+```
+Kamu: "cek harga emas sekarang"
+Bot:  market_quote(symbol="XAU/USD") -> harga live + sumber
+
+Kamu: "analisa entry XAU/USD, kasih TP/SL"
+Bot:  market_quote + web_search -> level support/resisten, skenario entry,
+      TP/SL, dan disclaimer risiko. Bukan nasihat investasi.
+```
+
+`market_quote` butuh `MARKET_API` + key. Tanpa itu, bot pakai `web_fetch`/
+`http_request` ke sumber publik untuk harga.
 
 ## Pengembangan
 
