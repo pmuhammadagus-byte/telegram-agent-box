@@ -139,7 +139,9 @@ File & shell:
 - `read_file` · `write_file` · `edit_file` · `list_dir` · `glob` · `grep` ·
   `symbols`
 - `bash` — shell dalam sandbox bubblewrap (denylist + timeout 120s)
-- `git_diff` · `run_pytest`
+- `git_diff` · `git_commit` · `run_pytest` · `run_target`
+- `regex_replace` — replace regex massal lintas file (refactor)
+- `todo_read` · `todo_write` — rencana/todo persist per-chat, tahan konteks terpotong
 
 Web & data:
 - `web_fetch` · `web_search` · `http_request`
