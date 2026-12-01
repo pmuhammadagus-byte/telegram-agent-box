@@ -3,6 +3,7 @@
 import asyncio
 import ast
 import json
+import os
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -715,10 +716,89 @@ async def run_pytest(path: str = ".", args: str = "-q") -> str:
     )
 
 
+@_logged("todo_read")
+async def todo_read(key: str = "default") -> str:
+    """Read the durable todo list for `key` (per-chat task plan). Survives context truncation."""
+    from tgagent import paths
+
+    f = paths.HOME / "todos" / f"{key}.md"
+    if not f.exists():
+        return "(empty todo list)"
+    return f.read_text()
+
+
+@_logged("todo_write")
+async def todo_write(content: str, key: str = "default") -> str:
+    """Overwrite the durable todo list for `key`. Multi-line plan: one task per line, tick off [x]."""
+    from tgagent import paths
+
+    d = paths.HOME / "todos"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{key}.md").write_text(content.strip() + "\n")
+    return f"saved {len(content.strip().splitlines())} todo lines"
+
+
+@_logged("git_commit")
+async def git_commit(message: str, path: str = ".") -> str:
+    """Commit all uncommitted changes in a repo. Local only — never pushes. Fails on empty tree."""
+    if any(c in message for c in ";&|$`\n"):
+        return "ERROR: message contains shell metacharacters"
+    p = policy.resolve(path)
+    return await bash(
+        command=(
+            f"git -C {p} add -A && "
+            f"git -C {p} diff --cached --quiet || "
+            f"git -C {p} commit -m {json.dumps(message)}"
+        ),
+        cwd=".",
+    )
+
+
+@_logged("regex_replace")
+async def regex_replace(pattern: str, repl: str, path: str = ".") -> str:
+    """Regex-replace across all files under path (single-file when path is a file). In-place."""
+    p = policy.resolve(path)
+    try:
+        rx = re.compile(pattern)
+    except re.error as e:
+        return f"ERROR: bad regex: {e}"
+    files = list(p.rglob("*")) if p.is_dir() else [p]
+    if len(files) > 200:
+        return "ERROR: too many files; narrow the path"
+    changed = 0
+    for f in files:
+        if not f.is_file() or f.suffix not in (".py", ".js", ".ts", ".json", ".md", ".html", ".css"):
+            continue
+        try:
+            text = f.read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        new, n = rx.subn(repl, text)
+        if n:
+            f.write_text(new)
+            changed += 1
+    return f"edited {changed} files" if changed else "no matches"
+
+
+@_logged("run_target")
+async def run_target(target: str, args: str = "") -> str:
+    """Run one file or target (e.g. a pytest path) and return the output tail."""
+    if any(c in args for c in ";&|$`\n"):
+        return "ERROR: args contain shell metacharacters"
+    p = policy.resolve(target)
+    if p.suffix == ".py":
+        return await bash(
+            command=f"cd {p.parent} && .venv/bin/python {p.name} {args} 2>&1 | tail -40", cwd="."
+        )
+    return await bash(
+        command=f"cd {p} && .venv/bin/python -m pytest {args} 2>&1 | tail -40", cwd="."
+    )
+
+
 ALL = [
     read_file, write_file, edit_file, list_dir, glob, grep, symbols,
     python_ast, python_check, python_callgraph, python_complexity, add_tool,
     science_research, learn, recall_lessons,
     bash, web_fetch, http_request, json_query, code_stats, git_diff, run_pytest,
-    python_imports,
+    python_imports, todo_read, todo_write, git_commit, regex_replace, run_target,
 ]

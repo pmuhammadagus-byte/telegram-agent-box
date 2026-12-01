@@ -47,6 +47,11 @@ TOOLS = [
     ("learn", "simpan pelajaran"),
     ("recall_lessons", "baca pelajaran tersimpan"),
     ("add_tool", "tulis tool baru (self-growth)"),
+    ("todo_read", "baca todo list per-chat"),
+    ("todo_write", "simpan todo list per-chat"),
+    ("git_commit", "commit lokal (tanpa push)"),
+    ("regex_replace", "replace regex massal"),
+    ("run_target", "jalankan satu file/target test"),
 ]
 
 
