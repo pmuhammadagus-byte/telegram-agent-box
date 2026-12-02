@@ -83,7 +83,8 @@ def build(settings: Settings | None = None) -> Agent:
         _agent = Agent(
             _model(settings),
             system_prompt=SYSTEM_PROMPT,
-            tools=[*tools.ALL, *dyn, search, *mcp_tools],
+            tools=[*tools.ALL, *dyn, search],
+            toolsets=mcp_tools or None,
         )
     return _agent
 
