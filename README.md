@@ -200,6 +200,38 @@ Disimpan di `~/.tgagent/.env` (ubah lewat TUI). Override lokasi dengan
 | `ALLOWED_USER_IDS` | — | ID Telegram yang diizinkan, pisah koma |
 | `AUTH_CODE` | — | kode akses; user kirim `/auth <kode>` sekali lalu diingat |
 
+## MCP — hubungkan GitHub, Cloudflare, Supabase, Netlify, dll.
+
+Agent bisa memakai **MCP server** eksternal. Tool dari server otomatis tersedia
+untuk dipanggil dari chat (tidak perlu didaftarkan manual). Token **tidak pernah**
+ditulis di config — hanya di `~/.tgagent/.env` (chmod 600).
+
+**Pasang (3 langkah):**
+
+```bash
+cp mcp.json.example ~/.tgagent/mcp.json
+# isi token di ~/.tgagent/.env, lalu:
+systemctl --user restart tgagent-bot.service
+```
+
+`mcp.json` memakai format `mcpServers` standar (sama seperti Claude Desktop /
+Cursor). Tiap server bisa dihapus untuk menonaktifkannya. `${VAR}` di-expand
+dari `.env`. Server yang tokennya kosong/buruk dilewati — tidak membuat bot mati.
+
+| Server | Endpoint | Token di `.env` |
+|---|---|---|
+| GitHub | `https://api.githubcopilot.com/mcp/` | `GITHUB_MCP_TOKEN` (PAT) |
+| Cloudflare | `https://mcp.cloudflare.com/mcp` | `CLOUDFLARE_MCP_TOKEN` (API token) |
+| Supabase | `https://mcp.supabase.com/mcp?project_ref=…&read_only=true` | `SUPABASE_MCP_TOKEN` + `SUPABASE_PROJECT_REF` |
+| Netlify | `https://mcp.netlify.com/mcp` | `NETLIFY_MCP_TOKEN` (PAT) |
+
+Tambah server lain cukup dengan entri baru di `mcp.json` + var di `.env`.
+Vercel (`https://mcp.vercel.com`) memakai **OAuth**, bukan PAT — belum didukung
+mode token; pakai OAuth client terpisah bila perlu.
+
+Tool MCP diberi prefix nama server (`github_…`, `cloudflare_…`, dll) supaya
+tidak bentrok. Gunakan PAT dengan scope minimal dan read-only bila memungkinkan.
+
 ## Tool
 
 File & shell:

@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": { "Authorization": "Bearer ${GITHUB_MCP_TOKEN}" }
+    },
+    "cloudflare": {
+      "type": "http",
+      "url": "https://mcp.cloudflare.com/mcp",
+      "headers": { "Authorization": "Bearer ${CLOUDFLARE_MCP_TOKEN}" }
+    },
+    "supabase": {
+      "type": "http",
+      "url": "https://mcp.supabase.com/mcp?project_ref=${SUPABASE_PROJECT_REF}&read_only=true",
+      "headers": { "Authorization": "Bearer ${SUPABASE_MCP_TOKEN}" }
+    },
+    "netlify": {
+      "type": "http",
+      "url": "https://mcp.netlify.com/mcp",
+      "headers": { "Authorization": "Bearer ${NETLIFY_MCP_TOKEN}" }
+    }
+  }
+}

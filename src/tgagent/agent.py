@@ -77,10 +77,13 @@ def build(settings: Settings | None = None) -> Agent:
 
             search = duckduckgo_search_tool(max_results=5)
         dyn = tools.load_dynamic_tools()
+        from tgagent import mcp as mcp_mod
+
+        mcp_tools = mcp_mod.load_toolsets()
         _agent = Agent(
             _model(settings),
             system_prompt=SYSTEM_PROMPT,
-            tools=[*tools.ALL, *dyn, search],
+            tools=[*tools.ALL, *dyn, search, *mcp_tools],
         )
     return _agent
 
