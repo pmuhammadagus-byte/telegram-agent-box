@@ -1,5 +1,14 @@
 # telegram-agent-box
 
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Tests](https://img.shields.io/badge/tests-112%20passed-brightgreen.svg)](#quick-start-copy-paste)
+[![Tools](https://img.shields.io/badge/tools-32-blueviolet.svg)](#tool)
+[![aiogram](https://img.shields.io/badge/aiogram-3.x-2CA5E0.svg)](https://docs.aiogram.dev/)
+[![pydantic-ai](https://img.shields.io/badge/pydantic--ai-2.x-E92063.svg)](https://ai.pydantic.dev/)
+[![Platform](https://img.shields.io/badge/platform-linux%20%7C%20systemd-orange.svg)](#quick-start-copy-paste)
+[![Stars](https://img.shields.io/github/stars/pmuhammadagus-byte/telegram-agent-box?style=social)](https://github.com/pmuhammadagus-byte/telegram-agent-box/stargazers)
+
 Agent teknik di chat Telegram. Kamu beri tujuan, dia yang kerjakan: baca dan
 ubah file, jalankan perintah dan test, cari di web — lalu balas dengan bukti
 output, bukan klaim.
