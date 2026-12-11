@@ -13,9 +13,10 @@ from aiogram.enums import ChatAction, ParseMode
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from tgagent import store
+from tgagent import memory, routines, runtime, skills, store
 from tgagent.agent import _split, run_agent
 from tgagent.config import Settings
+from tgagent.runtime import Turn
 
 # Created by setup() so importing (e.g. from the TUI) needs no token.
 settings: Settings | None = None
@@ -127,7 +128,10 @@ async def cmd_start(message: Message) -> None:
         f"dalam workspace <code>{settings.SANDBOX_ROOT}</code>.\n\n"
         "Sampaikan tujuannya — debugging, refactor, menulis kode, membaca "
         "repositori, atau menjalankan tes — dan saya kerjakan langsung.\n\n"
-        "/reset untuk menghapus riwayat percakapan."
+        "Saya ingat preferensimu, menulis skill dari pekerjaan yang berhasil, "
+        "dan bisa menjalankan tugas terjadwal (\"cek harga emas tiap jam 7\").\n\n"
+        "/memory lihat yang saya ingat\n/skills daftar skill\n"
+        "/routines tugas terjadwal\n/reset hapus riwayat percakapan"
     )
 
 
@@ -166,6 +170,79 @@ async def cmd_reset(message: Message) -> None:
     await message.answer("Siap, riwayat percakapan sudah dihapus.")
 
 
+def _tz():
+    from zoneinfo import ZoneInfo
+
+    return ZoneInfo(getattr(settings, "TIMEZONE", "Asia/Jakarta"))
+
+
+@dp.message(Command("memory"))
+async def cmd_memory(message: Message) -> None:
+    if not _allowed(message):
+        await message.answer("Akses ditolak. Kirim /auth <kode> untuk verifikasi.")
+        return
+    parts = (message.text or "").split()
+    uid = message.from_user.id
+    if len(parts) == 3 and parts[1] in ("hapus", "forget", "del") and parts[2].isdigit():
+        ok = memory.delete(uid, int(parts[2]))
+        await message.answer("Memori dihapus." if ok else "ID memori tidak ditemukan.")
+        return
+    rows = memory.items(uid)
+    if not rows:
+        await message.answer("Belum ada yang saya ingat tentangmu.")
+        return
+    text = "\n".join(f"[{i}] {t}" for i, t in rows)
+    await _reply(message, text + "\n\nHapus: /memory hapus <id>")
+
+
+@dp.message(Command("skills"))
+async def cmd_skills(message: Message) -> None:
+    if not _allowed(message):
+        await message.answer("Akses ditolak. Kirim /auth <kode> untuk verifikasi.")
+        return
+    text = skills.render()
+    await _reply(message, text or "Belum ada skill. Saya menulisnya setelah menyelesaikan tugas yang bakal terulang.")
+
+
+@dp.message(Command("routines"))
+async def cmd_routines(message: Message) -> None:
+    if not _allowed(message):
+        await message.answer("Akses ditolak. Kirim /auth <kode> untuk verifikasi.")
+        return
+    parts = (message.text or "").split()
+    chat_id = message.chat.id
+    if len(parts) == 3 and parts[1] in ("hapus", "stop", "del") and parts[2].isdigit():
+        ok = routines.delete(chat_id, int(parts[2]))
+        await message.answer("Routine dihentikan." if ok else "ID routine tidak ditemukan.")
+        return
+    tz = _tz()
+    rows = routines.active(chat_id)
+    if not rows:
+        await message.answer('Belum ada routine. Contoh: "cek harga emas tiap hari jam 07:00".')
+        return
+    text = "\n".join(routines.describe(r, tz) for r in rows)
+    await _reply(message, text + "\n\nHentikan: /routines hapus <id>")
+
+
+async def run_routine(r: "routines.Routine") -> None:
+    """Run one due routine as if its owner asked, then post the result."""
+
+    async def send(text: str) -> None:
+        for chunk in _split(html.escape(_strip_md(text))):
+            await bot.send_message(r.chat_id, chunk)
+
+    async with _chat_lock(r.chat_id):
+        prompt = f"[ROUTINE #{r.id}, dijalankan otomatis sesuai jadwal] {r.prompt}"
+        token = runtime.current.set(Turn(r.chat_id, r.uid, send))
+        try:
+            reply = await run_agent(prompt, [])
+        finally:
+            runtime.current.reset(token)
+        store.add(r.chat_id, "user", prompt)
+        store.add(r.chat_id, "assistant", reply)
+        await send(f"⏰ Routine #{r.id}\n{reply}")
+
+
 @dp.message()
 async def handle_message(message: Message) -> None:
     if not _allowed(message):
@@ -181,11 +258,16 @@ async def handle_message(message: Message) -> None:
         history = store.history(chat_id)
         store.add(chat_id, "user", message.text)
 
+        async def send(text: str) -> None:
+            await _reply(message, text)
+
+        token = runtime.current.set(Turn(chat_id, message.from_user.id, send))
         typing = asyncio.create_task(_keep_typing(chat_id))
         try:
             reply = await run_agent(message.text, history)
         finally:
             typing.cancel()
+            runtime.current.reset(token)
 
         store.add(chat_id, "assistant", reply)
         await _reply(message, reply)
@@ -211,8 +293,21 @@ async def main() -> None:
 
     # handle_signals=False: we own shutdown via the event above. This also
     # works after Textual has installed its own signal handlers.
+    try:
+        from aiogram.types import BotCommand
+
+        await bot.set_my_commands([
+            BotCommand(command="memory", description="Yang saya ingat tentangmu"),
+            BotCommand(command="skills", description="Skill yang sudah saya tulis"),
+            BotCommand(command="routines", description="Tugas terjadwal"),
+            BotCommand(command="reset", description="Hapus riwayat percakapan"),
+            BotCommand(command="help", description="Bantuan"),
+        ])
+    except Exception:
+        logger.info("set_my_commands skipped")
     poller = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
+    sched = asyncio.create_task(routines.scheduler(run_routine, _tz(), stop))
     await stop.wait()
     logger.info("stop requested, shutting down polling")
     await dp.stop_polling()
-    await asyncio.gather(poller, return_exceptions=True)
+    await asyncio.gather(poller, sched, return_exceptions=True)

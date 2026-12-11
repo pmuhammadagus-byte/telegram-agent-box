@@ -2,8 +2,8 @@
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-117%20passed-brightgreen.svg)](#quick-start-copy-paste)
-[![Tools](https://img.shields.io/badge/tools-32-blueviolet.svg)](#tool)
+[![Tests](https://img.shields.io/badge/tests-161%20passed-brightgreen.svg)](#quick-start-copy-paste)
+[![Tools](https://img.shields.io/badge/tools-42-blueviolet.svg)](#tool)
 [![aiogram](https://img.shields.io/badge/aiogram-3.x-2CA5E0.svg)](https://docs.aiogram.dev/)
 [![pydantic-ai](https://img.shields.io/badge/pydantic--ai-2.x-E92063.svg)](https://ai.pydantic.dev/)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20systemd-orange.svg)](#quick-start-copy-paste)
@@ -15,52 +15,44 @@ output, bukan klaim.
 
 Satu perintah jalan: `tgagent --bot` (baca setting dari `~/.tgagent/.env`).
 
-## Quick Start (copy-paste)
+## Install (satu baris)
 
 ```bash
-git clone https://github.com/pmuhammadagus-byte/telegram-agent-box.git
-cd telegram-agent-box
-python -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"
-cp .env.example ~/.tgagent/.env   # lalu isi token + API key via TUI: tgagent
-tgagent                           # isi setting, tekan s, lalu r
+curl -fsSL https://raw.githubusercontent.com/pmuhammadagus-byte/telegram-agent-box/main/install.sh | bash
 ```
 
-Jalankan permanen sebagai systemd user service (auto-restart, tahan session):
+Script ini mengecek Python 3.10+ dan bubblewrap, memasang app di
+`~/.tgagent/app`, lalu bertanya 5 hal di terminal: token bot, model, API key,
+ID Telegram-mu, zona waktu. Terakhir menawarkan menjalankan bot sebagai
+service (hidup terus, auto-restart). Jalankan lagi perintah yang sama untuk
+update.
 
-```bash
-mkdir -p ~/.config/systemd/user
-cat > ~/.config/systemd/user/tgagent-bot.service <<'EOF'
-[Unit]
-Description=Telegram agent bot (tgagent)
-After=network-online.target
+Perintah setelah terpasang:
 
-[Service]
-Type=simple
-WorkingDirectory=/path/ke/telegram-agent-box
-ExecStart=/path/ke/telegram-agent-box/.venv/bin/tgagent --bot
-Restart=on-failure
-RestartSec=5
+| Perintah | Fungsi |
+|---|---|
+| `tgagent setup` | tanya ulang setting utama (Enter = pakai nilai lama) |
+| `tgagent service` | pasang/aktifkan systemd user service |
+| `tgagent` | TUI lengkap: semua setting + katalog tool |
+| `tgagent --bot` | jalankan bot langsung |
+| `systemctl --user status tgagent-bot` | cek service |
 
-[Install]
-WantedBy=default.target
-EOF
-systemctl --user daemon-reload
-systemctl --user enable --now tgagent-bot.service
-systemctl --user status tgagent-bot.service
-```
+Verifikasi: kirim pesan ke bot-mu, atau `pytest -q` (161 test) dari checkout.
 
-Verifikasi: `pytest -q` (117 lulus, 5 skip) lalu kirim pesan ke bot.
+## Mode asisten (v2)
 
-```
-Kamu:  "repo di cs-bot rusak setelah upgrade, cari penyebabnya dan perbaiki"
-Bot:   1. list_dir cs-bot-prod
-       2. grep "import" ...
-       3. bash: pytest -q          (exit=1, 3 failed)
-       4. edit_file ...
-       5. bash: pytest -q          (exit=0, 42 passed)
-       "Penyebab: ... Diperbaiki di ... 42 test lulus."
-```
+Bot tidak hanya mengerjakan perintah sekali jalan, tapi bekerja seperti rekan:
+
+- **Memori**: fakta & preferensimu disimpan (`remember`) dan dibaca di setiap
+  percakapan, jadi kamu tidak mengulang. Lihat/hapus dengan `/memory`.
+- **Skill**: setelah prosedur berhasil, bot menulis langkahnya ke
+  `~/.tgagent/skills/<nama>/SKILL.md` dan memakainya lagi lain kali. `/skills`.
+- **Routine**: "cek harga emas tiap hari jam 07:00" jadi tugas terjadwal yang
+  jalan sendiri dan mengirim hasilnya. Format: `in 30m`, `at 2026-12-24 07:00`,
+  `every 2h`, `daily 07:00` (zona `TIMEZONE`, default Asia/Jakarta). `/routines`.
+- **Kabar progres**: untuk tugas panjang bot mengirim update singkat
+  (`send_update`, maks 5 per tugas) sebelum jawaban akhir.
+- **Berbasis bukti**: rencana di todo, kerjakan, cek, lalu lapor hasil dulu.
 
 ## Instalasi
 
@@ -108,7 +100,7 @@ Keduanya bisa di-scroll. Katalog di-generate otomatis dari tool yang terdaftar
 │ Model · OpenAI key · Base URL · Web search · Exa key   │
 │ Market API + key · Sandbox root · Auth code · Bot token│
 └────────────────────────────────────────────────────────┘
-┌ TOOL CATALOG · 32 tools ──────────────────────────────┐
+┌ TOOL CATALOG · 42 tools ──────────────────────────────┐
 │ File & shell · Git & testing · Web & data             │
 │ Analisis Python (AST) · Metakognisi & pertumbuhan     │
 └────────────────────────────────────────────────────────┘
@@ -165,6 +157,9 @@ biasa hanya untuk pengguna yang diizinkan.
 | `/start`, `/help` | penjelasan singkat |
 | `/auth <kode>` | verifikasi akses dengan `AUTH_CODE` (sekali per akun) |
 | `/reset` | hapus riwayat percakapan chat ini |
+| `/memory` | lihat yang diingat bot; `/memory hapus <id>` |
+| `/skills` | daftar skill yang sudah ditulis bot |
+| `/routines` | tugas terjadwal; `/routines hapus <id>` |
 
 Selain itu, kirim teks biasa. Agent menyimpan 30 pesan terakhir per chat.
 
@@ -205,6 +200,7 @@ Disimpan di `~/.tgagent/.env` (ubah lewat TUI). Override lokasi dengan
 | `GOLDIO_API_KEY` | — | wajib bila `MARKET_API=goldio` |
 | `SANDBOX_ROOT` | `~/tgagent-workspace` | folder kerja agent |
 | `ALLOWED_USER_IDS` | — | ID Telegram yang diizinkan, pisah koma |
+| `TIMEZONE` | `Asia/Jakarta` | zona waktu untuk routine |
 | `AUTH_CODE` | — | kode akses; user kirim `/auth <kode>` sekali lalu diingat |
 
 ## MCP — hubungkan GitHub, Cloudflare, Supabase, Netlify, dll.

@@ -1090,3 +1090,9 @@ ALL = [
     bash, web_fetch, http_request, json_query, code_stats, market_quote, trade_analyze, git_diff, run_pytest,
     todo_read, todo_write, git_commit, regex_replace, run_target,
 ]
+
+# Assistant tools (memory, skills, routines, progress updates) live in their own
+# module; imported last because they reuse _logged from this one.
+from tgagent import assistant_tools as _assistant  # noqa: E402
+
+ALL += _assistant.ALL

@@ -18,7 +18,7 @@ ENV = paths.ENV
 # Keys rendered masked; the real value stays in .env.
 SECRET_KEYS = {
     "OPENAI_API_KEY", "TELEGRAM_BOT_TOKEN", "AUTH_CODE", "EXA_API_KEY",
-    "TWELVEDATA_API_KEY", "GOLDIO_API_KEY",
+    "TWELVEDATA_API_KEY", "GOLDIO_API_KEY", "ANTHROPIC_API_KEY",
 }
 
 # (env_key, label) per settings section.
@@ -38,7 +38,9 @@ FIELDS = [
       ("GOLDIO_API_KEY", "Goldio key")]),
     ("Sandbox & akses",
      [("SANDBOX_ROOT", "Folder kerja (sandbox)"),
-      ("AUTH_CODE", "Kode akses")]),
+      ("AUTH_CODE", "Kode akses"),
+      ("ALLOWED_USER_IDS", "ID Telegram diizinkan (koma)"),
+      ("TIMEZONE", "Zona waktu routine")]),
 ]
 
 # (name, blurb) per tool section. GENERATED from the live tool registry so the
@@ -58,6 +60,10 @@ def _build_tools() -> list[tuple[str, list[tuple[str, str]]]]:
                                    "python_complexity", "python_imports", "python_security"]),
         ("Metakognisi & pertumbuhan", ["science_research", "learn", "recall_lessons",
                                        "add_tool", "todo_read", "todo_write", "regex_replace"]),
+        ("Asisten: memori, skill, routine", ["remember", "forget", "list_memories",
+                                             "skill_list", "skill_read", "skill_write",
+                                             "routine_add", "routine_list", "routine_delete",
+                                             "send_update"]),
     ]
     reg: dict[str, str] = {}
     for f in list(tools.ALL) + list(tools.load_dynamic_tools()):
@@ -97,8 +103,11 @@ def load_env() -> dict[str, str]:
 
 
 FIELD_KEYS = {k for k, _ in FLAT_FIELDS} | {
-    "ALLOWED_USER_IDS", "AUTO_LEARN", "SCIENCE_RESEARCH", "FAST_MODE", "GITHUB_USER",
+    "ALLOWED_USER_IDS", "TIMEZONE", "AUTO_LEARN", "SCIENCE_RESEARCH", "FAST_MODE", "GITHUB_USER",
     "ANTHROPIC_API_KEY",
+    # MCP tokens are edited in .env by hand; a TUI/wizard save must keep them.
+    "GITHUB_MCP_TOKEN", "CLOUDFLARE_MCP_TOKEN", "SUPABASE_MCP_TOKEN",
+    "SUPABASE_PROJECT_REF", "NETLIFY_MCP_TOKEN",
 }
 
 
@@ -257,6 +266,16 @@ def run_bot(values: dict[str, str]) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "setup":
+        from tgagent.setup_wizard import main_setup
+
+        main_setup()
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "service":
+        from tgagent.setup_wizard import main_service
+
+        main_service()
+        return
     if "--bot" in sys.argv:
         run_bot(load_env())
         return

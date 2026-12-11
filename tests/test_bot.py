@@ -240,3 +240,65 @@ def test_startup_warning_when_wide_open(monkeypatch):
     assert bot_mod.startup_warnings(open_cfg)
     assert not bot_mod.startup_warnings(SimpleNamespace(ALLOWED_USER_IDS={1}, AUTH_CODE=""))
     assert not bot_mod.startup_warnings(SimpleNamespace(ALLOWED_USER_IDS=set(), AUTH_CODE="x"))
+
+
+async def test_message_sets_runtime_turn(monkeypatch):
+    from tgagent import runtime
+
+    seen = {}
+
+    async def fake_agent(prompt, history):
+        t = runtime.get()
+        seen["ids"] = (t.chat_id, t.user_id)
+        await t.send("progres")
+        return "done"
+
+    monkeypatch.setattr(bot_mod, "run_agent", fake_agent)
+    monkeypatch.setattr(store, "history", lambda cid: [])
+    monkeypatch.setattr(store, "add", lambda *a: None)
+    m = make_message(text="kerjakan", user_id=1)
+    await bot_mod.handle_message(m)
+    assert seen["ids"] == (99, 1)
+    assert [c.args[0] for c in m.answer.await_args_list] == ["progres", "done"]
+    assert runtime.current.get() is None
+
+
+async def test_memory_command_lists_and_deletes(monkeypatch):
+    from tgagent import memory
+
+    mem_id, _ = memory.add(1, "suka kopi")
+    m = make_message(text="/memory", user_id=1)
+    await bot_mod.cmd_memory(m)
+    assert "suka kopi" in m.answer.await_args.args[0]
+    d = make_message(text=f"/memory hapus {mem_id}", user_id=1)
+    await bot_mod.cmd_memory(d)
+    assert memory.items(1) == []
+
+
+async def test_routines_command_requires_auth(monkeypatch):
+    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", {42})
+    m = make_message(text="/routines", user_id=1)
+    await bot_mod.cmd_routines(m)
+    assert "Akses ditolak" in m.answer.await_args.args[0]
+
+
+async def test_run_routine_posts_result(monkeypatch):
+    from tgagent import routines, runtime
+
+    sent = []
+
+    class FakeBot:
+        async def send_message(self, chat_id, text):
+            sent.append((chat_id, text))
+
+    async def fake_agent(prompt, history):
+        assert prompt.startswith("[ROUTINE #3")
+        assert runtime.get().user_id == 7
+        return "harga emas 2650"
+
+    monkeypatch.setattr(bot_mod, "bot", FakeBot())
+    monkeypatch.setattr(bot_mod, "run_agent", fake_agent)
+    monkeypatch.setattr(store, "add", lambda *a: None)
+    r = routines.Routine(3, 55, 7, "cek emas", "daily", "07:00", 0.0)
+    await bot_mod.run_routine(r)
+    assert sent == [(55, "⏰ Routine #3\nharga emas 2650")]

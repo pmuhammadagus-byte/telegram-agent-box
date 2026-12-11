@@ -9,6 +9,8 @@ DB = HOME / "store.db"
 AUDIT = HOME / "audit.log"
 LESSONS = HOME / "lessons.md"
 TOOLS_DIR = HOME / "tools"
+SKILLS_DIR = HOME / "skills"
 
 HOME.mkdir(parents=True, exist_ok=True)
 TOOLS_DIR.mkdir(parents=True, exist_ok=True)
+SKILLS_DIR.mkdir(parents=True, exist_ok=True)

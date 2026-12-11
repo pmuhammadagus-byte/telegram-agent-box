@@ -12,3 +12,5 @@ def _isolated_state(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "LESSONS", tmp_path / "lessons.md")
     monkeypatch.setattr(paths, "TOOLS_DIR", tmp_path / "tools")
     (tmp_path / "tools").mkdir()
+    monkeypatch.setattr(paths, "SKILLS_DIR", tmp_path / "skills")
+    (tmp_path / "skills").mkdir()
