@@ -18,7 +18,7 @@ ENV = paths.ENV
 # Keys rendered masked; the real value stays in .env.
 SECRET_KEYS = {
     "OPENAI_API_KEY", "TELEGRAM_BOT_TOKEN", "AUTH_CODE", "EXA_API_KEY",
-    "TWELVEDATA_API_KEY", "GOLDIO_API_KEY", "ANTHROPIC_API_KEY",
+    "ANTHROPIC_API_KEY",
 }
 
 # (env_key, label) per settings section.
@@ -32,10 +32,6 @@ FIELDS = [
     ("Web search",
      [("WEB_SEARCH", "duckduckgo | exa"),
       ("EXA_API_KEY", "Exa key (bila WEB_SEARCH=exa)")]),
-    ("Market data",
-     [("MARKET_API", "twelvedata | goldio"),
-      ("TWELVEDATA_API_KEY", "Twelvedata key"),
-      ("GOLDIO_API_KEY", "Goldio key")]),
     ("Sandbox & akses",
      [("SANDBOX_ROOT", "Folder kerja (sandbox)"),
       ("AUTH_CODE", "Kode akses"),
@@ -55,7 +51,7 @@ def _build_tools() -> list[tuple[str, list[tuple[str, str]]]]:
                           "grep", "symbols", "bash", "run_target"]),
         ("Git & testing", ["git_diff", "git_commit", "run_pytest"]),
         ("Web & data", ["web_fetch", "web_search", "http_request", "json_query",
-                        "code_stats", "market_quote"]),
+                        "code_stats"]),
         ("Analisis Python (AST)", ["python_ast", "python_check", "python_callgraph",
                                    "python_complexity", "python_imports", "python_security"]),
         ("Metakognisi & pertumbuhan", ["science_research", "learn", "recall_lessons",

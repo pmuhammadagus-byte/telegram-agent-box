@@ -89,3 +89,10 @@ async def test_python_check(_sandbox):
     await tools.write_file(path="bad.py", content="def x(:\n")
     bad = await tools.python_check(path="bad.py")
     assert bad.startswith("SyntaxError")
+
+
+def test_no_trading_tools():
+    """Pure assistant: market/trading tools were removed."""
+    from tgagent import tools as _t
+    names = {f.__name__ for f in _t.ALL}
+    assert not names & {"market_quote", "trade_analyze"}

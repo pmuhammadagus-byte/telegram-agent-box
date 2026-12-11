@@ -33,7 +33,7 @@ def test_parse_when_rejects(bad):
 
 
 async def test_tick_runs_due_once_and_retires():
-    r = routines.add(99, 1, "cek emas", "in 30m", TZ, now=NOW)
+    r = routines.add(99, 1, "ringkas berita", "in 30m", TZ, now=NOW)
     ran = []
 
     async def run(x):

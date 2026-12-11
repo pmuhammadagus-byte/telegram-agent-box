@@ -28,15 +28,15 @@ async def test_memory_tools(turn):
 
 
 async def test_skill_tools(turn):
-    assert await at.skill_write(name="cek-emas", description="Cek harga emas", body="1. market_quote") == "skill saved: cek-emas"
-    assert "cek-emas: Cek harga emas" in await at.skill_list()
-    assert "market_quote" in await at.skill_read(name="cek-emas")
+    assert await at.skill_write(name="ringkas-berita", description="Ringkas berita AI", body="1. web_search") == "skill saved: ringkas-berita"
+    assert "ringkas-berita: Ringkas berita AI" in await at.skill_list()
+    assert "web_search" in await at.skill_read(name="ringkas-berita")
     assert (await at.skill_read(name="../x")).startswith("ERROR")
 
 
 async def test_routine_tools(turn, monkeypatch):
     monkeypatch.setenv("TIMEZONE", "Asia/Jakarta")
-    out = await at.routine_add(task="cek emas", when="every 2h")
+    out = await at.routine_add(task="ringkas berita", when="every 2h")
     assert out.startswith("scheduled #")
     assert "[tiap 2j]" in await at.routine_list()
     rid = int(out.split("#")[1].split()[0])

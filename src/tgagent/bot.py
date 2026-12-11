@@ -129,7 +129,7 @@ async def cmd_start(message: Message) -> None:
         "Sampaikan tujuannya — debugging, refactor, menulis kode, membaca "
         "repositori, atau menjalankan tes — dan saya kerjakan langsung.\n\n"
         "Saya ingat preferensimu, menulis skill dari pekerjaan yang berhasil, "
-        "dan bisa menjalankan tugas terjadwal (\"cek harga emas tiap jam 7\").\n\n"
+        "dan bisa menjalankan tugas terjadwal (\"rangkum berita AI tiap jam 7\").\n\n"
         "/memory lihat yang saya ingat\n/skills daftar skill\n"
         "/routines tugas terjadwal\n/reset hapus riwayat percakapan"
     )
@@ -218,7 +218,7 @@ async def cmd_routines(message: Message) -> None:
     tz = _tz()
     rows = routines.active(chat_id)
     if not rows:
-        await message.answer('Belum ada routine. Contoh: "cek harga emas tiap hari jam 07:00".')
+        await message.answer('Belum ada routine. Contoh: "rangkum berita AI tiap hari jam 07:00".')
         return
     text = "\n".join(routines.describe(r, tz) for r in rows)
     await _reply(message, text + "\n\nHentikan: /routines hapus <id>")

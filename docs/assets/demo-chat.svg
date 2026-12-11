@@ -10,7 +10,7 @@
   <!-- user msg 1 -->
   <g transform="translate(300,104)"><rect width="430" height="66" rx="16" fill="#2b5278"/>
     <text x="16" y="28" font-size="16" fill="#fff">Panggil saya Bos. Tiap hari jam 7 pagi</text>
-    <text x="16" y="50" font-size="16" fill="#fff">kirim harga emas ya</text></g>
+    <text x="16" y="50" font-size="16" fill="#fff">kirim ringkasan berita AI ya</text></g>
   <!-- bot 1 -->
   <g transform="translate(30,186)"><rect width="440" height="92" rx="16" fill="#182533"/>
     <text x="16" y="28" font-size="16" fill="#fff">Siap Bos</text>
@@ -23,20 +23,20 @@
 
   <!-- bot 2 routine -->
   <g transform="translate(30,346)"><rect width="460" height="96" rx="16" fill="#182533"/>
-    <text x="16" y="28" font-size="16" font-weight="600" fill="#fff">Harga emas pagi ini, Bos</text>
-    <text x="16" y="54" font-size="16" fill="#fff">XAU/USD  2.6xx,xx  (contoh)</text>
-    <text x="16" y="78" font-size="14" fill="#9fb3c8">sumber: market_quote · TwelveData</text></g>
+    <text x="16" y="28" font-size="16" font-weight="600" fill="#fff">Berita AI pagi ini, Bos</text>
+    <text x="16" y="54" font-size="16" fill="#fff">1. ...  2. ...  3. ...  (contoh)</text>
+    <text x="16" y="78" font-size="14" fill="#9fb3c8">sumber: web_search · 3 link</text></g>
 
   <!-- user 2 -->
   <g transform="translate(330,462)"><rect width="400" height="44" rx="16" fill="#2b5278"/>
-    <text x="16" y="28" font-size="16" fill="#fff">Analisa entry XAU/USD, kasih TP/SL</text></g>
+    <text x="16" y="28" font-size="16" fill="#fff">Kenapa tes repo saya gagal?</text></g>
   <!-- bot progress -->
   <g transform="translate(30,522)"><rect width="300" height="40" rx="16" fill="#182533"/>
-    <text x="16" y="26" font-size="15" fill="#9fb3c8">… ambil data 1 jam terakhir</text></g>
+    <text x="16" y="26" font-size="15" fill="#9fb3c8">… menjalankan pytest</text></g>
   <!-- bot 3 -->
   <g transform="translate(30,574)"><rect width="480" height="116" rx="16" fill="#182533"/>
-    <text x="16" y="28" font-size="16" font-weight="600" fill="#fff">Bias: BUY · confluence 4/6</text>
-    <text x="16" y="54" font-size="15" fill="#d6e2ee">EMA 9 &gt; 21 &gt; 50 · RSI 58 · ADX 27</text>
-    <text x="16" y="78" font-size="15" fill="#d6e2ee">Entry · SL · TP dengan RR 2:1 dan 3:1</text>
-    <text x="16" y="102" font-size="13" fill="#8aa4bd">bukan saran keuangan · ilustrasi</text></g>
+    <text x="16" y="28" font-size="16" font-weight="600" fill="#fff">Ketemu, Bos: 1 tes gagal</text>
+    <text x="16" y="54" font-size="15" fill="#d6e2ee">Import salah di utils.py baris 12</text>
+    <text x="16" y="78" font-size="15" fill="#d6e2ee">Sudah diperbaiki · 48 tes lulus</text>
+    <text x="16" y="102" font-size="13" fill="#8aa4bd">ilustrasi</text></g>
 </svg>

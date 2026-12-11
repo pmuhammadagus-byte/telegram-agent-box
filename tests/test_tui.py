@@ -23,7 +23,7 @@ def test_env_roundtrip(tmp_path, monkeypatch):
 
 def test_fields_cover_tools():
     names = {n for _, items in tui.TOOLS for n, _ in items}
-    assert {"bash", "read_file", "web_search", "python_security", "market_quote"} <= names
+    assert {"bash", "read_file", "web_search", "python_security"} <= names
 
 
 def test_flags_tools_registered():
