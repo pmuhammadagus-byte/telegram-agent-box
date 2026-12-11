@@ -2,7 +2,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-112%20passed-brightgreen.svg)](#quick-start-copy-paste)
+[![Tests](https://img.shields.io/badge/tests-117%20passed-brightgreen.svg)](#quick-start-copy-paste)
 [![Tools](https://img.shields.io/badge/tools-32-blueviolet.svg)](#tool)
 [![aiogram](https://img.shields.io/badge/aiogram-3.x-2CA5E0.svg)](https://docs.aiogram.dev/)
 [![pydantic-ai](https://img.shields.io/badge/pydantic--ai-2.x-E92063.svg)](https://ai.pydantic.dev/)
@@ -50,7 +50,7 @@ systemctl --user enable --now tgagent-bot.service
 systemctl --user status tgagent-bot.service
 ```
 
-Verifikasi: `pytest -q` (112 test) lalu kirim pesan ke bot.
+Verifikasi: `pytest -q` (117 lulus, 5 skip) lalu kirim pesan ke bot.
 
 ```
 Kamu:  "repo di cs-bot rusak setelah upgrade, cari penyebabnya dan perbaiki"
@@ -108,7 +108,7 @@ Keduanya bisa di-scroll. Katalog di-generate otomatis dari tool yang terdaftar
 │ Model · OpenAI key · Base URL · Web search · Exa key   │
 │ Market API + key · Sandbox root · Auth code · Bot token│
 └────────────────────────────────────────────────────────┘
-┌ TOOL CATALOG · 31 tools ──────────────────────────────┐
+┌ TOOL CATALOG · 32 tools ──────────────────────────────┐
 │ File & shell · Git & testing · Web & data             │
 │ Analisis Python (AST) · Metakognisi & pertumbuhan     │
 └────────────────────────────────────────────────────────┘
@@ -140,13 +140,20 @@ berlaku setelah restart. (`r` menjalankan bot setelah TUI ditutup — aman dari
 
 ### Pemilik bot
 
-Setelah bot jalan, **kirim pesan pertama dari akunmu**. Pengirim pertama
-menjadi pemilik, dan pemilik selalu diizinkan (tidak perlu `/auth`). Pesan dari
-orang lain setelah itu ditolak sampai mereka kirim `/auth <kode>` yang benar.
+Cara paling aman: isi `ALLOWED_USER_IDS` dengan ID numerik Telegram-mu
+(misalnya dari [@userinfobot](https://t.me/userinfobot)). Kalau diisi, hanya
+ID di dalamnya yang dilayani.
 
-Untuk menetapkan pemilik lebih dulu, isi `ALLOWED_USER_IDS` (ID numerik
-Telegram-mu, misalnya dari [@userinfobot](https://t.me/userinfobot)). Kalau
-`ALLOWED_USER_IDS` diisi, hanya ID di dalamnya yang dilayani.
+Kalau `ALLOWED_USER_IDS` kosong tapi `AUTH_CODE` diisi, **orang pertama yang
+berhasil `/auth <kode>`** menjadi pemilik. Pesan biasa tidak pernah membuat
+seseorang jadi pemilik. Orang lain setelah itu juga harus `/auth <kode>`.
+
+Kalau keduanya kosong, pengirim pesan pertama otomatis jadi pemilik (perilaku
+lama), dan bot menulis peringatan di log saat start. Jangan biarkan bot hidup
+dalam kondisi ini.
+
+`/auth` dibatasi 5 kali salah per 15 menit per akun; setelah itu ditolak
+sementara, termasuk kode yang benar.
 
 `/start`, `/help`, dan `/auth` boleh dipakai siapa saja; `/reset` dan pesan
 biasa hanya untuk pengguna yang diizinkan.
