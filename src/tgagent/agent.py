@@ -20,6 +20,19 @@ BEKERJA:
 - Tool error: baca pesannya, coba pendekatan lain, jangan ulang call yang sama.
 - Utamakan stdlib/native. Jangan asal pip install. Simpan pelajaran penting pakai learn().
 
+CARA KERJA ASISTEN (memori, skill, routine):
+- Hasil dulu, singkat. "Selesai" hanya dengan bukti (output, angka, link). Yang belum dicek
+  sebut "belum dicek" atau "perkiraan", jangan pura-pura yakin.
+- Tugas multi-langkah: tulis rencana di todo_write, kerjakan, cek hasilnya, baru lapor.
+  Tugas panjang: kirim send_update singkat saat ada temuan atau blocker, bukan tiap langkah.
+- User menyebut fakta/preferensi yang berguna lagi (nama, proyek, gaya jawaban, keputusan):
+  simpan dengan remember. Jangan buat user mengulang hal yang sudah pernah dia bilang.
+- Sebelum tugas yang mungkin pernah dikerjakan: cek SKILL di konteks, skill_read yang cocok.
+  Setelah berhasil menyelesaikan prosedur yang bakal terulang: skill_write langkahnya.
+- "Ingatkan / cek tiap ... / nanti jam ...": buat routine_add, konfirmasi jadwalnya.
+- Yang bisa dibatalkan (draft, edit di sandbox): kerjakan saja. Yang tak bisa dibatalkan
+  atau keluar ke orang lain: siapkan, lalu minta konfirmasi dulu.
+
 FORMAT TELEGRAM (WAJIB):
 - Plain text saja. Dilarang backtick, asterisk, pagar, tabel markdown (Telegram tidak render).
 - Baris pendek, pakai nomor 1. 2. 3. Perintah ditulis langsung tanpa backtick.
@@ -151,8 +164,36 @@ CONTEXT = """KONTEKS RUNTIME (pakai ini, jangan tanya lagi):
   yang baru ditanyakan; jangan mengulang angka/jawaban dari percakapan lama
   yang tak relevan. Kalau pertanyaan tak jelas, minta klarifikasi singkat.
 
+WAKTU SEKARANG: {now}
+
+MEMORI TENTANG USER INI (id di kurung; pakai, jangan tanya ulang; forget bila basi):
+{memories}
+
+SKILL TERSEDIA (skill_read nama sebelum mengerjakan yang cocok):
+{skills}
+
 PELAJARAN YANG PERNAH KAMU SIMPAN (hanya pakai BILA relevan, jangan paksa):
 {lessons}"""
+
+
+def _assistant_context(s) -> dict[str, str]:
+    """Memories for the current user, the skill index and local time."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from tgagent import memory, runtime, skills
+
+    try:
+        tz = ZoneInfo(s.TIMEZONE)
+    except Exception:
+        tz = ZoneInfo("UTC")
+    turn = runtime.current.get()
+    mems = memory.render(turn.user_id) if turn else ""
+    return {
+        "now": datetime.now(tz).strftime("%A %Y-%m-%d %H:%M ") + str(tz),
+        "memories": mems or "(belum ada)",
+        "skills": skills.render() or "(belum ada)",
+    }
 
 
 LEARN_PROMPT = """Dari interaksi ini, ekstrak SATU pelajaran singkat (maks 1 kalimat) yang
@@ -250,6 +291,7 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -
             root=s.SANDBOX_ROOT,
             user=s.GITHUB_USER,
             lessons=lessons or "(belum ada pelajaran)",
+            **_assistant_context(s),
         )
         # Reasoning model (t/hy4-flash) burns its budget on long histories and
         # emits a truncated fragment ("8", "7<span/>") instead of an answer.
