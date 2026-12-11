@@ -1,7 +1,9 @@
 import asyncio
+import hmac
 import html
 import logging
 import re
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +42,13 @@ def setup() -> None:
 
 
 def _allowed(message: Message) -> bool:
-    """Owner, allowlisted IDs, or users who already entered the right AUTH_CODE."""
+    """Owner, allowlisted IDs, or users who already entered the right AUTH_CODE.
+
+    With AUTH_CODE set, nobody becomes owner by just sending a message: the
+    first user to pass /auth claims ownership. Only when neither
+    ALLOWED_USER_IDS nor AUTH_CODE is set does the first sender become owner
+    (legacy behaviour; main() warns about it at startup).
+    """
     uid = message.from_user.id
     if uid in settings.ALLOWED_USER_IDS:
         return True
@@ -48,11 +56,36 @@ def _allowed(message: Message) -> bool:
         return False
     if store.get_owner() == uid:
         return True
-    if not store.get_owner():
+    if not store.get_owner() and not getattr(settings, "AUTH_CODE", ""):
         store.set_owner(uid, message.from_user.username or "")
         logger.warning("owner claimed: %s (@%s)", uid, message.from_user.username)
         return True
     return store.is_authed(uid)
+
+
+# Failed /auth attempts per user (monotonic timestamps), in memory. Enough to
+# stop someone guessing the code by spamming /auth; resets on restart.
+AUTH_MAX_FAILS = 5
+AUTH_WINDOW_S = 15 * 60
+_auth_fails: dict[int, list[float]] = {}
+
+
+def _auth_locked(uid: int, now: float) -> bool:
+    recent = [t for t in _auth_fails.get(uid, []) if now - t < AUTH_WINDOW_S]
+    _auth_fails[uid] = recent
+    return len(recent) >= AUTH_MAX_FAILS
+
+
+def startup_warnings(s) -> list[str]:
+    """Config that leaves the bot open to whoever messages it first."""
+    if getattr(s, "ALLOWED_USER_IDS", None) or getattr(s, "AUTH_CODE", ""):
+        return []
+    if not store.get_owner():
+        return [
+            "ALLOWED_USER_IDS dan AUTH_CODE kosong: siapa pun yang pertama kirim "
+            "pesan akan jadi pemilik bot. Isi ALLOWED_USER_IDS dengan ID Telegram-mu."
+        ]
+    return []
 
 
 async def _keep_typing(chat_id: int) -> None:
@@ -105,12 +138,22 @@ async def cmd_auth(message: Message) -> None:
     if not settings.AUTH_CODE:
         await message.answer("Auth code belum dikonfigurasi.")
         return
+    uid = message.from_user.id
+    now = time.monotonic()
+    if _auth_locked(uid, now):
+        await message.answer("Terlalu banyak percobaan. Coba lagi nanti.")
+        return
     parts = (message.text or "").split(maxsplit=1)
-    code = parts[1] if len(parts) > 1 else ""
-    if not code or code != settings.AUTH_CODE:
+    code = parts[1].strip() if len(parts) > 1 else ""
+    if not code or not hmac.compare_digest(code.encode(), settings.AUTH_CODE.encode()):
+        _auth_fails.setdefault(uid, []).append(now)
         await message.answer("Kode salah.")
         return
-    store.set_authed(message.from_user.id)
+    _auth_fails.pop(uid, None)
+    if not settings.ALLOWED_USER_IDS and not store.get_owner():
+        store.set_owner(uid, message.from_user.username or "")
+        logger.warning("owner claimed via /auth: %s (@%s)", uid, message.from_user.username)
+    store.set_authed(uid)
     await message.answer("Akses diberikan.")
 
 
@@ -154,6 +197,8 @@ async def main() -> None:
 
     logging.basicConfig(level=logging.INFO)
     setup()
+    for w in startup_warnings(settings):
+        logger.warning(w)
     logger.info("agent running, sandbox %s (Ctrl+C to stop)", settings.SANDBOX_ROOT)
 
     stop = asyncio.Event()

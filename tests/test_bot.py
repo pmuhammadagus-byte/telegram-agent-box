@@ -156,3 +156,87 @@ async def test_auth_code(monkeypatch):
     ok = make_message(text="hi", user_id=7)
     await bot_mod.handle_message(ok)
     assert ok.answer.await_args.args[0] == "reply"
+
+
+@pytest.fixture(autouse=True)
+def _clear_auth_fails():
+    bot_mod._auth_fails.clear()
+    yield
+    bot_mod._auth_fails.clear()
+
+
+def _open_bot(monkeypatch, owner=None, auth_code=""):
+    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", set())
+    monkeypatch.setattr(bot_mod.settings, "AUTH_CODE", auth_code, raising=False)
+    state = {"owner": owner}
+    monkeypatch.setattr(store, "get_owner", lambda: state["owner"])
+
+    def set_owner(uid, name):
+        if state["owner"] is None:
+            state["owner"] = uid
+
+    monkeypatch.setattr(store, "set_owner", set_owner)
+    authed = set()
+    monkeypatch.setattr(store, "is_authed", lambda uid: uid in authed)
+    monkeypatch.setattr(store, "set_authed", authed.add)
+    return state, authed
+
+
+async def test_no_owner_claim_by_message_when_auth_code_set(monkeypatch):
+    """With AUTH_CODE set, a stranger messaging first must not become owner."""
+    state, _ = _open_bot(monkeypatch, owner=None, auth_code="rahasia123")
+    m = make_message(text="hi", user_id=666)
+    await bot_mod.handle_message(m)
+    assert state["owner"] is None
+    assert "/auth" in m.answer.await_args.args[0]
+
+
+async def test_first_successful_auth_claims_owner(monkeypatch):
+    state, authed = _open_bot(monkeypatch, owner=None, auth_code="rahasia123")
+    await bot_mod.cmd_auth(make_message(text="/auth rahasia123", user_id=5))
+    assert state["owner"] == 5
+    assert 5 in authed
+
+
+async def test_legacy_first_sender_owner_without_auth_code(monkeypatch):
+    """Nothing configured: first sender still becomes owner (old behaviour)."""
+    state, _ = _open_bot(monkeypatch, owner=None, auth_code="")
+    monkeypatch.setattr(bot_mod, "run_agent", AsyncMock(return_value="reply"))
+    monkeypatch.setattr(store, "history", lambda cid: [])
+    monkeypatch.setattr(store, "add", lambda *a: None)
+    m = make_message(text="hi", user_id=8)
+    await bot_mod.handle_message(m)
+    assert state["owner"] == 8
+
+
+async def test_auth_lockout_after_repeated_failures(monkeypatch):
+    _, authed = _open_bot(monkeypatch, owner=1, auth_code="rahasia123")
+    for _ in range(bot_mod.AUTH_MAX_FAILS):
+        await bot_mod.cmd_auth(make_message(text="/auth tebak", user_id=9))
+    # Correct code is refused while locked out.
+    m = make_message(text="/auth rahasia123", user_id=9)
+    await bot_mod.cmd_auth(m)
+    assert 9 not in authed
+    assert "Terlalu banyak" in m.answer.await_args.args[0]
+    # Other users are unaffected.
+    await bot_mod.cmd_auth(make_message(text="/auth rahasia123", user_id=10))
+    assert 10 in authed
+
+
+async def test_auth_lockout_expires(monkeypatch):
+    _, authed = _open_bot(monkeypatch, owner=1, auth_code="rahasia123")
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(bot_mod.time, "monotonic", lambda: clock["t"])
+    for _ in range(bot_mod.AUTH_MAX_FAILS):
+        await bot_mod.cmd_auth(make_message(text="/auth tebak", user_id=9))
+    clock["t"] += bot_mod.AUTH_WINDOW_S + 1
+    await bot_mod.cmd_auth(make_message(text="/auth rahasia123", user_id=9))
+    assert 9 in authed
+
+
+def test_startup_warning_when_wide_open(monkeypatch):
+    monkeypatch.setattr(store, "get_owner", lambda: None)
+    open_cfg = SimpleNamespace(ALLOWED_USER_IDS=set(), AUTH_CODE="")
+    assert bot_mod.startup_warnings(open_cfg)
+    assert not bot_mod.startup_warnings(SimpleNamespace(ALLOWED_USER_IDS={1}, AUTH_CODE=""))
+    assert not bot_mod.startup_warnings(SimpleNamespace(ALLOWED_USER_IDS=set(), AUTH_CODE="x"))
