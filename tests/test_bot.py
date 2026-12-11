@@ -294,11 +294,11 @@ async def test_run_routine_posts_result(monkeypatch):
     async def fake_agent(prompt, history):
         assert prompt.startswith("[ROUTINE #3")
         assert runtime.get().user_id == 7
-        return "harga emas 2650"
+        return "3 berita AI hari ini"
 
     monkeypatch.setattr(bot_mod, "bot", FakeBot())
     monkeypatch.setattr(bot_mod, "run_agent", fake_agent)
     monkeypatch.setattr(store, "add", lambda *a: None)
-    r = routines.Routine(3, 55, 7, "cek emas", "daily", "07:00", 0.0)
+    r = routines.Routine(3, 55, 7, "ringkas berita", "daily", "07:00", 0.0)
     await bot_mod.run_routine(r)
-    assert sent == [(55, "⏰ Routine #3\nharga emas 2650")]
+    assert sent == [(55, "⏰ Routine #3\n3 berita AI hari ini")]

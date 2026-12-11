@@ -68,7 +68,7 @@ async def skill_write(name: str, description: str, body: str) -> str:
 @_logged("routine_add")
 async def routine_add(task: str, when: str) -> str:
     """Jadwalkan tugas yang dijalankan otomatis lalu hasilnya dikirim ke chat ini.
-    task: instruksi lengkap (mis. 'cek harga XAU/USD dan ringkas'). when:
+    task: instruksi lengkap (mis. 'cari berita AI terbaru dan ringkas'). when:
     'in 30m' | 'at 2026-12-24 07:00' | 'every 2h' | 'daily 07:00' (waktu lokal)."""
     t = runtime.get()
     tz = _tz()

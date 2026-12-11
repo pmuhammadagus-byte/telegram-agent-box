@@ -32,7 +32,7 @@ Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti reka
 | 📚 **Belajar** | prosedur yang berhasil ditulis jadi skill, dipakai lagi |
 | ⏰ **Jalan sendiri** | "tiap hari jam 7" jadi routine yang mengirim hasil |
 | 💬 **Mengabari** | update progres saat tugas panjang |
-| 🛠️ **Bisa kerja beneran** | 42 tool: file, shell, git, test, web, harga pasar, analisa trading |
+| 🛠️ **Bisa kerja beneran** | 40 tool: file, shell, git, test, web, analisa kode |
 | 🔒 **Aman** | shell di sandbox bubblewrap, akses dibatasi ke ID-mu |
 | ⚡ **Install 1 baris** | `curl … \| bash`, jawab 5 pertanyaan, selesai |
 
@@ -112,7 +112,7 @@ Bot bekerja seperti rekan, bukan eksekutor sekali jalan:
 |---|---|---|
 | **Memori** | fakta & preferensimu disimpan (`remember`) dan dibaca di setiap percakapan, jadi kamu tidak mengulang | `/memory`, `/memory hapus <id>` |
 | **Skill** | setelah prosedur berhasil, bot menulis langkahnya ke `~/.tgagent/skills/<nama>/SKILL.md` dan memakainya lagi | `/skills` |
-| **Routine** | "cek harga emas tiap hari jam 07:00" jadi tugas terjadwal yang jalan sendiri dan mengirim hasilnya | `/routines`, `/routines hapus <id>` |
+| **Routine** | "rangkum berita AI tiap hari jam 07:00" jadi tugas terjadwal yang jalan sendiri dan mengirim hasilnya | `/routines`, `/routines hapus <id>` |
 | **Kabar progres** | tugas panjang dapat update singkat (`send_update`, maks 5 per tugas) sebelum jawaban akhir | otomatis |
 | **Berbasis bukti** | rencana di todo, kerjakan, cek, lalu lapor hasil dulu | otomatis |
 
@@ -178,9 +178,6 @@ Disimpan di `~/.tgagent/.env`. Isinya secret: amankan dengan `chmod 600 ~/.tgage
 | `SANDBOX_ROOT` | `~/tgagent-workspace` | folder kerja agent |
 | `WEB_SEARCH` | `duckduckgo` | `duckduckgo` atau `exa` |
 | `EXA_API_KEY` | — | wajib bila `WEB_SEARCH=exa` |
-| `MARKET_API` | — | `twelvedata` atau `goldio`; isi key-nya |
-| `TWELVEDATA_API_KEY` | — | wajib bila `MARKET_API=twelvedata` |
-| `GOLDIO_API_KEY` | — | wajib bila `MARKET_API=goldio` |
 
 Isi folder `~/.tgagent`:
 
@@ -247,13 +244,6 @@ File & shell:
 Web & data:
 - `web_fetch` · `web_search` · `http_request`
 - `json_query` · `code_stats`
-- `market_quote` — harga live (default `XAU/USD` emas); pakai `MARKET_API` +
-  `TWELVEDATA_API_KEY`/`GOLDIO_API_KEY`
-- `trade_analyze` — **analisa trading PRO** (default `XAU/USD` spot via TwelveData).
-  Satu request time_series, semua indikator dihitung Python (stdlib, tanpa TA lib,
-  hemat rate limit): EMA 9/21/50, RSI14, MACD, Stochastic, ATR14, Bollinger,
-  pivot S/R, ADX + DI, confluence score, dan rencana entry/SL/TP RR 2:1 & 3:1.
-  Bisa symbol lain (`BTC/USD`, `EUR/USD`, `GC=F`). Butuh `TWELVEDATA_API_KEY`.
 
 Python (semua AST / compile, tidak pernah mengeksekusi):
 - `python_ast` — kelas/fungsi/import/call/top-level
@@ -278,16 +268,12 @@ Metakognisi & pertumbuhan:
 Contoh penggunaan:
 
 ```
-Kamu: "cek harga emas sekarang"
-Bot:  market_quote(symbol="XAU/USD") -> harga live + sumber
+Kamu: "cari 3 berita AI terbaru, ringkas"
+Bot:  web_search() + web_fetch() -> ringkasan + link sumber
 
-Kamu: "analisa entry XAU/USD, kasih TP/SL"
-Bot:  trade_analyze() -> EMA/RSI/MACD/ATR/ADX + confluence, support/resisten,
-      bias BUY/SELL, entry + SL + TP RR 2:1/3:1, disclaimer risiko.
+Kamu: "kenapa tes di repo saya gagal?"
+Bot:  run_pytest() -> baca error -> edit_file() -> run_pytest() lagi -> lapor
 ```
-
-`market_quote` butuh `MARKET_API` + key. Tanpa itu, bot pakai `web_fetch`/
-`http_request` ke sumber publik untuk harga.
 
 ## Keamanan
 

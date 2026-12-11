@@ -23,9 +23,6 @@ class Settings:
     AUTO_LEARN: bool
     SCIENCE_RESEARCH: bool
     FAST_MODE: bool
-    MARKET_API: str
-    TWELVEDATA_API_KEY: str
-    GOLDIO_API_KEY: str
     TIMEZONE: str
 
     @staticmethod
@@ -49,9 +46,6 @@ class Settings:
         self.AUTO_LEARN = os.getenv("AUTO_LEARN", "1") not in ("0", "false", "no")
         self.SCIENCE_RESEARCH = os.getenv("SCIENCE_RESEARCH", "1") not in ("0", "false", "no")
         self.FAST_MODE = os.getenv("FAST_MODE", "1") not in ("0", "false", "no")
-        self.MARKET_API = os.getenv("MARKET_API", "").lower()
-        self.TWELVEDATA_API_KEY = os.getenv("TWELVEDATA_API_KEY", "")
-        self.GOLDIO_API_KEY = os.getenv("GOLDIO_API_KEY", "")
         self.TIMEZONE = os.getenv("TIMEZONE", "Asia/Jakarta")
         if validate:
             self.check()
@@ -73,12 +67,6 @@ class Settings:
             os.environ.setdefault("EXA_API_KEY", self.EXA_API_KEY)
         if self.OPENAI_BASE_URL:
             os.environ.setdefault("OPENAI_BASE_URL", self.OPENAI_BASE_URL)
-        if self.MARKET_API not in ("", "twelvedata", "goldio"):
-            raise ValueError("MARKET_API must be empty, twelvedata, or goldio")
-        if self.MARKET_API == "twelvedata" and not self.TWELVEDATA_API_KEY:
-            raise ValueError("MARKET_API=twelvedata requires TWELVEDATA_API_KEY")
-        if self.MARKET_API == "goldio" and not self.GOLDIO_API_KEY:
-            raise ValueError("MARKET_API=goldio requires GOLDIO_API_KEY")
         try:
             from zoneinfo import ZoneInfo
 
