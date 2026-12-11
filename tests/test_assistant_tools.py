@@ -19,9 +19,9 @@ def turn():
 
 
 async def test_memory_tools(turn):
-    out = await at.remember(fact="Nama: Cak Agus")
+    out = await at.remember(fact="Nama: Budi")
     assert out.startswith("saved as memory #")
-    assert "Cak Agus" in await at.list_memories()
+    assert "Budi" in await at.list_memories()
     mem_id = int(out.rsplit("#", 1)[1])
     assert await at.forget(memory_id=mem_id) == "deleted"
     assert await at.list_memories() == "(belum ada memori)"

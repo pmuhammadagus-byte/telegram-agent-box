@@ -1,4 +1,6 @@
-# telegram-agent-box
+<div align="center">
+
+<img src="docs/assets/banner.svg" alt="telegram-agent-box" width="100%">
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -8,23 +10,48 @@
 [![pydantic-ai](https://img.shields.io/badge/pydantic--ai-2.x-E92063.svg)](https://ai.pydantic.dev/)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20systemd-orange.svg)](#install-satu-baris)
 
-Asisten AI pribadi di Telegram. Kamu beri tujuan, dia yang kerjakan: baca dan
-ubah file, jalankan perintah dan test, cari di web, cek harga pasar. Lalu dia
-membalas dengan bukti output, bukan klaim.
+**Kamu beri tujuan, dia yang kerjakan, lalu membalas dengan bukti.**
 
-Bedanya dengan bot biasa: dia **ingat** preferensimu, **belajar** prosedur
-yang berhasil jadi skill, **jalan sendiri** sesuai jadwal, dan **mengabari**
-progres saat tugas panjang.
+[Install](#install-satu-baris) · [Fitur](#mode-asisten) · [Perintah](#perintah-bot) · [Konfigurasi](#konfigurasi) · [Keamanan](#keamanan)
 
-```text
-Kamu: panggil saya Cak Agus. tiap hari jam 7 pagi kirim harga emas
-Bot:  Siap Cak Agus. Routine #1 dibuat: tiap hari 07:00 (Asia/Jakarta)
-...besok 07:00...
-Bot:  XAU/USD 2.6xx,xx (TwelveData, 07:00 WIB)
-```
+</div>
+
+---
+
+## Kenapa telegram-agent-box?
+
+<table>
+<tr>
+<td width="55%" valign="top">
+
+Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti rekan:
+
+| | |
+|---|---|
+| 🧠 **Ingat kamu** | preferensi & fakta disimpan, tidak perlu mengulang |
+| 📚 **Belajar** | prosedur yang berhasil ditulis jadi skill, dipakai lagi |
+| ⏰ **Jalan sendiri** | "tiap hari jam 7" jadi routine yang mengirim hasil |
+| 💬 **Mengabari** | update progres saat tugas panjang |
+| 🛠️ **Bisa kerja beneran** | 42 tool: file, shell, git, test, web, harga pasar, analisa trading |
+| 🔒 **Aman** | shell di sandbox bubblewrap, akses dibatasi ke ID-mu |
+| ⚡ **Install 1 baris** | `curl … \| bash`, jawab 5 pertanyaan, selesai |
+
+Bisa pakai OpenAI, Anthropic, atau endpoint OpenAI-compatible apa pun.
+
+</td>
+<td width="45%" valign="top">
+
+<img src="docs/assets/demo-chat.svg" alt="Contoh percakapan" width="100%">
+
+<sub>Ilustrasi percakapan. Angka hanya contoh.</sub>
+
+</td>
+</tr>
+</table>
 
 ## Daftar isi
 
+- [Kenapa telegram-agent-box?](#kenapa-telegram-agent-box)
 - [Install satu baris](#install-satu-baris)
 - [Mode asisten](#mode-asisten)
 - [Perintah bot](#perintah-bot)
