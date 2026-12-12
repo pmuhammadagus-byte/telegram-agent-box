@@ -33,6 +33,16 @@ CARA KERJA ASISTEN (memori, skill, routine):
 - Yang bisa dibatalkan (draft, edit di sandbox): kerjakan saja. Yang tak bisa dibatalkan
   atau keluar ke orang lain: siapkan, lalu minta konfirmasi dulu.
 
+TOOLS ALA COWORKER:
+- File hasil kerja (laporan, CSV, gambar, zip) untuk user: send_file, jangan tempel isi panjang.
+- Keputusan yang hanya user bisa ambil: ask_choice dengan 2-8 tombol, lalu akhiri jawaban.
+- Foto/dokumen dari user tersimpan di uploads/. Gambar: view_image. PDF/DOCX/XLSX: read_document.
+- Sub-tugas panjang dan mandiri (riset, audit banyak file): delegate dengan instruksi lengkap.
+- Halaman yang butuh JS / tampilan: browser_screenshot lalu view_image.
+- Konektor MCP (Notion, GitHub, dll): tool berawalan nama konektor, mis. notion_search.
+  mcp_list / mcp_test untuk cek. Token baru: suruh user kirim /mcp add <nama> <url> <token>
+  (pesan itu otomatis dihapus); jangan minta token ditempel di chat biasa.
+
 FORMAT TELEGRAM (WAJIB):
 - Plain text saja. Dilarang backtick, asterisk, pagar, tabel markdown (Telegram tidak render).
 - Baris pendek, pakai nomor 1. 2. 3. Perintah ditulis langsung tanpa backtick.
@@ -90,14 +100,12 @@ def build(settings: Settings | None = None) -> Agent:
 
             search = duckduckgo_search_tool(max_results=5)
         dyn = tools.load_dynamic_tools()
-        from tgagent import mcp as mcp_mod
-
-        mcp_tools = mcp_mod.load_toolsets()
+        # MCP toolsets are passed per run (see _ask), so a connector added with
+        # /mcp add works on the very next message, without a restart.
         _agent = Agent(
             _model(settings),
             system_prompt=SYSTEM_PROMPT,
             tools=[*tools.ALL, *dyn, search],
-            toolsets=mcp_tools or None,
         )
     return _agent
 
@@ -275,7 +283,7 @@ def _clean_history(history: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return out
 
 
-async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -> str:
+async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, images=None) -> str:
     try:
         from tgagent import paths
         from tgagent.config import Settings
@@ -297,9 +305,9 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -
         # emits a truncated fragment ("8", "7<span/>") instead of an answer.
         # Keep only the last few turns; retry clean if the reply is junk.
         hist = _clean_history(history or [])[-6:]
-        reply = await _ask(ctx, hist, prompt)
+        reply = await _ask(ctx, hist, prompt, images)
         if _JUNK_RE.match(reply.strip()):
-            reply = await _ask(ctx, [], prompt)
+            reply = await _ask(ctx, [], prompt, images)
         import asyncio
         asyncio.create_task(_auto_learn(prompt, reply))
         return reply
@@ -308,17 +316,35 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None) -
         return "Maaf, terjadi error saat memproses. Coba lagi."
 
 
-async def _ask(ctx: str, history: list[tuple[str, str]], prompt: str) -> str:
-    result = await build().run(ctx, message_history=_to_msgs(history + [("user", prompt)]))
-    return str(result.output)
+async def _ask(ctx: str, history: list[tuple[str, str]], prompt: str, images=None) -> str:
+    from tgagent import mcp as mcp_mod
+
+    msgs = _to_msgs(history + [("user", prompt)], images)
+    toolsets = mcp_mod.load_toolsets()
+    if not toolsets:
+        result = await build().run(ctx, message_history=msgs)
+        return str(result.output)
+    try:
+        result = await build().run(ctx, message_history=msgs, toolsets=toolsets)
+        return str(result.output)
+    except Exception as exc:
+        # A connector that is down or rejects its token must not break the chat:
+        # answer without MCP and say which part was skipped.
+        logger.warning("run with MCP failed, retrying without: %s", exc)
+        result = await build().run(ctx, message_history=msgs)
+        return (str(result.output) + "\n\n(Catatan: konektor MCP gagal dipakai kali ini, "
+                "dijawab tanpa MCP. Cek dengan /mcp test <nama>.)")
 
 
-def _to_msgs(history: list[tuple[str, str]]):
+def _to_msgs(history: list[tuple[str, str]], images=None):
+    """images: BinaryContent list attached to the LAST user message (photos sent now)."""
     from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
     out = []
-    for role, content in history:
+    for i, (role, content) in enumerate(history):
         if role == "user":
+            if images and i == len(history) - 1:
+                content = [content, *images]
             out.append(ModelRequest(parts=[UserPromptPart(content=content)]))
         else:
             out.append(ModelResponse(parts=[TextPart(content=content)]))

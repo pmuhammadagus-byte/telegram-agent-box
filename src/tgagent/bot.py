@@ -11,9 +11,15 @@ from aiogram import Bot, Dispatcher  # noqa: E402
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ChatAction, ParseMode
 from aiogram.filters import Command
-from aiogram.types import Message
+from aiogram.types import (
+    CallbackQuery,
+    FSInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
 
-from tgagent import memory, routines, runtime, skills, store
+from tgagent import mcp, memory, routines, runtime, skills, store
 from tgagent.agent import _split, run_agent
 from tgagent.config import Settings
 from tgagent.runtime import Turn
@@ -130,6 +136,8 @@ async def cmd_start(message: Message) -> None:
         "repositori, atau menjalankan tes — dan saya kerjakan langsung.\n\n"
         "Saya ingat preferensimu, menulis skill dari pekerjaan yang berhasil, "
         "dan bisa menjalankan tugas terjadwal (\"rangkum berita AI tiap jam 7\").\n\n"
+        "Kirim foto atau dokumen (PDF, DOCX, XLSX) juga bisa saya baca.\n\n"
+        "/mcp sambungkan konektor MCP (url + token)\n"
         "/memory lihat yang saya ingat\n/skills daftar skill\n"
         "/routines tugas terjadwal\n/reset hapus riwayat percakapan"
     )
@@ -224,6 +232,96 @@ async def cmd_routines(message: Message) -> None:
     await _reply(message, text + "\n\nHentikan: /routines hapus <id>")
 
 
+MCP_HELP = (
+    "Konektor MCP: tools dari server MCP mana pun langsung bisa saya pakai.\n\n"
+    "/mcp add <nama> <url> [token]  tambah / ganti\n"
+    "/mcp add <nama> <url> <token> header=X-API-Key  untuk server yang pakai header lain\n"
+    "/mcp list  daftar konektor\n"
+    "/mcp test <nama>  cek koneksi + daftar tools\n"
+    "/mcp hapus <nama>  hapus konektor + tokennya\n\n"
+    "Token disimpan di ~/.tgagent/.env (chmod 600), pesan berisi token saya hapus dari chat."
+)
+
+
+@dp.message(Command("mcp"))
+async def cmd_mcp(message: Message) -> None:
+    if not _allowed(message):
+        await message.answer("Akses ditolak. Kirim /auth <kode> untuk verifikasi.")
+        return
+    parts = (message.text or "").split()
+    sub = parts[1].lower() if len(parts) > 1 else "list"
+    if sub == "add" and len(parts) >= 4:
+        header = "Authorization"
+        rest = []
+        for x in parts[4:]:
+            if x.lower().startswith("header="):
+                header = x.split("=", 1)[1] or header
+            else:
+                rest.append(x)
+        token = rest[0] if rest else ""
+        if token:
+            # The token must not stay visible in the chat history.
+            try:
+                await message.delete()
+            except Exception:
+                logger.info("could not delete /mcp add message")
+        try:
+            status = mcp.add(parts[2], parts[3], token, header)
+        except ValueError as exc:
+            await message.answer(html.escape(f"Gagal: {exc}"))
+            return
+        name = status.split()[-1]
+        await message.answer(html.escape(f"Konektor {name} disimpan. Tes koneksi..."))
+        await message.answer(html.escape(await mcp.test(name)))
+        return
+    if sub in ("hapus", "remove", "del", "rm") and len(parts) == 3:
+        ok = mcp.remove(parts[2])
+        await message.answer("Konektor dihapus." if ok else "Konektor tidak ditemukan.")
+        return
+    if sub == "test" and len(parts) == 3:
+        await message.answer(html.escape(await mcp.test(parts[2])))
+        return
+    if sub in ("list", "ls"):
+        rows = mcp.describe()
+        await _reply(message, (rows + "\n\n" + MCP_HELP) if rows else MCP_HELP)
+        return
+    await _reply(message, MCP_HELP)
+
+
+# Pending button choices: token -> options. callback_data is capped at 64 bytes,
+# so buttons carry "ch:<token>:<index>" and the label is looked up here.
+_choices: dict[str, list[str]] = {}
+MAX_PENDING_CHOICES = 200
+
+
+def _turn(chat_id: int, user_id: int, send) -> Turn:
+    """A Turn wired to this chat: text, files and buttons."""
+
+    async def send_file(path: str, caption: str = "") -> None:
+        from pathlib import Path
+
+        f = FSInputFile(path)
+        if Path(path).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+            await bot.send_photo(chat_id, f, caption=html.escape(caption) or None)
+        else:
+            await bot.send_document(chat_id, f, caption=html.escape(caption) or None)
+
+    async def send_choices(question: str, options: list[str]) -> None:
+        import secrets
+
+        token = secrets.token_hex(4)
+        if len(_choices) >= MAX_PENDING_CHOICES:
+            _choices.pop(next(iter(_choices)))
+        _choices[token] = options
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=o, callback_data=f"ch:{token}:{i}")]
+            for i, o in enumerate(options)
+        ])
+        await bot.send_message(chat_id, html.escape(question), reply_markup=kb)
+
+    return Turn(chat_id, user_id, send, send_file=send_file, send_choices=send_choices)
+
+
 async def run_routine(r: "routines.Routine") -> None:
     """Run one due routine as if its owner asked, then post the result."""
 
@@ -233,7 +331,7 @@ async def run_routine(r: "routines.Routine") -> None:
 
     async with _chat_lock(r.chat_id):
         prompt = f"[ROUTINE #{r.id}, dijalankan otomatis sesuai jadwal] {r.prompt}"
-        token = runtime.current.set(Turn(r.chat_id, r.uid, send))
+        token = runtime.current.set(_turn(r.chat_id, r.uid, send))
         try:
             reply = await run_agent(prompt, [])
         finally:
@@ -243,34 +341,124 @@ async def run_routine(r: "routines.Routine") -> None:
         await send(f"⏰ Routine #{r.id}\n{reply}")
 
 
+async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> None:
+    """Run one user turn: history, agent, store, reply. Shared by text, files and buttons."""
+    async with _chat_lock(chat_id):
+        history = store.history(chat_id)
+        store.add(chat_id, "user", text)
+        token = runtime.current.set(_turn(chat_id, user_id, send))
+        typing = asyncio.create_task(_keep_typing(chat_id))
+        try:
+            if images:
+                reply = await run_agent(text, history, images)
+            else:
+                reply = await run_agent(text, history)
+        finally:
+            typing.cancel()
+            runtime.current.reset(token)
+        store.add(chat_id, "assistant", reply)
+        await send(reply)
+
+
+UPLOAD_MAX_BYTES = 20 * 1024 * 1024  # Bot API getFile limit
+
+
+def _safe_name(name: str) -> str:
+    import re as _re
+
+    name = _re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "file"
+    return name[:80]
+
+
+async def _save_upload(file_id: str, name: str) -> str:
+    """Download a Telegram file into <sandbox>/uploads/<date>/ and return the relative path."""
+    from datetime import datetime
+    from pathlib import Path
+
+    day = datetime.now().strftime("%Y-%m-%d")
+    root = Path(settings.SANDBOX_ROOT)
+    dest = root / "uploads" / day / f"{datetime.now():%H%M%S}-{_safe_name(name)}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    await bot.download(file_id, destination=dest)
+    return str(dest.relative_to(root))
+
+
 @dp.message()
 async def handle_message(message: Message) -> None:
     if not _allowed(message):
         await message.answer("Akses ditolak. Kirim /auth <kode> untuk verifikasi.")
         return
-    if not message.text:
-        await message.answer(
-            "Maaf, saya baru bisa memproses pesan teks. Silakan kirim sebagai teks."
-        )
-        return
-    chat_id = message.chat.id
-    async with _chat_lock(chat_id):
-        history = store.history(chat_id)
-        store.add(chat_id, "user", message.text)
 
-        async def send(text: str) -> None:
-            await _reply(message, text)
+    async def send(text: str) -> None:
+        await _reply(message, text)
 
-        token = runtime.current.set(Turn(chat_id, message.from_user.id, send))
-        typing = asyncio.create_task(_keep_typing(chat_id))
+    caption = getattr(message, "caption", None)
+    text = message.text or (caption if isinstance(caption, str) else "")
+    images = None
+    photo = getattr(message, "photo", None)
+    doc = getattr(message, "document", None)
+    has_doc = isinstance(getattr(doc, "file_id", None), str)
+    if isinstance(photo, list) and photo or has_doc:
+        if isinstance(photo, list) and photo:
+            ph = message.photo[-1]  # largest size
+            fid, name, size = ph.file_id, "photo.jpg", ph.file_size or 0
+        else:
+            d = message.document
+            fid, name, size = d.file_id, d.file_name or "file", d.file_size or 0
+        if size > UPLOAD_MAX_BYTES:
+            await message.answer("File lebih dari 20 MB, batas download bot Telegram. Kirim versi lebih kecil.")
+            return
         try:
-            reply = await run_agent(message.text, history)
-        finally:
-            typing.cancel()
-            runtime.current.reset(token)
+            rel = await _save_upload(fid, name)
+        except Exception:
+            logger.exception("upload download failed")
+            await message.answer("Gagal mengambil file dari Telegram. Coba kirim ulang.")
+            return
+        note = f"[User mengirim file: {rel}]"
+        if rel.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+            from pathlib import Path
 
-        store.add(chat_id, "assistant", reply)
-        await _reply(message, reply)
+            from pydantic_ai import BinaryContent
+
+            data = (Path(settings.SANDBOX_ROOT) / rel).read_bytes()
+            mt = "image/png" if rel.lower().endswith(".png") else (
+                "image/webp" if rel.lower().endswith(".webp") else "image/jpeg")
+            images = [BinaryContent(data=data, media_type=mt)]
+            note += " (gambarnya terlampir di pesan ini)"
+        else:
+            note += " (baca dengan read_document)"
+        text = f"{note}\n{text}".strip()
+    if not text:
+        await message.answer("Maaf, jenis pesan ini belum bisa saya proses. Kirim teks, foto, atau dokumen.")
+        return
+    await _process(message.chat.id, message.from_user.id, text, send, images)
+
+
+@dp.callback_query(lambda c: (c.data or "").startswith("ch:"))
+async def handle_choice(cb: CallbackQuery) -> None:
+    """A tap on an ask_choice button: answer as if the user typed the option."""
+    if not _allowed(cb):
+        await cb.answer("Akses ditolak.")
+        return
+    try:
+        _, token, idx = (cb.data or "").split(":")
+        label = _choices.pop(token)[int(idx)]
+    except (ValueError, KeyError, IndexError):
+        await cb.answer("Pilihan ini sudah kedaluwarsa.")
+        return
+    await cb.answer()
+    chat_id = cb.message.chat.id
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+        await bot.send_message(chat_id, html.escape(f"Dipilih: {label}"))
+    except Exception:
+        pass
+
+    async def send(text: str) -> None:
+        for chunk in _split(html.escape(_strip_md(text))):
+            await bot.send_message(chat_id, chunk)
+
+    await _process(chat_id, cb.from_user.id, label, send)
 
 
 async def main() -> None:
@@ -297,6 +485,7 @@ async def main() -> None:
         from aiogram.types import BotCommand
 
         await bot.set_my_commands([
+            BotCommand(command="mcp", description="Konektor MCP: tambah url + token"),
             BotCommand(command="memory", description="Yang saya ingat tentangmu"),
             BotCommand(command="skills", description="Skill yang sudah saya tulis"),
             BotCommand(command="routines", description="Tugas terjadwal"),

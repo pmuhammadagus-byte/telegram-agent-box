@@ -18,6 +18,13 @@ class Turn:
     user_id: int
     send: Callable[[str], Awaitable[None]] | None = None
     updates_sent: int = 0
+    # send_file(path, caption): photo for images, document for anything else.
+    send_file: Callable[[str, str], Awaitable[None]] | None = None
+    # send_choices(question, options): message with one button per option; a
+    # tap comes back to the bot as if the user had typed that option.
+    send_choices: Callable[[str, list[str]], Awaitable[None]] | None = None
+    files_sent: int = 0
+    depth: int = 0  # >0 inside a delegate() sub-agent
 
 
 current: ContextVar[Turn | None] = ContextVar("tgagent_turn", default=None)

@@ -108,7 +108,11 @@ FIELD_KEYS = {k for k, _ in FLAT_FIELDS} | {
 
 
 def save_env(values: dict[str, str], existing: dict[str, str]) -> None:
-    filtered = {k: v for k, v in {**existing, **values}.items() if k in FIELD_KEYS and v}
+    # MCP_<NAME>_TOKEN keys come from /mcp add; keep them too.
+    filtered = {
+        k: v for k, v in {**existing, **values}.items()
+        if (k in FIELD_KEYS or (k.startswith("MCP_") and k.endswith("_TOKEN"))) and v
+    }
     ENV.write_text("".join(f"{k}={v}\n" for k, v in filtered.items()))
 
 

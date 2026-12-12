@@ -4,8 +4,8 @@
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-161%20passed-brightgreen.svg)](#pengembangan)
-[![Tools](https://img.shields.io/badge/tools-42-blueviolet.svg)](#tool)
+[![Tests](https://img.shields.io/badge/tests-181%20passed-brightgreen.svg)](#pengembangan)
+[![Tools](https://img.shields.io/badge/tools-49-blueviolet.svg)](#tool)
 [![aiogram](https://img.shields.io/badge/aiogram-3.x-2CA5E0.svg)](https://docs.aiogram.dev/)
 [![pydantic-ai](https://img.shields.io/badge/pydantic--ai-2.x-E92063.svg)](https://ai.pydantic.dev/)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20systemd-orange.svg)](#install-satu-baris)
@@ -32,7 +32,10 @@ Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti reka
 | 📚 **Belajar** | prosedur yang berhasil ditulis jadi skill, dipakai lagi |
 | ⏰ **Jalan sendiri** | "tiap hari jam 7" jadi routine yang mengirim hasil |
 | 💬 **Mengabari** | update progres saat tugas panjang |
-| 🛠️ **Bisa kerja beneran** | 40 tool: file, shell, git, test, web, analisa kode |
+| 🛠️ **Bisa kerja beneran** | 49 tool: file, shell, git, test, web, analisa kode |
+| 🔌 **Konektor MCP** | `/mcp add <nama> <url> <token>`, tool server itu langsung bisa dipakai |
+| 📎 **Kirim & terima file** | baca foto, PDF, DOCX, XLSX; kirim balik laporan, CSV, gambar |
+| 🔘 **Tombol pilihan** | keputusan cukup sekali tap |
 | 🔒 **Aman** | shell di sandbox bubblewrap, akses dibatasi ke ID-mu |
 | ⚡ **Install 1 baris** | `curl … \| bash`, jawab 5 pertanyaan, selesai |
 
@@ -57,7 +60,7 @@ Bisa pakai OpenAI, Anthropic, atau endpoint OpenAI-compatible apa pun.
 - [Perintah bot](#perintah-bot)
 - [Pemilik bot & akses](#pemilik-bot--akses)
 - [Konfigurasi](#konfigurasi)
-- [MCP](#mcp--hubungkan-github-cloudflare-supabase-netlify-dll)
+- [Konektor MCP](#konektor-mcp--url--token-langsung-jalan)
 - [Tool](#tool)
 - [Keamanan](#keamanan)
 - [Install manual](#install-manual)
@@ -138,9 +141,12 @@ dilewati, tidak dikirim beruntun.
 | `/memory` | lihat yang diingat bot; `/memory hapus <id>` |
 | `/skills` | daftar skill yang sudah ditulis bot |
 | `/routines` | tugas terjadwal; `/routines hapus <id>` |
+| `/mcp` | konektor MCP: `add`, `list`, `test`, `hapus` |
 | `/reset` | hapus riwayat percakapan chat ini (memori & skill tetap) |
 
-Selain itu, kirim teks biasa. Agent menyimpan 30 pesan terakhir per chat.
+Selain itu, kirim teks biasa, foto, atau dokumen (PDF, DOCX, XLSX, CSV; maks 20 MB).
+File masuk ke `uploads/<tanggal>/` di sandbox; foto langsung dilihat model (butuh model
+yang mendukung gambar, mis. gpt-4o / Claude). Agent menyimpan 30 pesan terakhir per chat.
 
 ## Pemilik bot & akses
 
@@ -199,37 +205,48 @@ Isi folder `~/.tgagent`:
 Panah ↑/↓ memilih, Enter mengedit, Esc batal, `s` simpan, `r` jalankan bot,
 `q` keluar.
 
-## MCP — hubungkan GitHub, Cloudflare, Supabase, Netlify, dll.
+## Konektor MCP — URL + token, langsung jalan
 
-Agent bisa memakai **MCP server** eksternal. Tool dari server otomatis tersedia
-untuk dipanggil dari chat (tidak perlu didaftarkan manual). Token **tidak pernah**
-ditulis di config — hanya di `~/.tgagent/.env`.
+Server **MCP** apa pun (Notion, GitHub, Linear, Supabase, Cloudflare, server buatanmu)
+bisa disambung dari chat. Tool-nya langsung dipakai agent di pesan berikutnya,
+tanpa restart dan tanpa edit file.
 
-**Pasang (3 langkah):**
-
-```bash
-cp mcp.json.example ~/.tgagent/mcp.json
-# isi token di ~/.tgagent/.env, lalu:
-systemctl --user restart tgagent-bot
+```
+/mcp add notion https://mcp.notion.com/mcp ntn_xxxxx
 ```
 
-`mcp.json` memakai format `mcpServers` standar (sama seperti Claude Desktop /
-Cursor). Tiap server bisa dihapus untuk menonaktifkannya. `${VAR}` di-expand
-dari `.env`. Server yang tokennya kosong/buruk dilewati — tidak membuat bot mati.
+Bot menyimpan konektor, **menghapus pesanmu yang berisi token**, lalu mengetes
+koneksi dan membalas daftar tool-nya (`OK notion: 12 tools (notion_search, ...)`).
+Setelah itu cukup minta biasa: "cari catatan rapat minggu lalu di Notion".
 
-| Server | Endpoint | Token di `.env` |
-|---|---|---|
-| GitHub | `https://api.githubcopilot.com/mcp/` | `GITHUB_MCP_TOKEN` (PAT) |
-| Cloudflare | `https://mcp.cloudflare.com/mcp` | `CLOUDFLARE_MCP_TOKEN` (API token) |
-| Supabase | `https://mcp.supabase.com/mcp?project_ref=…&read_only=true` | `SUPABASE_MCP_TOKEN` + `SUPABASE_PROJECT_REF` |
-| Netlify | `https://mcp.netlify.com/mcp` | `NETLIFY_MCP_TOKEN` (PAT) |
+| Perintah | Fungsi |
+|---|---|
+| `/mcp add <nama> <url> [token]` | tambah atau ganti konektor (token dikirim sebagai `Authorization: Bearer`) |
+| `/mcp add <nama> <url> <token> header=X-API-Key` | untuk server yang memakai header lain |
+| `/mcp list` | daftar konektor |
+| `/mcp test <nama>` | cek koneksi + daftar tool |
+| `/mcp hapus <nama>` | hapus konektor beserta tokennya |
 
-Tambah server lain cukup dengan entri baru di `mcp.json` + var di `.env`.
-Vercel (`https://mcp.vercel.com`) memakai **OAuth**, bukan PAT — belum didukung
-mode token; pakai OAuth client terpisah bila perlu.
+Cara kerjanya:
 
-Tool MCP diberi prefix nama server (`github_…`, `cloudflare_…`, dll) supaya
-tidak bentrok. Gunakan PAT dengan scope minimal dan read-only bila memungkinkan.
+- Token disimpan di `~/.tgagent/.env` (chmod 600) sebagai `MCP_<NAMA>_TOKEN`;
+  `~/.tgagent/mcp.json` hanya berisi `${MCP_<NAMA>_TOKEN}`, tidak pernah tokennya.
+- URL berakhiran `/sse` memakai transport SSE, lainnya Streamable HTTP.
+- Tool diberi prefix nama konektor (`notion_search`, `github_create_issue`) supaya tidak bentrok.
+- Konektor yang mati atau tokennya salah dilewati; bot tetap menjawab tanpa MCP dan memberi tahu.
+- `mcp.json` memakai format `mcpServers` standar (Claude Desktop / Cursor), jadi entri
+  manual termasuk server lokal (`"command": "npx", "args": [...]`) tetap didukung.
+  Contoh: [`mcp.json.example`](mcp.json.example).
+
+| Contoh server | URL |
+|---|---|
+| GitHub | `https://api.githubcopilot.com/mcp/` (PAT) |
+| Cloudflare | `https://mcp.cloudflare.com/mcp` (API token) |
+| Supabase | `https://mcp.supabase.com/mcp?project_ref=…&read_only=true` (PAT) |
+| Netlify | `https://mcp.netlify.com/mcp` (PAT) |
+
+Server yang hanya mendukung **OAuth** (mis. Vercel) belum bisa lewat mode token.
+Pakai token dengan scope minimal, read-only bila memungkinkan.
 
 ## Tool
 
@@ -253,6 +270,17 @@ Python (semua AST / compile, tidak pernah mengeksekusi):
 - `python_imports` — import tak terpakai + nama top-level tak terdefinisi
 - `python_security` — scan bandit-lite: `eval`/`exec`, `os.system`/`subprocess
   shell=True`, `pickle.loads`, hard-coded key/secret; murni AST, tak menjalankan
+
+Coworker (kirim/terima file, tombol, sub-agent, MCP):
+- `send_file` — kirim file dari sandbox ke chat (gambar sebagai foto, lainnya dokumen)
+- `ask_choice` — pertanyaan dengan 2-8 tombol; tap dikirim balik sebagai jawaban
+- `view_image` — model melihat gambar (screenshot, foto, chart)
+- `read_document` — teks dari PDF, DOCX, XLSX, CSV, TXT/MD/JSON
+- `delegate` — serahkan sub-tugas ke sub-agent dengan tools yang sama, konteks bersih
+- `browser_screenshot` — buka halaman di Chromium (JS jalan), screenshot + teks;
+  opsional: `pip install 'telegram-agent-box[browser]' && playwright install --with-deps chromium`
+- `mcp_list` · `mcp_test` · `mcp_remove` — kelola konektor MCP dari chat
+- tool dari setiap konektor MCP, berprefix nama konektor
 
 Asisten (v2):
 - `remember` · `forget` · `list_memories` — memori per pengguna
@@ -334,13 +362,13 @@ git clone https://github.com/pmuhammadagus-byte/telegram-agent-box.git
 cd telegram-agent-box
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q                 # 161 test, tanpa API key
+pytest -q                 # 181 test, tanpa API key
 python -m build --wheel
 ```
 
 Struktur `src/tgagent/`: `bot.py` (handler Telegram + scheduler), `agent.py`
-(system prompt & konteks), `tools.py` + `assistant_tools.py` (tool),
-`memory.py`, `skills.py`, `routines.py`, `store.py` (SQLite), `mcp.py`,
+(system prompt & konteks), `tools.py` + `assistant_tools.py` + `viktor_tools.py` (tool),
+`memory.py`, `skills.py`, `routines.py`, `store.py` (SQLite), `mcp.py` (konektor MCP),
 `setup_wizard.py` (`tgagent setup|service`), `tui.py`.
 
 ## Lisensi
