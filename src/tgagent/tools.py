@@ -864,3 +864,8 @@ ALL = [
 from tgagent import assistant_tools as _assistant  # noqa: E402
 
 ALL += _assistant.ALL
+
+# Coworker tools (files, buttons, vision, documents, sub-agent, browser, MCP).
+from tgagent import viktor_tools as _viktor  # noqa: E402
+
+ALL += _viktor.ALL
