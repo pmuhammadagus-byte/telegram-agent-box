@@ -65,4 +65,9 @@ if [ "${TGAGENT_NO_SETUP:-0}" != "1" ] && [ -r /dev/tty ]; then
 else
   say "lewati setup. Lanjutkan dengan: tgagent setup"
 fi
-say "selesai. Kirim pesan ke bot-mu di Telegram"
+if [ "${TGAGENT_NO_SETUP:-0}" != "1" ] && [ -r /dev/tty ]; then
+  sleep 3
+  say "cek bot (tgagent doctor)"
+  tgagent doctor || true
+fi
+say "selesai. Kirim pesan ke bot-mu di Telegram, atau chat langsung: tgagent (tab 5) / tgagent chat"

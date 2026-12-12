@@ -50,14 +50,14 @@ def test_install_service_writes_unit_and_enables(tmp_path):
     msg = sw.install_service(exe="/opt/tg/bin/tgagent", run=run, home=tmp_path)
     unit = tmp_path / ".config/systemd/user/tgagent-bot.service"
     assert "ExecStart=/opt/tg/bin/tgagent --bot" in unit.read_text()
-    assert calls[-1][-2:] == ["--now", "tgagent-bot.service"]
+    assert calls[-2][-2:] == ["--now", "tgagent-bot.service"]
     assert "service aktif" in msg
 
 
 def test_install_service_reports_missing_systemd(tmp_path):
     run = lambda cmd, **kw: SimpleNamespace(returncode=1, stderr="Failed to connect to bus")
-    msg = sw.install_service(exe="/x/tgagent", run=run, home=tmp_path)
-    assert "gagal" in msg and "nohup tgagent --bot" in msg
+    msg = sw.install_service(exe="/x/tgagent", run=run, home=tmp_path, start=lambda exe: "mulai")
+    assert "tidak bisa dipakai" in msg and "nohup tgagent --bot" in msg
 
 
 def test_save_env_keeps_mcp_tokens(tmp_path, monkeypatch):

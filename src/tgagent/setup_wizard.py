@@ -88,7 +88,14 @@ def unit_text(exe: str) -> str:
     return UNIT.format(exe=exe)
 
 
-def install_service(exe: str | None = None, run=subprocess.run, home: Path | None = None) -> str:
+def _start_background(exe: str) -> str:
+    from tgagent import doctor
+
+    return doctor.start_background()
+
+
+def install_service(exe: str | None = None, run=subprocess.run, home: Path | None = None,
+                    start=_start_background) -> str:
     """Write ~/.config/systemd/user/tgagent-bot.service and enable it."""
     exe = exe or shutil.which("tgagent") or str(Path(sys.executable).with_name("tgagent"))
     home = home or Path.home()
@@ -97,11 +104,30 @@ def install_service(exe: str | None = None, run=subprocess.run, home: Path | Non
     unit.write_text(unit_text(exe))
     for cmd in (["systemctl", "--user", "daemon-reload"],
                 ["systemctl", "--user", "enable", "--now", "tgagent-bot.service"]):
-        r = run(cmd, capture_output=True, text=True)
-        if r.returncode != 0:
-            return (f"unit ditulis di {unit}, tapi '{' '.join(cmd)}' gagal: {r.stderr.strip()}\n"
-                    "Tanpa systemd? Jalankan: nohup tgagent --bot > ~/.tgagent/bot.log 2>&1 &")
-    return f"service aktif: {unit}\nCek: systemctl --user status tgagent-bot"
+        try:
+            r = run(cmd, capture_output=True, text=True)
+        except FileNotFoundError:
+            r = None
+        if r is None or r.returncode != 0:
+            err = r.stderr.strip() if r is not None else "systemctl tidak ada"
+            # No user systemd (root over SSH, containers, Termux): start it anyway.
+            from tgagent import doctor
+
+            started = start(exe)
+            return (f"systemd user tidak bisa dipakai ({err}).\n{started}\n"
+                    "Bot ini berhenti kalau server reboot; jalankan lagi: tgagent --bot &\n"
+                    f"(atau manual: nohup tgagent --bot > {doctor.LOG_FILE} 2>&1 &)")
+    # Without linger, user services die when the SSH session closes and the
+    # bot goes silent the moment you log out.
+    user = getpass.getuser()
+    try:
+        lr = run(["loginctl", "enable-linger", user], capture_output=True, text=True)
+        linger = lr.returncode == 0
+    except FileNotFoundError:
+        linger = False
+    note = "" if linger else (f"\nPeringatan: linger gagal, bot bisa mati saat logout. "
+                              f"Jalankan: sudo loginctl enable-linger {user}")
+    return f"service aktif: {unit}\nCek: tgagent doctor{note}"
 
 
 def main_setup() -> None:

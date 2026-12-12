@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 
@@ -283,6 +284,9 @@ def _clean_history(history: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return out
 
 
+AGENT_TIMEOUT_S = 300  # a hung model call must not leave the chat silent
+
+
 async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, images=None) -> str:
     try:
         from tgagent import paths
@@ -305,15 +309,19 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
         # emits a truncated fragment ("8", "7<span/>") instead of an answer.
         # Keep only the last few turns; retry clean if the reply is junk.
         hist = _clean_history(history or [])[-6:]
-        reply = await _ask(ctx, hist, prompt, images)
+        reply = await asyncio.wait_for(_ask(ctx, hist, prompt, images), AGENT_TIMEOUT_S)
         if _JUNK_RE.match(reply.strip()):
-            reply = await _ask(ctx, [], prompt, images)
-        import asyncio
+            reply = await asyncio.wait_for(_ask(ctx, [], prompt, images), AGENT_TIMEOUT_S)
         asyncio.create_task(_auto_learn(prompt, reply))
         return reply
-    except Exception:
+    except asyncio.TimeoutError:
+        logger.error("agent run timed out after %ss", AGENT_TIMEOUT_S)
+        return (f"Maaf, model tidak menjawab dalam {AGENT_TIMEOUT_S // 60} menit. "
+                "Cek base URL / model, lalu jalankan: tgagent doctor")
+    except Exception as e:
         logger.exception("agent run failed")
-        return "Maaf, terjadi error saat memproses. Coba lagi."
+        return (f"Maaf, terjadi error: {type(e).__name__}. Kalau berulang, cek API key / "
+                "MODEL / base URL dengan: tgagent doctor")
 
 
 async def _ask(ctx: str, history: list[tuple[str, str]], prompt: str, images=None) -> str:

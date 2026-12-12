@@ -1,0 +1,209 @@
+"""Why does the bot not answer? `tgagent doctor` checks each link in the chain,
+and the TUI uses the same helpers to show the bot's status and start it.
+
+Chain: bot process running -> token valid -> no webhook / no second poller on
+the same token -> model answers. Each failed check prints its fix.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from tgagent import paths
+
+UNIT_NAME = "tgagent-bot.service"
+PID_FILE = paths.HOME / "bot.pid"
+LOG_FILE = paths.HOME / "bot.log"
+
+
+def _exe() -> str:
+    found = shutil.which("tgagent")
+    if found:
+        return found
+    sib = Path(sys.executable).with_name("tgagent")
+    return str(sib) if sib.exists() else "tgagent"
+
+
+def unit_path(home: Path | None = None) -> Path:
+    return (home or Path.home()) / ".config/systemd/user" / UNIT_NAME
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def background_pid() -> int | None:
+    try:
+        pid = int(PID_FILE.read_text().strip())
+    except (OSError, ValueError):
+        return None
+    return pid if _pid_alive(pid) else None
+
+
+def write_pid() -> None:
+    PID_FILE.write_text(str(os.getpid()))
+
+
+def service_state(run=subprocess.run) -> str:
+    """'active', 'inactive', 'failed', ... or '' when there is no unit / no systemd."""
+    if not unit_path().exists() or not shutil.which("systemctl"):
+        return ""
+    try:
+        r = run(["systemctl", "--user", "is-active", UNIT_NAME],
+                capture_output=True, text=True, timeout=5)
+    except Exception:
+        return ""
+    return (r.stdout or "").strip() or "unknown"
+
+
+def bot_status(run=subprocess.run) -> tuple[bool, str]:
+    """(running, human detail) for the bot process."""
+    state = service_state(run)
+    if state == "active":
+        return True, "jalan (service systemd)"
+    pid = background_pid()
+    if pid:
+        return True, f"jalan (background, pid {pid})"
+    if state:
+        return False, f"service {state}: cek `journalctl --user -u tgagent-bot -n 30`"
+    return False, "tidak jalan: tekan r di TUI atau `tgagent service`"
+
+
+def start_background(popen=subprocess.Popen) -> str:
+    """Start `tgagent --bot` detached, logging to ~/.tgagent/bot.log."""
+    if service_state() and unit_path().exists():
+        r = subprocess.run(["systemctl", "--user", "restart", UNIT_NAME],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            return "bot di-restart lewat service systemd"
+    pid = background_pid()
+    if pid:
+        return f"bot sudah jalan (pid {pid})"
+    log = open(LOG_FILE, "ab")
+    popen([_exe(), "--bot"], stdout=log, stderr=subprocess.STDOUT,
+          stdin=subprocess.DEVNULL, start_new_session=True)
+    return f"bot jalan di background, log: {LOG_FILE}"
+
+
+def stop_background() -> str:
+    pid = background_pid()
+    if not pid:
+        return "tidak ada bot background"
+    import signal
+
+    os.kill(pid, signal.SIGTERM)
+    return f"bot background (pid {pid}) dihentikan"
+
+
+def recent_log(lines: int = 15, run=subprocess.run) -> str:
+    if service_state(run):
+        try:
+            r = run(["journalctl", "--user", "-u", "tgagent-bot", "-n", str(lines),
+                     "--no-pager"], capture_output=True, text=True, timeout=5)
+            if r.stdout.strip():
+                return r.stdout.strip()
+        except Exception:
+            pass
+    if LOG_FILE.exists():
+        return "\n".join(LOG_FILE.read_text(errors="replace").splitlines()[-lines:])
+    return "(belum ada log)"
+
+
+# ---- checks -----------------------------------------------------------------
+Check = tuple[bool, str, str]  # ok, label, detail/fix
+
+
+async def telegram_checks(token: str, bot_running: bool, client=None) -> list[Check]:
+    """getMe, webhook, second poller. `client` is an aiogram Bot (injectable for tests)."""
+    from aiogram import Bot
+    from aiogram.exceptions import TelegramConflictError, TelegramUnauthorizedError
+
+    out: list[Check] = []
+    bot = client or Bot(token)
+    try:
+        try:
+            me = await bot.get_me()
+        except TelegramUnauthorizedError:
+            return [(False, "Token bot", "ditolak Telegram: salin ulang token dari @BotFather")]
+        except Exception as e:
+            return [(False, "Token bot", f"tidak bisa menghubungi Telegram: {e}")]
+        out.append((True, "Token bot", f"@{me.username}"))
+        hook = await bot.get_webhook_info()
+        if hook.url:
+            out.append((False, "Webhook", f"terpasang ke {hook.url}: bot menghapusnya saat start, "
+                                          "atau matikan aplikasi lain yang memakai token ini"))
+        else:
+            out.append((True, "Webhook", "tidak ada (polling bisa jalan)"))
+        if not bot_running:
+            try:
+                await bot.get_updates(offset=-1, limit=1, timeout=0)
+                out.append((True, "Bot lain", "tidak ada proses lain yang memakai token ini"))
+            except TelegramConflictError:
+                out.append((False, "Bot lain", "token ini dipakai proses lain (OpenClaw/bot lama?). "
+                                               "Matikan itu, atau buat token baru di @BotFather"))
+            except Exception:
+                pass
+    finally:
+        if client is None:
+            await bot.session.close()
+    return out
+
+
+async def model_check(timeout: float = 60) -> Check:
+    """One tiny request through the same agent the bot uses."""
+    from tgagent import agent
+
+    try:
+        res = await asyncio.wait_for(agent.build().run("Balas satu kata: ok"), timeout)
+        return True, "Model", f"menjawab: {str(res.output).strip()[:40]}"
+    except asyncio.TimeoutError:
+        return False, "Model", f"tidak menjawab dalam {int(timeout)} detik: cek base URL / model"
+    except Exception as e:
+        return False, "Model", f"{type(e).__name__}: {str(e)[:160]} (cek API key, MODEL, base URL)"
+
+
+def config_check(values: dict[str, str]) -> list[Check]:
+    from tgagent.config import Settings
+
+    os.environ.update({k: v for k, v in values.items() if v})
+    try:
+        Settings().check()
+    except ValueError as e:
+        return [(False, "Konfigurasi", f"{e}: jalankan `tgagent setup`")]
+    ids = values.get("ALLOWED_USER_IDS", "")
+    return [(True, "Konfigurasi", "lengkap"),
+            (True, "Akses", f"hanya ID {ids}" if ids else "pakai /auth <kode>")]
+
+
+async def run_checks(values: dict[str, str], with_model: bool = True) -> list[Check]:
+    checks = config_check(values)
+    if not checks[0][0]:
+        return checks
+    running, detail = bot_status()
+    checks.append((running, "Proses bot", detail))
+    checks += await telegram_checks(values["TELEGRAM_BOT_TOKEN"], running)
+    if with_model:
+        checks.append(await model_check())
+    return checks
+
+
+def main_doctor() -> None:
+    from tgagent.tui import load_env
+
+    print("== tgagent doctor ==")
+    checks = asyncio.run(run_checks(load_env(), with_model="--no-model" not in sys.argv))
+    for ok, label, detail in checks:
+        print(f"{'OK ' if ok else 'XX '} {label:<12} {detail}")
+    if all(ok for ok, *_ in checks):
+        print("\nSemua beres. Kirim pesan ke bot-mu di Telegram.")
+    else:
+        print("\nLog terakhir bot:\n" + recent_log())

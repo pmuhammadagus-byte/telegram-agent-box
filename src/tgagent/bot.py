@@ -494,6 +494,17 @@ async def main() -> None:
         ])
     except Exception:
         logger.info("set_my_commands skipped")
+    # A webhook left by another app makes getUpdates fail forever: the bot
+    # would run but never see a message. Polling needs it gone.
+    try:
+        await bot.delete_webhook(drop_pending_updates=False)
+    except Exception:
+        logger.warning("delete_webhook failed; if the bot stays silent run: tgagent doctor")
+    try:
+        me = await bot.get_me()
+        logger.info("connected as @%s, waiting for messages", me.username)
+    except Exception as e:
+        logger.error("Telegram rejected the token (%s): run tgagent doctor", e)
     poller = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
     sched = asyncio.create_task(routines.scheduler(run_routine, _tz(), stop))
     await stop.wait()
