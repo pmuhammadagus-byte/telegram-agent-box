@@ -10,10 +10,11 @@ from pathlib import Path
 from tgagent import paths
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import (
     Footer,
     Input,
+    RichLog,
     Label,
     ListItem,
     ListView,
@@ -250,9 +251,9 @@ class AgentApp(App):
     AUTO_FOCUS = "Tabs"
     CSS = """
     Screen { background: #0a0e1a; color: #d5dbe6; }
-    #header { height: 7; padding: 1 3 1 3; background: #0a0e1a; }
-    #banner { width: auto; height: 5; }
-    #meta { width: 1fr; height: 5; padding: 0 0 0 4; content-align: left middle; }
+    #header { height: 8; padding: 1 3 1 3; background: #0a0e1a; }
+    #banner { width: auto; height: 6; }
+    #meta { width: 1fr; height: 6; padding: 0 0 0 4; content-align: left middle; }
     #tagline { color: #8b94ab; padding: 0 3 1 3; height: 2; }
     TabbedContent { height: 1fr; margin: 0 2; }
     Tabs { background: #0a0e1a; }
@@ -276,6 +277,9 @@ class AgentApp(App):
     ListView:focus > ListItem.-highlight { background: #1b2b4a; color: #eaf2ff; }
     #editor { display: none; margin: 0 3; border: tall #5eead4; }
     #status { color: #5eead4; padding: 0 3; height: 1; }
+    #chat-log { height: 1fr; background: #0f1527; border: round #26304a; padding: 0 1; }
+    #chat-input { border: tall #26304a; }
+    #chat-input:focus { border: tall #5eead4; }
     Footer { background: #0f1527; }
     """
     BINDINGS = [
@@ -286,6 +290,9 @@ class AgentApp(App):
         Binding("2", "tab('settings')", "Pengaturan", show=False),
         Binding("3", "tab('tools')", "Tools", show=False),
         Binding("4", "tab('mcp')", "MCP", show=False),
+        Binding("5", "tab('chat')", "Chat", show=False),
+        Binding("c", "tab('chat')", "Chat"),
+        Binding("x", "stop_bot", "Stop bot", show=False),
         Binding("escape", "cancel_edit", "Batal edit", show=False),
     ]
 
@@ -295,9 +302,11 @@ class AgentApp(App):
         self.original = dict(self.values)
         self.run_requested = False
         self._editing = None
+        self._chat_busy = False
+        self._hello_done = False
 
     # -- layout --
-    def _meta_text(self):
+    def _meta_text(self):  # noqa: C901
         from rich.text import Text
 
         checks = config_checks(self.values)
@@ -309,7 +318,9 @@ class AgentApp(App):
         t.append(f"model    {self.values.get('MODEL', 'openai:gpt-4o')}\n", style="#aeb8cc")
         sandbox = self.values.get("SANDBOX_ROOT", str(Path.home() / "tgagent-workspace"))
         t.append(f"sandbox  {sandbox}\n", style="#aeb8cc")
-        t.append(f"mcp      {len(_mcp_rows())} konektor", style="#aeb8cc")
+        t.append(f"mcp      {len(_mcp_rows())} konektor\n", style="#aeb8cc")
+        running, detail = _bot_status()
+        t.append(f"bot      {detail}", style="#4ade80" if running else "#fbbf24")
         return t
 
     def compose(self) -> ComposeResult:
@@ -334,8 +345,9 @@ class AgentApp(App):
                 yield _group_header("Cek konfigurasi")
                 yield Static(self._checks_text(), id="checks")
                 yield _group_header("Mulai")
-                yield Static("2 buka Pengaturan, Enter untuk edit, s simpan, r jalankan bot.\n"
-                             "Di Telegram: /mcp add <nama> <url> <token> untuk konektor baru.",
+                yield Static("2 buka Pengaturan, Enter untuk edit, s simpan, r jalankan bot di background.\n"
+                             "5 (atau c) Chat: ngobrol langsung dengan agent di terminal ini.\n"
+                             "Bot diam di Telegram? Keluar (q) lalu jalankan: tgagent doctor",
                              classes="card-title")
             with TabPane("2 Pengaturan", id="settings"):
                 items: list[ListItem] = []
@@ -361,6 +373,10 @@ class AgentApp(App):
                              "/mcp test <nama>    /mcp hapus <nama>"]:
                     mitems.append(ListItem(Label(line)))
                 yield ListView(*mitems, id="mcp-list")
+            with TabPane("5 Chat", id="chat"):
+                yield RichLog(id="chat-log", wrap=True, markup=False, highlight=False)
+                yield Input(placeholder="Ketik pesan untuk agent, Enter kirim (Esc kembali ke menu)",
+                            id="chat-input")
         yield Input(placeholder="nilai baru, Enter simpan / Esc batal", id="editor", disabled=True)
         yield Static("", id="status")
         yield Footer()
@@ -380,10 +396,56 @@ class AgentApp(App):
         self.query_one("#checks", Static).update(self._checks_text())
 
     # -- actions --
+    def _typing(self) -> bool:
+        """True while any text box has focus: letters then belong to it, not shortcuts."""
+        return isinstance(self.focused, Input)
+
     def action_tab(self, tab: str) -> None:
-        if self.query_one("#editor", Input).display:
+        if self._typing():
             return
         self.query_one(TabbedContent).active = tab
+        if tab == "chat":
+            self._chat_hello()
+            self.query_one("#chat-input", Input).focus()
+
+    def _chat_hello(self) -> None:
+        if self._hello_done:
+            return
+        self._hello_done = True
+        log = self.query_one("#chat-log", RichLog)
+        if True:
+            log.write("Agent siap. Sama dengan bot Telegram-mu: memori, skill, tools, MCP.")
+            log.write("Esc untuk kembali ke shortcut, /reset untuk hapus riwayat chat ini.")
+
+    def on_tabbed_content_tab_activated(self, event) -> None:
+        if getattr(event.pane, "id", "") == "chat":
+            self._chat_hello()
+
+    async def _chat_send(self, text: str) -> None:
+        log = self.query_one("#chat-log", RichLog)
+        if text.strip() == "/reset":
+            from tgagent import store
+
+            store.clear(TUI_CHAT_ID) if hasattr(store, "clear") else None
+            log.clear()
+            log.write("Riwayat chat TUI dihapus.")
+            return
+        from rich.text import Text
+
+        log.write(Text(f"kamu  {text}", style="bold #5eead4"))
+        problem = _chat_config_problem(self.values)
+        if problem:
+            log.write(f"! {problem}")
+            return
+        self._chat_busy = True
+        self.query_one("#status", Static).update("agent sedang berpikir…")
+        try:
+            reply = await chat_once(text, log.write)
+        finally:
+            self._chat_busy = False
+            self.query_one("#status", Static).update("")
+        log.write(Text(f"agent {reply}", style="#e8edf7"))
+        log.write("")
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         item = event.item
@@ -399,6 +461,12 @@ class AgentApp(App):
         self._editing = item
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "chat-input":
+            text = event.value.strip()
+            event.input.value = ""
+            if text and not self._chat_busy:
+                self.run_worker(self._chat_send(text), exclusive=True)
+            return
         item = self._editing
         if item is None:
             return
@@ -413,6 +481,9 @@ class AgentApp(App):
         self.query_one("#settings-list", ListView).focus()
 
     def action_cancel_edit(self) -> None:
+        if self.focused is not None and self.focused.id == "chat-input":
+            self.query_one(TabbedContent).query_one("Tabs").focus()
+            return
         ed = self.query_one("#editor", Input)
         if ed.display:
             ed.display = False
@@ -422,18 +493,115 @@ class AgentApp(App):
             self.query_one("#settings-list", ListView).focus()
 
     def action_save(self) -> None:
-        if self.query_one("#editor", Input).display:
+        if self._typing():
             return
         save_env(self.values, self.original)
         self.original = dict(self.values)
         self.query_one("#status", Static).update("✓ tersimpan ke .env, restart bot agar berlaku")
 
     def action_run_bot(self) -> None:
-        if self.query_one("#editor", Input).display:
+        """Start the Telegram bot in the background; the TUI stays open."""
+        if self._typing():
             return
-        self.query_one("#status", Static).update("menjalankan bot… (Ctrl+C untuk keluar)")
-        self.run_requested = True
+        problem = _chat_config_problem(self.values)
+        if problem:
+            self.query_one("#status", Static).update(f"belum bisa jalan: {problem}")
+            return
+        if self.values != self.original:
+            save_env(self.values, self.original)
+            self.original = dict(self.values)
+        from tgagent import doctor
+
+        try:
+            msg = doctor.start_background()
+        except Exception as e:  # pragma: no cover - depends on the machine
+            msg = f"gagal menjalankan bot: {e}"
+        self.query_one("#status", Static).update(msg)
+        self.set_timer(2, self._refresh_summary)
+
+    def action_stop_bot(self) -> None:
+        if self._typing():
+            return
+        from tgagent import doctor
+
+        self.query_one("#status", Static).update(doctor.stop_background())
+        self.set_timer(1, self._refresh_summary)
+
+    def action_quit(self) -> None:
+        if self._typing():
+            return
         self.exit()
+
+
+TUI_CHAT_ID = 0  # Telegram chat ids are never 0, so the TUI keeps its own history.
+
+
+def _bot_status() -> tuple[bool, str]:
+    try:
+        from tgagent import doctor
+
+        return doctor.bot_status()
+    except Exception:
+        return False, "status tidak diketahui"
+
+
+def _chat_config_problem(values: dict[str, str]) -> str:
+    """'' when the agent can answer, else what to fill in."""
+    if not (values.get("OPENAI_API_KEY") or values.get("ANTHROPIC_API_KEY")):
+        return "isi OpenAI/Anthropic key di tab 2 Pengaturan (atau tgagent setup)"
+    if not values.get("TELEGRAM_BOT_TOKEN"):
+        return "isi bot token di tab 2 Pengaturan (atau tgagent setup)"
+    return ""
+
+
+async def chat_once(text: str, show=print, values: dict[str, str] | None = None) -> str:
+    """One agent turn from the terminal, with the same tools and memory as Telegram."""
+    import os
+
+    from tgagent import runtime, store
+    from tgagent.agent import run_agent
+
+    os.environ.update({k: v for k, v in (values or load_env()).items() if v})
+
+    async def send(msg: str) -> None:
+        show(f"agent: {msg}")
+
+    async def send_file(path: str, caption: str = "") -> None:
+        show(f"agent [file]: {path} {caption}".rstrip())
+
+    async def send_choices(question: str, options: list[str]) -> None:
+        show(f"agent: {question}  pilihan: " + " | ".join(options))
+
+    history = store.history(TUI_CHAT_ID)
+    store.add(TUI_CHAT_ID, "user", text)
+    token = runtime.current.set(runtime.Turn(TUI_CHAT_ID, TUI_CHAT_ID, send,
+                                             send_file=send_file, send_choices=send_choices))
+    try:
+        reply = await run_agent(text, history)
+    finally:
+        runtime.current.reset(token)
+    store.add(TUI_CHAT_ID, "assistant", reply)
+    return reply
+
+
+def main_chat() -> None:
+    """`tgagent chat`: plain line-by-line chat, for phones and small terminals."""
+    import asyncio
+
+    problem = _chat_config_problem(load_env())
+    if problem:
+        raise SystemExit(problem)
+    print("Chat dengan agent. Ketik 'keluar' untuk selesai.")
+    while True:
+        try:
+            text = input("> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if text.lower() in ("keluar", "exit", "quit"):
+            return
+        if text:
+            print("agent:", asyncio.run(chat_once(text)))
 
 
 def run_bot(values: dict[str, str]) -> None:
@@ -447,8 +615,10 @@ def run_bot(values: dict[str, str]) -> None:
         Settings().check()
     except ValueError as e:
         raise SystemExit(f"konfigurasi belum lengkap: {e}")
+    from tgagent import doctor
     from tgagent.bot import main
 
+    doctor.write_pid()
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
@@ -465,6 +635,14 @@ def main() -> None:
         from tgagent.setup_wizard import main_service
 
         main_service()
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "doctor":
+        from tgagent.doctor import main_doctor
+
+        main_doctor()
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "chat":
+        main_chat()
         return
     if "--bot" in sys.argv:
         run_bot(load_env())

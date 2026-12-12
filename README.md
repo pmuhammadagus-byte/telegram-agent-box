@@ -98,7 +98,9 @@ Selesai. Kirim pesan ke bot-mu di Telegram. **Update** = jalankan perintah yang 
 |---|---|
 | `tgagent setup` | tanya ulang setting utama (Enter = pakai nilai lama) |
 | `tgagent service` | pasang/aktifkan systemd user service |
-| `tgagent` | TUI lengkap: semua setting + katalog tool |
+| `tgagent` | TUI lengkap: setting, katalog tool, MCP, dan **chat langsung** |
+| `tgagent doctor` | cek kenapa bot diam: token, webhook, bot lain, model, log |
+| `tgagent chat` | chat dengan agent di terminal (ringan, cocok di HP/SSH) |
 | `tgagent --bot` | jalankan bot langsung (tanpa service) |
 | `systemctl --user status tgagent-bot` | cek status service |
 | `journalctl --user -u tgagent-bot -f` | lihat log bot |
@@ -200,7 +202,7 @@ Isi folder `~/.tgagent`:
 
 ### TUI
 
-`tgagent` membuka dashboard terminal: banner besar, status siap jalan, dan 4 tab.
+`tgagent` membuka dashboard terminal: banner besar, status bot (jalan / tidak), dan 5 tab.
 
 <img src="docs/assets/tui.png" alt="TUI telegram-agent-box" width="100%">
 
@@ -210,8 +212,12 @@ Isi folder `~/.tgagent`:
 | `2` Pengaturan | Enter edit (key disembunyikan), Esc batal |
 | `3` Tools | katalog tool per kelompok, di-generate dari kode |
 | `4` MCP | konektor terpasang + contoh `/mcp add` |
+| `5` Chat (atau `c`) | ngobrol langsung dengan agent: tools, memori, skill dan MCP sama dengan bot Telegram |
 
-`s` simpan ke `.env`, `r` jalankan bot, `q` keluar.
+<img src="docs/assets/tui-chat.png" alt="Chat langsung di TUI" width="100%">
+
+`s` simpan ke `.env`, `r` jalankan bot di background (TUI tetap terbuka), `x` stop bot background,
+`q` keluar. Di tab Chat, `Esc` kembali ke shortcut dan `/reset` menghapus riwayat chat TUI.
 
 ## Konektor MCP — URL + token, langsung jalan
 
@@ -356,9 +362,11 @@ Atau langsung dari repo: `pip install "git+https://github.com/pmuhammadagus-byte
 |---|---|
 | `tgagent: command not found` | buka terminal baru, atau `export PATH="$HOME/.local/bin:$PATH"` |
 | `butuh Python 3.10+` / `modul venv belum ada` | `sudo apt install python3 python3-venv` |
-| Bot diam saja | `journalctl --user -u tgagent-bot -f`; cek token & API key, lalu `tgagent setup` |
-| Bot tidak jalan lagi setelah logout/reboot (VPS) | `sudo loginctl enable-linger $USER` |
-| Tidak ada systemd (Termux, container) | `tgagent service` memberi perintah `nohup` pengganti |
+| Bot diam saja | jalankan `tgagent doctor`: tiap baris `XX` disertai cara memperbaikinya, plus log terakhir |
+| Bot tidak jalan lagi setelah logout/reboot (VPS) | `tgagent service` sekarang menyalakan linger otomatis; kalau gagal: `sudo loginctl enable-linger $USER` |
+| Tidak ada systemd (root via SSH, Termux, container) | `tgagent service` langsung menjalankan bot di background (log: `~/.tgagent/bot.log`) |
+| Token dipakai aplikasi lain (OpenClaw, bot lama) | matikan aplikasi itu atau buat token baru di @BotFather; `tgagent doctor` mendeteksinya |
+| Bot membalas "Maaf, model tidak menjawab" / "terjadi error: ..." | API key, `MODEL` atau base URL salah; `tgagent doctor` mengetes model langsung |
 | Bot membalas "Akses ditolak" | ID-mu belum di `ALLOWED_USER_IDS`, atau kirim `/auth <kode>` |
 | Tool `bash` tidak tersedia | pasang bubblewrap lalu restart bot |
 | Routine tidak jalan tepat waktu | cek `TIMEZONE`; scheduler mengecek tiap 30 detik |
