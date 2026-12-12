@@ -31,3 +31,39 @@ def test_flags_tools_registered():
     reg = {f.__name__ for f in tools.ALL}
     names = {n for _, items in tui.TOOLS for n, _ in items}
     assert names - {"web_search"} <= reg
+
+
+def test_big_banner_renders_5_rows():
+    rows = tui.big_text("TG AGENT")
+    assert len(rows) == 5 and all(rows)
+    assert len(tui.banner_markup().plain.splitlines()) == 5
+
+
+def test_config_checks_flag_missing_pieces():
+    checks = {label: ok for ok, label, _ in tui.config_checks({})}
+    assert checks["Bot token"] is False and checks["API key LLM"] is False
+    full = {"TELEGRAM_BOT_TOKEN": "1:a", "ANTHROPIC_API_KEY": "k", "ALLOWED_USER_IDS": "1"}
+    assert all(ok for ok, *_ in tui.config_checks(full))
+    assert not tui.config_checks({**full, "WEB_SEARCH": "exa"})[3][0]
+
+
+async def test_shortcuts_switch_tabs_and_edit(tmp_path, monkeypatch):
+    """Digits must switch tabs, not leak into the hidden editor; Enter edits a setting."""
+    from textual.widgets import Input, ListView, TabbedContent
+
+    monkeypatch.setattr(tui, "ENV", tmp_path / ".env")
+    app = tui.AgentApp()
+    async with app.run_test(size=(120, 38)) as pilot:
+        await pilot.press("3")
+        assert app.query_one(TabbedContent).active == "tools"
+        assert app.query_one("#editor", Input).value == ""
+        await pilot.press("2")
+        assert app.query_one(TabbedContent).active == "settings"
+        app.query_one("#settings-list", ListView).focus()
+        await pilot.press("enter")
+        ed = app.query_one("#editor", Input)
+        assert ed.display and app.focused is ed and ed.password
+        await pilot.press("x", "enter")
+        assert app.values["TELEGRAM_BOT_TOKEN"] == "x" and not ed.display
+        await pilot.press("s")
+    assert tui.load_env()["TELEGRAM_BOT_TOKEN"] == "x"

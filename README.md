@@ -4,7 +4,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-181%20passed-brightgreen.svg)](#pengembangan)
+[![Tests](https://img.shields.io/badge/tests-184%20passed-brightgreen.svg)](#pengembangan)
 [![Tools](https://img.shields.io/badge/tools-49-blueviolet.svg)](#tool)
 [![aiogram](https://img.shields.io/badge/aiogram-3.x-2CA5E0.svg)](https://docs.aiogram.dev/)
 [![pydantic-ai](https://img.shields.io/badge/pydantic--ai-2.x-E92063.svg)](https://ai.pydantic.dev/)
@@ -200,10 +200,18 @@ Isi folder `~/.tgagent`:
 
 ### TUI
 
-`tgagent` membuka dua panel: **Settings** di atas, **Tool catalog** di bawah
-(di-generate dari tool yang terdaftar, jadi selalu sinkron dengan kode).
-Panah ↑/↓ memilih, Enter mengedit, Esc batal, `s` simpan, `r` jalankan bot,
-`q` keluar.
+`tgagent` membuka dashboard terminal: banner besar, status siap jalan, dan 4 tab.
+
+<img src="docs/assets/tui.png" alt="TUI telegram-agent-box" width="100%">
+
+| Tab | Isi |
+|---|---|
+| `1` Ringkasan | jumlah tools, konektor MCP, skill, dan cek konfigurasi (✓/✗) |
+| `2` Pengaturan | Enter edit (key disembunyikan), Esc batal |
+| `3` Tools | katalog tool per kelompok, di-generate dari kode |
+| `4` MCP | konektor terpasang + contoh `/mcp add` |
+
+`s` simpan ke `.env`, `r` jalankan bot, `q` keluar.
 
 ## Konektor MCP — URL + token, langsung jalan
 
@@ -362,7 +370,7 @@ git clone https://github.com/pmuhammadagus-byte/telegram-agent-box.git
 cd telegram-agent-box
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q                 # 181 test, tanpa API key
+pytest -q                 # 184 test, tanpa API key
 python -m build --wheel
 ```
 
