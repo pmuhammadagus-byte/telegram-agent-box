@@ -68,7 +68,7 @@ def _build_tools() -> list[tuple[str, list[tuple[str, str]]]]:
         ("Metakognisi & pertumbuhan", ["science_research", "learn", "recall_lessons",
                                        "add_tool", "todo_read", "todo_write", "regex_replace"]),
         ("Asisten: memori, skill, routine", ["remember", "forget", "list_memories",
-                                             "skill_list", "skill_read", "skill_write",
+                                             "skill_list", "skill_read", "skill_write", "skill_install",
                                              "routine_add", "routine_list", "routine_delete",
                                              "send_update"]),
         ("Coworker: file, tombol, sub-agent, MCP", ["send_file", "ask_choice", "view_image",

@@ -51,9 +51,34 @@ async def skill_list() -> str:
 
 
 @_logged("skill_read")
-async def skill_read(name: str) -> str:
-    """Baca isi lengkap satu skill sebelum mengerjakan tugas yang cocok dengannya."""
-    return skills.read(name)
+async def skill_read(name: str, file: str = "") -> str:
+    """Baca isi lengkap satu skill sebelum mengerjakan tugas yang cocok dengannya.
+    file: file pendukung di folder skill itu (daftarnya ada di akhir SKILL.md)."""
+    return skills.read(name, file)
+
+
+@_logged("skill_install")
+async def skill_install(source: str, overwrite: bool = False) -> str:
+    """Pasang skill dari GitHub saat user memintanya, mis. 'obra/superpowers',
+    'owner/repo/skills/nama', atau URL github.com/.../tree/main/skills. Setiap
+    folder berisi SKILL.md jadi satu skill. Pemilik bot diminta menyetujui lewat
+    tombol sebelum ditulis. overwrite=True mengganti skill bernama sama."""
+    import asyncio
+
+    turn = runtime.current.get()
+    if turn is None or turn.confirm is None:
+        return ("ERROR: pasang skill butuh persetujuan pemilik lewat tombol di chat bot; "
+                "atau pemilik kirim /skills install <sumber>.")
+    try:
+        pkgs = await asyncio.to_thread(skills.fetch, source)
+    except (ValueError, FileNotFoundError, PermissionError) as exc:
+        return f"ERROR: {exc}"
+    names = ", ".join(p.name for p in pkgs)
+    ok = await turn.confirm(f"Pasang {len(pkgs)} skill dari {source}? {names[:600]}")
+    if not ok:
+        return "Pemilik menolak; skill tidak dipasang."
+    res = skills.save(pkgs, overwrite)
+    return "\n".join(f"{n}: {s}" for n, s in res)
 
 
 @_logged("skill_write")
@@ -111,7 +136,7 @@ async def send_update(text: str) -> str:
 
 ALL = [
     remember, forget, list_memories,
-    skill_list, skill_read, skill_write,
+    skill_list, skill_read, skill_write, skill_install,
     routine_add, routine_list, routine_delete,
     send_update,
 ]

@@ -222,8 +222,36 @@ async def cmd_skills(message: Message) -> None:
     if not _allowed(message):
         await message.answer("Akses ditolak. Kirim /auth <kode> untuk verifikasi.")
         return
+    parts = (message.text or "").split()
+    sub = parts[1].lower() if len(parts) > 1 else ""
+    if sub in ("install", "pasang") and len(parts) >= 3:
+        overwrite = "--ganti" in parts[3:] or "--overwrite" in parts[3:]
+        await message.answer(html.escape(f"Mengunduh skill dari {parts[2]}..."))
+        try:
+            res = await asyncio.to_thread(skills.install, parts[2], overwrite)
+        except (ValueError, FileNotFoundError, PermissionError) as exc:
+            await message.answer(html.escape(f"Gagal: {exc}"))
+            return
+        except Exception as exc:  # network etc.
+            await message.answer(html.escape(f"Gagal mengunduh: {type(exc).__name__}: {exc}"))
+            return
+        lines = "\n".join(f"{n}: {s}" for n, s in res)
+        tip = ("\n\nYang sudah ada tidak diganti; tambah --ganti untuk menimpa."
+               if any("sudah ada" in s for _, s in res) else "")
+        await _reply(message, html.escape(lines + tip))
+        return
+    if sub in ("hapus", "remove", "rm") and len(parts) == 3:
+        try:
+            ok = skills.delete(parts[2])
+        except ValueError as exc:
+            await message.answer(html.escape(f"Gagal: {exc}"))
+            return
+        await message.answer("Skill dihapus." if ok else "Skill tidak ditemukan.")
+        return
     text = skills.render()
-    await _reply(message, text or "Belum ada skill. Saya menulisnya setelah menyelesaikan tugas yang bakal terulang.")
+    help_ = ("\n\n/skills install <owner/repo> pasang dari GitHub (mis. obra/superpowers)\n"
+             "/skills hapus <nama> hapus satu skill")
+    await _reply(message, html.escape((text or "Belum ada skill.") + help_))
 
 
 @dp.message(Command("routines"))

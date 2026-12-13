@@ -29,10 +29,10 @@ Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti reka
 | | |
 |---|---|
 | 🧠 **Ingat kamu** | preferensi & fakta disimpan, tidak perlu mengulang |
-| 📚 **Belajar** | prosedur yang berhasil ditulis jadi skill, dipakai lagi |
+| 📚 **Belajar** | prosedur yang berhasil ditulis jadi skill, dipakai lagi; pasang skill dari GitHub (`/skills install obra/superpowers`) |
 | ⏰ **Jalan sendiri** | "tiap hari jam 7" jadi routine yang mengirim hasil |
 | 💬 **Mengabari** | update progres saat tugas panjang |
-| 🛠️ **Bisa kerja beneran** | 49 tool: file, shell, git, test, web, analisa kode |
+| 🛠️ **Bisa kerja beneran** | 50 tool: file, shell, git, test, web, analisa kode |
 | 🔌 **Konektor MCP** | `/mcp add <nama> <url> auth` + `tgagent secret`, tool server itu langsung bisa dipakai |
 | 📎 **Kirim & terima file** | baca foto, PDF, DOCX, XLSX; kirim balik laporan, CSV, gambar |
 | 🔘 **Tombol pilihan** | keputusan cukup sekali tap |
@@ -225,6 +225,22 @@ Isi folder `~/.tgagent`:
 Perhatian: `r` di TUI memulai poller kedua kalau service sudah jalan — bot kini
 menolaknya dengan pesan `SystemExit` (lock single-instance), jadi tidak ada lagi
 409 Conflict; tapi tetap matikan yang satu dulu sebelum menyalakan yang lain.
+
+## Pasang skill dari GitHub
+
+Skill format `SKILL.md` (mis. [obra/superpowers](https://github.com/obra/superpowers))
+bisa dipasang langsung:
+
+```
+/skills install obra/superpowers
+/skills install owner/repo/skills/nama-skill
+/skills install https://github.com/owner/repo/tree/main/skills
+```
+
+Setiap folder berisi `SKILL.md` jadi satu skill di `~/.tgagent/skills/` (beserta file
+pendukungnya). Skill bernama sama tidak ditimpa kecuali ditambah `--ganti`.
+Bisa juga minta biasa ("pasang skill superpowers"): agent memakai `skill_install`
+dan meminta persetujuanmu lewat tombol dulu. `/skills hapus <nama>` untuk menghapus.
 
 ## Konektor MCP — URL + token, langsung jalan
 

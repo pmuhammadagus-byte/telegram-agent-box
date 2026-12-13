@@ -175,3 +175,18 @@ async def test_choice_button_round_trip(monkeypatch):
     cb2.from_user.id = 1
     await bot_mod.handle_choice(cb2)
     assert "kedaluwarsa" in cb2.answer.await_args.args[0]
+
+
+async def test_skills_install_command(monkeypatch, tmp_path):
+    from tgagent import skills
+    calls = []
+
+    def fake_install(src, overwrite):
+        calls.append((src, overwrite))
+        return [("brainstorming", "dipasang")]
+
+    monkeypatch.setattr(skills, "install", fake_install)
+    m = msg("/skills install obra/superpowers")
+    await bot_mod.cmd_skills(m)
+    assert calls == [("obra/superpowers", False)]
+    assert "brainstorming: dipasang" in m.answer.await_args.args[0]
