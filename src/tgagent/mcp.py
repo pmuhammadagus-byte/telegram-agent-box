@@ -70,22 +70,52 @@ def _env_lines() -> list[str]:
         return []
 
 
-def set_env(key: str, value: str) -> None:
-    """Add or replace KEY=value in ~/.tgagent/.env, owner-only permissions."""
-    lines = [ln for ln in _env_lines() if not ln.strip().startswith(f"{key}=")]
-    lines.append(f"{key}={value}")
-    paths.ENV.write_text("\n".join(lines) + "\n")
+def load_env_file() -> None:
+    """Load ~/.tgagent/.env into os.environ (existing env wins).
+
+    Called before expanding ${...} references so tokens survive a restart
+    even when this module is imported before config.py runs load_dotenv.
+    Without this, a restarted sandbox silently lost every MCP token and
+    the bot concluded the connector/repo did not exist."""
+    for ln in _env_lines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#") or "=" not in ln:
+            continue
+        key, _, value = ln.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+def _write_env(lines: list[str]) -> None:
+    """Atomically rewrite ~/.tgagent/.env with owner-only permissions."""
+    paths.ENV.parent.mkdir(parents=True, exist_ok=True)
+    tmp = paths.ENV.with_suffix(".env.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, ("\n".join(lines) + ("\n" if lines else "")).encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, paths.ENV)
     try:
         os.chmod(paths.ENV, 0o600)
     except OSError:
         pass
+
+
+def set_env(key: str, value: str) -> None:
+    """Add or replace KEY=value in ~/.tgagent/.env, owner-only permissions."""
+    if "\n" in value or "\r" in value:
+        raise ValueError("nilai secret tidak boleh mengandung newline")
+    lines = [ln for ln in _env_lines() if not ln.strip().startswith(f"{key}=")]
+    lines.append(f"{key}={value}")
+    _write_env(lines)
     os.environ[key] = value
 
 
 def unset_env(key: str) -> None:
     lines = [ln for ln in _env_lines() if not ln.strip().startswith(f"{key}=")]
     if paths.ENV.exists():
-        paths.ENV.write_text("\n".join(lines) + ("\n" if lines else ""))
+        _write_env(lines)
     os.environ.pop(key, None)
 
 
@@ -162,8 +192,24 @@ def _toolset(name: str, entry: dict):
     raise ValueError("entry needs `url` or `command`")
 
 
+def auth_hint(message: str) -> str:
+    """Plain-language next step when a connector rejects its token.
+
+    Never asks for a token in chat: re-auth happens by writing the secret
+    into ~/.tgagent/.env on the machine (or the host's secret store)."""
+    low = message.lower()
+    if any(s in low for s in ("401", "403", "unauthorized", "forbidden",
+                              "expired", "invalid token", "bad credentials")):
+        return (" Token kemungkinan kedaluwarsa / tidak punya akses ke "
+                "resource ini (mis. repo private baru). Perbarui secret di "
+                "~/.tgagent/.env di mesin (chmod 600) atau secret store host, "
+                "lalu /mcp test lagi. JANGAN kirim token lewat chat.")
+    return ""
+
+
 def load_toolsets() -> list:
     """One prefixed toolset per healthy-looking entry; broken entries are skipped."""
+    load_env_file()
     out = []
     for name, entry in servers().items():
         if not isinstance(entry, dict) or entry.get("disabled"):
@@ -192,6 +238,7 @@ async def test(name: str) -> str:
     """Connect to one server and list its tools. Never raises."""
     import asyncio
 
+    load_env_file()
     entry = servers().get(name)
     if entry is None:
         return f"ERROR: server {name} tidak ada"
@@ -206,7 +253,7 @@ async def test(name: str) -> str:
         tools = await asyncio.wait_for(_list(), TEST_TIMEOUT_S)
     except Exception as exc:  # noqa: BLE001
         msg = str(exc) or type(exc).__name__
-        return f"ERROR: {name} gagal konek: {msg[:300]}"
+        return f"ERROR: {name} gagal konek: {msg[:300]}{auth_hint(msg)}"
     names = [f"{name}_{t.name}" for t in tools]
     shown = ", ".join(names[:15]) + (f", +{len(names) - 15} lagi" if len(names) > 15 else "")
     return f"OK {name}: {len(names)} tools ({shown})"
