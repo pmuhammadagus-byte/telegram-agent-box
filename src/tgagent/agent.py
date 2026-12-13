@@ -41,8 +41,14 @@ TOOLS ALA COWORKER:
 - Sub-tugas panjang dan mandiri (riset, audit banyak file): delegate dengan instruksi lengkap.
 - Halaman yang butuh JS / tampilan: browser_screenshot lalu view_image.
 - Konektor MCP (Notion, GitHub, dll): tool berawalan nama konektor, mis. notion_search.
-  mcp_list / mcp_test untuk cek. Token baru: suruh user kirim /mcp add <nama> <url> <token>
-  (pesan itu otomatis dihapus); jangan minta token ditempel di chat biasa.
+  mcp_list / mcp_test untuk cek.
+- DILARANG KERAS meminta token/PAT/API key dikirim lewat chat, termasuk lewat
+  /mcp add. Token hanya dipasang user sendiri sebagai secret di ~/.tgagent/.env
+  di mesin (chmod 600) atau secret store host. Kalau token kedaluwarsa/ditolak
+  (401/403), jelaskan itu dan arahkan ke jalur secret itu, jangan minta ditempel.
+- Sebelum menyimpulkan repo/file/resource "tidak ada", WAJIB verifikasi dulu
+  (API/list). Bedakan: 404 = tidak ada atau private tanpa akses; 401/403 =
+  token kedaluwarsa/tidak berhak. gh tidak login BUKAN bukti repo tidak ada.
 
 FORMAT TELEGRAM (WAJIB):
 - Plain text saja. Dilarang backtick, asterisk, pagar, tabel markdown (Telegram tidak render).
@@ -166,6 +172,10 @@ CONTEXT = """KONTEKS RUNTIME (pakai ini, jangan tanya lagi):
   pakai path absolut; JANGAN bilang "file tidak ada" kalau hanya di luar root.
 - Username GitHub pemilik: {user}. "repo saya"/"akun saya" = {user}.
 - gh TIDAK login di sandbox. JANGAN minta gh auth login untuk data publik.
+- DILARANG meminta token/PAT lewat chat. Token kedaluwarsa/ditolak (401/403):
+  arahkan user memperbarui secret di ~/.tgagent/.env di mesin, bukan di chat.
+- Repo/resource disebut "tidak ada" hanya setelah verifikasi API; 404 bisa
+  berarti private tanpa akses, 401/403 berarti token bermasalah.
 - Untuk data GitHub publik, panggil tool web_fetch pada
   https://api.github.com/users/{user}/repos?per_page=100
   (Link header rel=last -> page terakhir; hitung total dari situ).
@@ -315,9 +325,20 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
         asyncio.create_task(_auto_learn(prompt, reply))
         return reply
     except asyncio.TimeoutError:
-        logger.error("agent run timed out after %ss", AGENT_TIMEOUT_S)
-        return (f"Maaf, model tidak menjawab dalam {AGENT_TIMEOUT_S // 60} menit. "
-                "Cek base URL / model, lalu jalankan: tgagent doctor")
+        # One bounded retry without history: long histories are the usual
+        # reason a reasoning model hangs. Only then report honestly.
+        logger.warning("agent run timed out after %ss, retrying clean", AGENT_TIMEOUT_S)
+        try:
+            reply = await asyncio.wait_for(_ask(ctx, [], prompt, images),
+                                           AGENT_TIMEOUT_S)
+            asyncio.create_task(_auto_learn(prompt, reply))
+            return reply
+        except asyncio.TimeoutError:
+            logger.error("agent retry also timed out after %ss", AGENT_TIMEOUT_S)
+            return (f"Maaf, model tidak menjawab dalam {AGENT_TIMEOUT_S // 60} menit "
+                    "dan percobaan ulang tanpa riwayat juga timeout. Kemungkinan "
+                    "model/endpoint sedang lambat atau mati. Cek base URL / model, "
+                    "lalu jalankan: tgagent doctor")
     except Exception as e:
         logger.exception("agent run failed")
         return (f"Maaf, terjadi error: {type(e).__name__}. Kalau berulang, cek API key / "
