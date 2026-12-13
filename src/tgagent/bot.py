@@ -74,13 +74,11 @@ def _allowed(message: Message) -> bool:
 # stop someone guessing the code by spamming /auth; resets on restart.
 AUTH_MAX_FAILS = 5
 AUTH_WINDOW_S = 15 * 60
-_auth_fails: dict[int, list[float]] = {}
 
 
 def _auth_locked(uid: int, now: float) -> bool:
-    recent = [t for t in _auth_fails.get(uid, []) if now - t < AUTH_WINDOW_S]
-    _auth_fails[uid] = recent
-    return len(recent) >= AUTH_MAX_FAILS
+    """Persistent: a bot restart must not reset the brute-force counter."""
+    return store.count_auth_fails(uid, AUTH_WINDOW_S, now) >= AUTH_MAX_FAILS
 
 
 def startup_warnings(s) -> list[str]:
@@ -162,17 +160,17 @@ async def cmd_auth(message: Message) -> None:
         await message.answer("Auth code belum dikonfigurasi.")
         return
     uid = message.from_user.id
-    now = time.monotonic()
+    now = time.time()  # wall clock: fail counters survive restarts
     if _auth_locked(uid, now):
         await message.answer("Terlalu banyak percobaan. Coba lagi nanti.")
         return
     parts = (message.text or "").split(maxsplit=1)
     code = parts[1].strip() if len(parts) > 1 else ""
     if not code or not hmac.compare_digest(code.encode(), settings.AUTH_CODE.encode()):
-        _auth_fails.setdefault(uid, []).append(now)
+        store.record_auth_fail(uid, now, AUTH_WINDOW_S)
         await message.answer("Kode salah.")
         return
-    _auth_fails.pop(uid, None)
+    store.clear_auth_fails(uid)
     if not settings.ALLOWED_USER_IDS and not store.get_owner():
         store.set_owner(uid, message.from_user.username or "")
         logger.warning("owner claimed via /auth: %s (@%s)", uid, message.from_user.username)
@@ -246,6 +244,8 @@ async def cmd_routines(message: Message) -> None:
 MCP_HELP = (
     "Konektor MCP: tools dari server MCP mana pun langsung bisa saya pakai.\n\n"
     "/mcp add <nama> <url> [token]  tambah / ganti\n"
+    "/mcp add <nama> <url>  tanpa token: pakai MCP_<NAMA>_TOKEN dari ~/.tgagent/.env "
+    "(cara terbaik — token tidak pernah lewat chat)\n"
     "/mcp add <nama> <url> <token> header=X-API-Key  untuk server yang pakai header lain\n"
     "/mcp list  daftar konektor\n"
     "/mcp test <nama>  cek koneksi + daftar tools\n"
@@ -270,11 +270,14 @@ async def cmd_mcp(message: Message) -> None:
             else:
                 rest.append(x)
         token = rest[0] if rest else ""
+        deleted: bool | None = None  # None = no token in the message
         if token:
             # The token must not stay visible in the chat history.
             try:
                 await message.delete()
+                deleted = True
             except Exception:
+                deleted = False
                 logger.info("could not delete /mcp add message")
         try:
             status = mcp.add(parts[2], parts[3], token, header)
@@ -283,6 +286,14 @@ async def cmd_mcp(message: Message) -> None:
             return
         name = status.split()[-1]
         await message.answer(html.escape(f"Konektor {name} disimpan. Tes koneksi..."))
+        if deleted is False:
+            await message.answer(html.escape(
+                "PERINGATAN: pesan berisi token tidak bisa dihapus dari chat. "
+                "Ganti token itu sesegera mungkin lewat ~/.tgagent/.env."))
+        if not token:
+            await message.answer(html.escape(
+                f"Token diambil dari {mcp.token_var(name)} di ~/.tgagent/.env; "
+                "kalau koneksi gagal, cek nilai variabel itu."))
         await message.answer(html.escape(await mcp.test(name)))
         return
     if sub in ("hapus", "remove", "del", "rm") and len(parts) == 3:
@@ -303,6 +314,8 @@ async def cmd_mcp(message: Message) -> None:
 # so buttons carry "ch:<token>:<index>" and the label is looked up here.
 _choices: dict[str, list[str]] = {}
 MAX_PENDING_CHOICES = 200
+# Pending yes/no approvals (add_tool): token -> Future[bool].
+_approvals: dict[str, "asyncio.Future[bool]"] = {}
 
 
 def _turn(chat_id: int, user_id: int, send) -> Turn:
@@ -330,7 +343,33 @@ def _turn(chat_id: int, user_id: int, send) -> Turn:
         ])
         await bot.send_message(chat_id, html.escape(question), reply_markup=kb)
 
-    return Turn(chat_id, user_id, send, send_file=send_file, send_choices=send_choices)
+    async def confirm(question: str, timeout_s: int = 120) -> bool:
+        """Yes/no owner approval via buttons; False on timeout or refusal."""
+        import secrets
+
+        token = secrets.token_hex(4)
+        fut: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        if len(_approvals) >= MAX_PENDING_CHOICES:
+            _approvals.pop(next(iter(_approvals)), None)
+        _approvals[token] = fut
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Setujui", callback_data=f"cf:{token}:y"),
+            InlineKeyboardButton(text="Tolak", callback_data=f"cf:{token}:n"),
+        ]])
+        try:
+            await bot.send_message(chat_id, html.escape(question), reply_markup=kb)
+        except Exception:
+            _approvals.pop(token, None)
+            return False
+        try:
+            return await asyncio.wait_for(fut, timeout_s)
+        except asyncio.TimeoutError:
+            return False
+        finally:
+            _approvals.pop(token, None)
+
+    return Turn(chat_id, user_id, send, send_file=send_file,
+                send_choices=send_choices, confirm=confirm)
 
 
 async def run_routine(r: "routines.Routine") -> None:
@@ -474,12 +513,55 @@ async def handle_choice(cb: CallbackQuery) -> None:
     await _process(chat_id, cb.from_user.id, label, send)
 
 
+@dp.callback_query(lambda c: (c.data or "").startswith("cf:"))
+async def handle_confirm(cb: CallbackQuery) -> None:
+    """Owner taps Setujui/Tolak on an approval request (e.g. add_tool)."""
+    if not _allowed(cb):
+        await cb.answer("Akses ditolak.")
+        return
+    try:
+        _, token, ans = (cb.data or "").split(":")
+        fut = _approvals[token]
+    except (ValueError, KeyError):
+        await cb.answer("Permintaan ini sudah kedaluwarsa.")
+        return
+    if not fut.done():
+        fut.set_result(ans == "y")
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    await cb.answer("Disetujui." if ans == "y" else "Ditolak.")
+
+
+def _acquire_instance_lock():
+    """One poller per bot token. Two pollers (service + TUI/manual start) make
+    every getUpdates fail with 409 Conflict and the bot goes silent. Hold an
+    exclusive flock on ~/.tgagent/bot.lock; a second process exits at once."""
+    import fcntl
+
+    from tgagent import paths
+
+    paths.HOME.mkdir(parents=True, exist_ok=True)
+    f = (paths.HOME / "bot.lock").open("w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise SystemExit(
+            "tgagent bot: instansi lain sudah jalan dengan token ini "
+            "(cek `tgagent doctor` / 'Bot lain'). Keluar supaya tidak 409 Conflict."
+        )
+    return f
+
+
 async def main() -> None:
     import asyncio
     import signal
 
     logging.basicConfig(level=logging.INFO)
     setup()
+    _instance_lock = _acquire_instance_lock()  # held for the process lifetime
     for w in startup_warnings(settings):
         logger.warning(w)
     logger.info("agent running, sandbox %s (Ctrl+C to stop)", settings.SANDBOX_ROOT)
