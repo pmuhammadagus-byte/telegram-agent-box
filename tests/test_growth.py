@@ -32,7 +32,16 @@ async def test_add_and_load_dynamic_tool(monkeypatch, tmp_path):
     "Reverse the given text."
     return text[::-1]
 '''
+    # add_tool needs a live chat turn with owner approval.
+    from unittest.mock import AsyncMock
+
+    from tgagent import runtime
+
+    turn = runtime.Turn(1, 2, None, send_choices=None,
+                        confirm=AsyncMock(return_value=True))
+    token = runtime.current.set(turn)
     assert "saved" in await tools.add_tool(name="reverse", code=code)
+    runtime.current.reset(token)
     dynamic = tools.load_dynamic_tools()
     names = [fn.__name__ for fn in dynamic]
     assert "tool" in names

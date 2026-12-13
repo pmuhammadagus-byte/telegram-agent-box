@@ -25,6 +25,10 @@ class Turn:
     send_choices: Callable[[str, list[str]], Awaitable[None]] | None = None
     files_sent: int = 0
     depth: int = 0  # >0 inside a delegate() sub-agent
+    # confirm(question): yes/no approval from the chat owner via inline buttons.
+    # Only wired for live bot chats; TUI/CLI/routines leave it None. Used for
+    # actions that execute owner-authored code, e.g. add_tool.
+    confirm: Callable[[str], Awaitable[bool]] | None = None
 
 
 current: ContextVar[Turn | None] = ContextVar("tgagent_turn", default=None)

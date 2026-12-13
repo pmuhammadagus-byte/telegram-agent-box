@@ -145,7 +145,8 @@ async def delegate(task: str) -> str:
                          t.send_choices, t.files_sent, depth=t.depth + 1)
     token = runtime.current.set(child)
     try:
-        sub_tools = [f for f in tools.ALL if f.__name__ not in ("delegate", "ask_choice")]
+        sub_tools = [f for f in tools.ALL
+                     if f.__name__ not in ("delegate", "ask_choice", "add_tool")]
         sub = Agent(agent_mod._model(Settings(validate=False)),
                     system_prompt=DELEGATE_SYSTEM, tools=sub_tools)
         result = await sub.run(task, toolsets=mcp.load_toolsets() or None)
