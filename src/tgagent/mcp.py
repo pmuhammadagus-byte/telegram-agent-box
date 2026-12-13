@@ -258,10 +258,34 @@ async def test(name: str) -> str:
         tools = await asyncio.wait_for(_list(), TEST_TIMEOUT_S)
     except Exception as exc:  # noqa: BLE001
         msg = str(exc) or type(exc).__name__
+        status = await _http_status(entry)
+        if status:
+            msg = f"HTTP {status}: {msg}"
         return f"ERROR: {name} gagal konek: {msg[:300]}{auth_hint(msg)}"
     names = [f"{name}_{t.name}" for t in tools]
     shown = ", ".join(names[:15]) + (f", +{len(names) - 15} lagi" if len(names) > 15 else "")
     return f"OK {name}: {len(names)} tools ({shown})"
+
+
+async def _http_status(entry: dict) -> int | None:
+    """Status code of one MCP initialize call, so a rejected token shows up as
+    401/403 instead of the client's generic "error response". Never raises."""
+    try:
+        import httpx
+
+        e = _expand(entry)
+        if "url" not in e:
+            return None
+        headers = {"Accept": "application/json, text/event-stream",
+                   "Content-Type": "application/json", **(e.get("headers") or {})}
+        body = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                           "clientInfo": {"name": "tgagent-doctor", "version": "1"}}}
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.post(e["url"], headers=headers, json=body)
+        return r.status_code if r.status_code >= 400 else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 async def check_all(timeout_s: float = TEST_TIMEOUT_S) -> list[tuple[bool, str, str]]:

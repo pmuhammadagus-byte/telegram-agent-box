@@ -188,6 +188,7 @@ async def run_checks(values: dict[str, str], with_model: bool = True) -> list[Ch
     checks = config_check(values)
     if not checks[0][0]:
         return checks
+    checks.append(env_perm_check())
     running, detail = bot_status()
     checks.append((running, "Proses bot", detail))
     checks += await telegram_checks(values["TELEGRAM_BOT_TOKEN"], running)
@@ -195,6 +196,16 @@ async def run_checks(values: dict[str, str], with_model: bool = True) -> list[Ch
         checks.append(await model_check())
     checks += await mcp_checks()
     return checks
+
+
+def env_perm_check() -> Check:
+    try:
+        mode = paths.ENV.stat().st_mode & 0o777
+    except OSError:
+        return True, "File .env", "tidak ada"
+    if mode & 0o077:
+        return False, "File .env", f"izin {mode:o}, bisa dibaca user lain: chmod 600 {paths.ENV}"
+    return True, "File .env", "izin 600"
 
 
 async def mcp_checks() -> list[Check]:
@@ -221,7 +232,11 @@ def set_secret(name: str, ask=None, out=print) -> int:
         out("Nama secret harus HURUF_BESAR, mis. GITHUB_MCP_TOKEN")
         return 2
     ask = ask or getpass.getpass
-    value = ask(f"Nilai {name} (tidak tampil saat diketik): ").strip()
+    try:
+        value = ask(f"Nilai {name} (tidak tampil saat diketik): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        out("\nDibatalkan, tidak ada yang diubah.")
+        return 1
     if not value:
         out("Kosong, tidak ada yang diubah.")
         return 1

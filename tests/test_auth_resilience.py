@@ -83,3 +83,40 @@ def test_progress_note_matches_real_worst_case():
     from tgagent import bot
     src = inspect.getsource(bot._progress_after)
     assert "2 * AGENT_TIMEOUT_S" in src and "5 menit tanpa hasil" not in src
+
+
+def test_doctor_flags_world_readable_env(tmp_path, monkeypatch):
+    from tgagent import doctor
+
+    env = tmp_path / ".env"
+    env.write_text("X=1\n")
+    env.chmod(0o644)
+    monkeypatch.setattr(paths, "ENV", env)
+    ok, _, detail = doctor.env_perm_check()
+    assert not ok and "chmod 600" in detail
+    env.chmod(0o600)
+    assert doctor.env_perm_check()[0]
+
+
+@pytest.mark.asyncio
+async def test_generic_mcp_error_gets_http_status_and_hint(monkeypatch):
+    monkeypatch.setattr(mcp, "servers", lambda: {"github": {"url": "https://x"}})
+
+    async def boom(*a, **k):
+        raise RuntimeError("Server returned an error response")
+
+    async def status(_e):
+        return 401
+    monkeypatch.setattr(mcp, "_http_status", status)
+    monkeypatch.setattr(mcp, "_toolset", lambda n, e: (_ for _ in ()).throw(RuntimeError("Server returned an error response")))
+    out = await mcp.test("github")
+    assert "HTTP 401" in out and "kedaluwarsa" in out
+
+
+def test_set_secret_cancel_is_clean(tmp_path, monkeypatch):
+    from tgagent import doctor
+
+    monkeypatch.setattr(paths, "ENV", tmp_path / ".env")
+    def eof(_p):
+        raise EOFError
+    assert doctor.set_secret("GITHUB_MCP_TOKEN", ask=eof, out=lambda *_: None) == 1
