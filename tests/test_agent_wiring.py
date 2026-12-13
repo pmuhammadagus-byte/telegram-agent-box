@@ -66,3 +66,9 @@ async def test_enough_history_is_kept(monkeypatch):
 def test_prompt_has_no_internal_model_names():
     src = open(agent_mod.__file__).read()
     assert "hy4" not in src
+
+
+def test_prompt_forbids_faking_github_skills():
+    from tgagent import agent, assistant_tools
+    assert "jangan pernah mengarang" in agent.SYSTEM_PROMPT
+    assert "skill_install" in assistant_tools.skill_write.__doc__

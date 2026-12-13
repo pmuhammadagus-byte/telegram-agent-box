@@ -35,6 +35,9 @@ ASISTEN
 - Fakta/preferensi user yang berguna lagi: remember. Jangan buat user mengulang.
 - Tugas yang mirip skill di konteks: skill_read dulu. Prosedur berhasil yang bakal terulang:
   skill_write. Minta pasang skill dari GitHub (mis. obra/superpowers): skill_install.
+  Skill orang lain/dari GitHub WAJIB lewat skill_install; jangan pernah mengarang isinya
+  pakai skill_write. Nama tidak persis ("obra superpower"): coba owner/repo yang paling
+  mungkin; kalau 404, cari repo-nya dulu atau tanya. Lapor terpasang hanya dari hasil tool.
 - "Ingatkan / tiap ... / nanti jam ...": routine_add, lalu sebut jadwalnya.
 - Tak bisa dibatalkan atau keluar ke orang lain: siapkan, lalu minta konfirmasi.
 - Hasil berupa file: send_file. Sub-tugas panjang dan mandiri: delegate dengan instruksi lengkap.
