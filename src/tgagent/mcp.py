@@ -8,7 +8,7 @@ work). Tokens never go into that file: `add()` stores them in ~/.tgagent/.env
 Every server is loaded on its own, so one broken entry (missing token, bad
 URL) never hides the healthy ones, and nothing here can crash the bot.
 
-Use: from tgagent import mcp; mcp.add("notion", url, token); mcp.load_toolsets()
+Use: from tgagent import mcp; mcp.add("notion", url, auth=True); mcp.load_toolsets()
 """
 from __future__ import annotations
 
@@ -126,11 +126,14 @@ def unset_env(key: str) -> None:
 
 # ---- add / remove -----------------------------------------------------------
 
-def add(name: str, url: str, token: str = "", header: str = "Authorization") -> str:
+def add(name: str, url: str, token: str = "", header: str = "Authorization",
+        auth: bool = False) -> str:
     """Register an HTTP/SSE MCP server. Returns a short status line.
 
     token: sent as "Bearer <token>" in `header` (Authorization by default). For
     servers that want a raw key header (e.g. X-API-Key) pass header="X-API-Key".
+    auth: reference MCP_<NAME>_TOKEN without a token value, for a secret the
+    owner sets on the machine (tgagent secret). The bot never passes a token.
     """
     name = name.strip().lower().replace("-", "_")
     if not NAME_RE.match(name):
@@ -139,9 +142,10 @@ def add(name: str, url: str, token: str = "", header: str = "Authorization") -> 
     if not url.startswith(("https://", "http://")):
         raise ValueError("URL harus diawali https:// atau http://")
     entry: dict = {"url": url}
-    if token:
+    if token or auth:
         var = token_var(name)
-        set_env(var, token.strip())
+        if token:
+            set_env(var, token.strip())
         value = f"Bearer ${{{var}}}" if header.lower() == "authorization" else f"${{{var}}}"
         entry["headers"] = {header: value}
     data = _read()
@@ -149,6 +153,12 @@ def add(name: str, url: str, token: str = "", header: str = "Authorization") -> 
     data["mcpServers"][name] = entry
     _write(data)
     return f"{'updated' if existed else 'added'} {name}"
+
+
+def has_secret(name: str) -> bool:
+    """True when MCP_<NAME>_TOKEN is set (in .env or the environment)."""
+    load_env_file()
+    return bool(os.environ.get(token_var(name), "").strip())
 
 
 def remove(name: str) -> bool:

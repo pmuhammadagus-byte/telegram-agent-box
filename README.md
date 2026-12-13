@@ -33,7 +33,7 @@ Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti reka
 | ⏰ **Jalan sendiri** | "tiap hari jam 7" jadi routine yang mengirim hasil |
 | 💬 **Mengabari** | update progres saat tugas panjang |
 | 🛠️ **Bisa kerja beneran** | 49 tool: file, shell, git, test, web, analisa kode |
-| 🔌 **Konektor MCP** | `/mcp add <nama> <url> <token>`, tool server itu langsung bisa dipakai |
+| 🔌 **Konektor MCP** | `/mcp add <nama> <url> auth` + `tgagent secret`, tool server itu langsung bisa dipakai |
 | 📎 **Kirim & terima file** | baca foto, PDF, DOCX, XLSX; kirim balik laporan, CSV, gambar |
 | 🔘 **Tombol pilihan** | keputusan cukup sekali tap |
 | 🔒 **Aman** | shell di sandbox bubblewrap, akses dibatasi ke ID-mu |
@@ -225,11 +225,21 @@ Server **MCP** apa pun (Notion, GitHub, Linear, Supabase, Cloudflare, server bua
 bisa disambung dari chat. Tool-nya langsung dipakai agent di pesan berikutnya,
 tanpa restart dan tanpa edit file.
 
+Token **tidak pernah lewat chat**. Pasang dulu di mesin bot (input tersembunyi,
+masuk `~/.tgagent/.env` dengan izin 600):
+
 ```
-/mcp add notion https://mcp.notion.com/mcp ntn_xxxxx
+tgagent secret MCP_NOTION_TOKEN
 ```
 
-Bot menyimpan konektor, **menghapus pesanmu yang berisi token**, lalu mengetes
+Lalu di Telegram:
+
+```
+/mcp add notion https://mcp.notion.com/mcp auth
+```
+
+Kalau token ikut ditempel di `/mcp add`, bot menolak, tidak menyimpannya,
+menghapus pesannya dan meminta token itu diganti. Bot menyimpan konektor, lalu mengetes
 koneksi dan membalas daftar tool-nya (`OK notion: 12 tools (notion_search, ...)`).
 Setelah itu cukup minta biasa: "cari catatan rapat minggu lalu di Notion".
 

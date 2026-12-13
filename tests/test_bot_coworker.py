@@ -31,14 +31,50 @@ def msg(text=None, user_id=1):
     return m
 
 
-async def test_mcp_add_saves_deletes_message_and_tests(monkeypatch, tmp_path):
+async def test_mcp_add_rejects_token_in_chat(monkeypatch, tmp_path):
     monkeypatch.setattr(mcp, "test", AsyncMock(return_value="OK notion: 3 tools"))
     m = msg("/mcp add notion https://mcp.notion.com/mcp sekret")
     await bot_mod.cmd_mcp(m)
     m.delete.assert_awaited_once()
-    assert "sekret" not in (tmp_path / "mcp.json").read_text()
+    assert mcp.servers() == {}
+    env = tmp_path / ".env"
+    assert not env.exists() or "sekret" not in env.read_text()
+    reply = m.answer.await_args.args[0]
+    assert "Ditolak" in reply and "tgagent secret MCP_NOTION_TOKEN" in reply
+    mcp.test.assert_not_awaited()
+
+
+async def test_mcp_add_auth_without_secret_points_to_tgagent_secret(monkeypatch, tmp_path):
+    monkeypatch.delenv("MCP_NOTION_TOKEN", raising=False)
+    monkeypatch.setattr(mcp, "test", AsyncMock(return_value="OK notion: 3 tools"))
+    m = msg("/mcp add notion https://mcp.notion.com/mcp auth")
+    await bot_mod.cmd_mcp(m)
+    m.delete.assert_not_awaited()
+    entry = mcp.servers()["notion"]
+    assert entry["headers"] == {"Authorization": "Bearer ${MCP_NOTION_TOKEN}"}
     replies = [c.args[0] for c in m.answer.await_args_list]
-    assert "Konektor notion disimpan" in replies[0] and replies[1] == "OK notion: 3 tools"
+    assert "Konektor notion disimpan" in replies[0]
+    assert "tgagent secret MCP_NOTION_TOKEN" in replies[1]
+    mcp.test.assert_not_awaited()
+
+
+async def test_mcp_add_auth_with_secret_tests_connection(monkeypatch, tmp_path):
+    monkeypatch.delenv("MCP_CRM_TOKEN", raising=False)
+    (tmp_path / ".env").write_text("MCP_CRM_TOKEN=k1\n")
+    monkeypatch.setattr(mcp, "test", AsyncMock(return_value="OK crm: 2 tools"))
+    m = msg("/mcp add crm https://crm.example.com/mcp header=X-API-Key")
+    await bot_mod.cmd_mcp(m)
+    assert mcp.servers()["crm"]["headers"] == {"X-API-Key": "${MCP_CRM_TOKEN}"}
+    replies = [c.args[0] for c in m.answer.await_args_list]
+    assert replies[-1] == "OK crm: 2 tools"
+
+
+async def test_mcp_add_without_auth_saves_plain_entry(monkeypatch):
+    monkeypatch.setattr(mcp, "test", AsyncMock(return_value="OK open: 1 tools"))
+    m = msg("/mcp add open https://open.example.com/mcp")
+    # len(parts) == 4 path
+    await bot_mod.cmd_mcp(m)
+    assert mcp.servers()["open"] == {"url": "https://open.example.com/mcp"}
 
 
 async def test_mcp_requires_auth():

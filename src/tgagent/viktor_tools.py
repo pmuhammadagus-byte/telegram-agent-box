@@ -191,7 +191,7 @@ async def browser_screenshot(url: str, full_page: bool = False) -> str:
 @_logged("mcp_list")
 async def mcp_list() -> str:
     """Daftar konektor MCP yang terpasang (nama, URL, pakai token atau tidak)."""
-    return mcp.describe() or "(belum ada konektor MCP; user bisa tambah: /mcp add <nama> <url> <token>)"
+    return mcp.describe() or "(belum ada konektor MCP; user bisa tambah: /mcp add <nama> <url> auth, token dipasang lewat tgagent secret di mesin)"
 
 
 @_logged("mcp_test")

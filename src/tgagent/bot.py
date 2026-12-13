@@ -153,7 +153,7 @@ async def cmd_start(message: Message) -> None:
         "Saya ingat preferensimu, menulis skill dari pekerjaan yang berhasil, "
         "dan bisa menjalankan tugas terjadwal (\"rangkum berita AI tiap jam 7\").\n\n"
         "Kirim foto atau dokumen (PDF, DOCX, XLSX) juga bisa saya baca.\n\n"
-        "/mcp sambungkan konektor MCP (url + token)\n"
+        "/mcp sambungkan konektor MCP (token lewat tgagent secret, bukan chat)\n"
         "/memory lihat yang saya ingat\n/skills daftar skill\n"
         "/routines tugas terjadwal\n/reset hapus riwayat percakapan"
     )
@@ -250,12 +250,14 @@ async def cmd_routines(message: Message) -> None:
 
 MCP_HELP = (
     "Konektor MCP: tools dari server MCP mana pun langsung bisa saya pakai.\n\n"
-    "/mcp add <nama> <url> [token]  tambah / ganti\n"
-    "/mcp add <nama> <url> <token> header=X-API-Key  untuk server yang pakai header lain\n"
+    "/mcp add <nama> <url>  tambah / ganti (server tanpa token)\n"
+    "/mcp add <nama> <url> auth  server yang butuh token (Bearer)\n"
+    "/mcp add <nama> <url> header=X-API-Key  server yang pakai header lain\n"
     "/mcp list  daftar konektor\n"
     "/mcp test <nama>  cek koneksi + daftar tools\n"
     "/mcp hapus <nama>  hapus konektor + tokennya\n\n"
-    "Token disimpan di ~/.tgagent/.env (chmod 600), pesan berisi token saya hapus dari chat."
+    "Token TIDAK lewat chat. Pasang di mesin bot: tgagent secret MCP_<NAMA>_TOKEN "
+    "(masuk ~/.tgagent/.env, chmod 600), lalu /mcp test <nama>."
 )
 
 
@@ -268,26 +270,41 @@ async def cmd_mcp(message: Message) -> None:
     sub = parts[1].lower() if len(parts) > 1 else "list"
     if sub == "add" and len(parts) >= 4:
         header = "Authorization"
-        rest = []
+        auth = False
+        extra = []
         for x in parts[4:]:
             if x.lower().startswith("header="):
                 header = x.split("=", 1)[1] or header
+                auth = True
+            elif x.lower() == "auth":
+                auth = True
             else:
-                rest.append(x)
-        token = rest[0] if rest else ""
-        if token:
-            # The token must not stay visible in the chat history.
+                extra.append(x)
+        if extra:
+            # Looks like a token pasted into chat: never store it.
             try:
                 await message.delete()
             except Exception:
                 logger.info("could not delete /mcp add message")
+            name = parts[2].strip().lower().replace("-", "_")
+            await message.answer(html.escape(
+                "Ditolak: token tidak boleh dikirim lewat chat, jadi tidak saya simpan. "
+                "Pesanmu sudah saya hapus, tapi anggap token itu bocor dan buat yang baru. "
+                f"Pasang di mesin bot: tgagent secret {mcp.token_var(name)}, "
+                f"lalu kirim /mcp add {name} <url> auth."))
+            return
         try:
-            status = mcp.add(parts[2], parts[3], token, header)
+            status = mcp.add(parts[2], parts[3], header=header, auth=auth)
         except ValueError as exc:
             await message.answer(html.escape(f"Gagal: {exc}"))
             return
         name = status.split()[-1]
         await message.answer(html.escape(f"Konektor {name} disimpan. Tes koneksi..."))
+        if auth and not mcp.has_secret(name):
+            await message.answer(html.escape(
+                f"Token belum ada. Di mesin bot jalankan: tgagent secret {mcp.token_var(name)}, "
+                f"lalu /mcp test {name}. JANGAN kirim token lewat chat."))
+            return
         await message.answer(html.escape(await mcp.test(name)))
         return
     if sub in ("hapus", "remove", "del", "rm") and len(parts) == 3:
@@ -503,7 +520,7 @@ async def main() -> None:
         from aiogram.types import BotCommand
 
         await bot.set_my_commands([
-            BotCommand(command="mcp", description="Konektor MCP: tambah url + token"),
+            BotCommand(command="mcp", description="Konektor MCP: tambah, tes, hapus"),
             BotCommand(command="memory", description="Yang saya ingat tentangmu"),
             BotCommand(command="skills", description="Skill yang sudah saya tulis"),
             BotCommand(command="routines", description="Tugas terjadwal"),

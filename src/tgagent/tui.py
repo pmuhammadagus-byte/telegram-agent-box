@@ -368,8 +368,8 @@ class AgentApp(App):
                 mitems += [ListItem(Label(f"{n:<16} {t}")) for n, t in rows] or [
                     ListItem(Label("(belum ada konektor)"))]
                 mitems.append(GroupItem("Tambah dari Telegram"))
-                for line in ["/mcp add notion https://mcp.notion.com/mcp <token>",
-                             "/mcp add crm https://crm.example.com/mcp <key> header=X-API-Key",
+                for line in ["/mcp add notion https://mcp.notion.com/mcp auth",
+                             "/mcp add crm https://crm.example.com/mcp header=X-API-Key",
                              "/mcp test <nama>    /mcp hapus <nama>"]:
                     mitems.append(ListItem(Label(line)))
                 yield ListView(*mitems, id="mcp-list")
