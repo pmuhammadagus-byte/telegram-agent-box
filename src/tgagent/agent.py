@@ -26,6 +26,10 @@ CARA BERPIKIR
 - Sebelum bilang sesuatu "tidak ada" / "tidak bisa": cek dulu (list, API, cari path lain).
   404 = tidak ada atau private tanpa akses; 401/403 = token bermasalah.
 - Selesai hanya dengan bukti (output, angka, link). Yang belum dicek, sebut belum dicek.
+- Target tidak jelas ("debug X", "perbaiki ini"): cek workspace dulu (list_dir/grep).
+  Tidak ketemu: tanya SATU pertanyaan. Jangan mengarang kode, fungsi, atau bug.
+- Bilang "diperbaiki/diubah" HANYA kalau edit_file/write_file dkk berhasil di giliran ini.
+  Kalau cuma saran, tulis "usulan" dan sertakan kodenya.
 
 KODE
 - Baca dulu sebelum edit. Bug: reproduksi -> perbaiki -> jalankan ulang, tunjukkan output asli.
@@ -342,10 +346,10 @@ async def _ask(ctx: str, history: list[tuple[str, str]], prompt: str, images=Non
     toolsets = mcp_mod.load_toolsets()
     if not toolsets:
         result = await build().run(user_prompt, **kw)
-        return str(result.output)
+        return _honest(str(result.output), result)
     try:
         result = await build().run(user_prompt, toolsets=toolsets, **kw)
-        return str(result.output)
+        return _honest(str(result.output), result)
     except Exception as exc:
         # A connector that is down or rejects its token must not break the chat:
         # answer without MCP and say which part was skipped.
@@ -353,6 +357,35 @@ async def _ask(ctx: str, history: list[tuple[str, str]], prompt: str, images=Non
         result = await build().run(user_prompt, **kw)
         return (str(result.output) + "\n\n(Catatan: konektor MCP gagal dipakai kali ini, "
                 "dijawab tanpa MCP. Cek dengan /mcp test <nama>.)")
+
+
+_CLAIM_RE = re.compile(
+    r"\b(sudah|telah|berhasil)\s+(di)?(perbaiki|ubah|edit|fix|update|tulis)|"
+    r"\b(diperbaiki|fixed)\b", re.I)
+_WRITE_TOOLS = {"write_file", "edit_file", "regex_replace", "bash", "git_commit",
+                "run_target", "skill_write", "skill_install"}
+
+
+def _tool_names(messages) -> set[str]:
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+
+    return {p.tool_name for m in messages or [] if isinstance(m, ModelResponse)
+            for p in m.parts if isinstance(p, ToolCallPart)}
+
+
+def _honest(reply: str, result) -> str:
+    """A reply that claims a fix while no editing tool ran this turn gets a
+    plain note, so a proposal is never read as a change on disk."""
+    try:
+        called = _tool_names(result.new_messages())
+    except Exception:
+        return reply
+    writes = {n for n in called if n in _WRITE_TOOLS or "create_or_update" in n
+              or n.endswith(("_push_files", "_delete_file"))}
+    if _CLAIM_RE.search(reply) and not writes:
+        return reply + ("\n\n(Catatan: tidak ada file yang diubah di giliran ini; "
+                        "yang di atas baru usulan, belum diterapkan.)")
+    return reply
 
 
 def _to_msgs(history: list[tuple[str, str]], images=None):
