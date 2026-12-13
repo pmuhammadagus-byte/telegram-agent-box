@@ -121,6 +121,32 @@ Bot bekerja seperti rekan, bukan eksekutor sekali jalan:
 | **Kabar progres** | tugas panjang dapat update singkat (`send_update`, maks 5 per tugas) sebelum jawaban akhir | otomatis |
 | **Berbasis bukti** | rencana di todo, kerjakan, cek, lalu lapor hasil dulu | otomatis |
 
+### Cara agent bekerja (inti agent)
+
+Setiap pesan dijalankan sebagai satu giliran: pahami, selidiki sendiri dengan tool,
+kerjakan, verifikasi, lalu lapor.
+
+- **Ingat yang benar-benar dikerjakan.** Riwayat chat disimpan lengkap di `store.db`
+  (tabel `turns`): pesan, setiap tool-call beserta argumen dan hasilnya, dan jawaban
+  yang terkirim. Giliran berikutnya melihat pekerjaan nyata itu, bukan ringkasan teks.
+  Output tool lama dipendekkan supaya prompt tetap kecil; `/reset` menghapus semuanya.
+- **Jawaban diperiksa sebelum dikirim** (`verify.py`) terhadap tool yang benar-benar
+  jalan di giliran itu. Klaim "sudah diperbaiki" tanpa edit yang berhasil, fungsi yang
+  tidak muncul di file mana pun, "mau saya cek?" alih-alih mengecek, meminta token lewat
+  chat, nama secret yang salah, "tidak ada" tanpa dicek, atau skill tiruan saat diminta
+  memasang dari GitHub: jawaban dikembalikan ke model dengan alasannya (maks 2 kali)
+  supaya langkah yang kurang dikerjakan. Kalau model tetap bandel, nama secret dibetulkan
+  dan catatan jujur ditambahkan.
+- **Konteks hidup** di setiap giliran: waktu, isi teratas workspace, konektor MCP yang
+  terpasang (dan token mana yang belum ada), memori, skill terpasang.
+- **Tidak pernah diam.** Satu request model yang macet diputus setelah 150 detik; satu
+  pesan dibatasi 10 menit. Selama jalan, bot mengirim kabar berisi langkah yang sedang
+  dikerjakan; kalau batas habis, bot melaporkan yang sudah selesai dan "lanjut"
+  meneruskannya dari situ.
+- **Pelajaran** (`lessons.md`) hanya ditulis lewat tool `learn` (jebakan atau cara yang
+  terbukti), tidak lagi diekstrak otomatis dari setiap jawaban. `AUTO_LEARN=0` mematikan
+  pemakaiannya.
+
 Format jadwal routine (zona `TIMEZONE`, default Asia/Jakarta):
 
 | Format | Alias | Contoh |
@@ -195,7 +221,7 @@ Isi folder `~/.tgagent`:
 ~/.tgagent/
 ├── .env          setting & secret
 ├── app/          kode (dari installer)
-├── store.db      riwayat chat, memori, routine
+├── store.db      riwayat chat (termasuk tool-call), memori, routine
 ├── skills/       skill yang ditulis bot
 ├── mcp.json      server MCP (opsional)
 ├── lessons.md    pelajaran lintas sesi
@@ -449,11 +475,13 @@ cd telegram-agent-box
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
 pytest -q                 # 200+ test, tanpa API key
+pytest -q tests/test_scenarios.py   # kegagalan nyata 13 Des diputar ulang ke inti agent
 python -m build --wheel
 ```
 
 Struktur `src/tgagent/`: `bot.py` (handler Telegram + scheduler), `agent.py`
-(system prompt & konteks), `tools.py` + `assistant_tools.py` + `viktor_tools.py` (tool),
+(inti agent: prompt, konteks, giliran, batas waktu), `verify.py` (cek jawaban terhadap
+tool-call), `transcript.py` (riwayat lengkap per chat), `tools.py` + `assistant_tools.py` + `viktor_tools.py` (tool),
 `memory.py`, `skills.py`, `routines.py`, `store.py` (SQLite), `mcp.py` (konektor MCP),
 `setup_wizard.py` (`tgagent setup|service`), `tui.py`.
 

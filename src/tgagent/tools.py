@@ -11,7 +11,7 @@ from functools import wraps
 
 import httpx
 
-from tgagent import policy
+from tgagent import policy, runtime
 
 BASH_TIMEOUT = 120
 OUT_MAX = 8000
@@ -32,6 +32,11 @@ def _logged(name: str):
         @wraps(fn)
         async def wrapper(**kwargs):
             t0 = time.monotonic()
+            turn = runtime.current.get()
+            if turn is not None:
+                hint = next((str(kwargs[k]) for k in ("path", "pattern", "command", "source",
+                                                       "url", "name", "task") if kwargs.get(k)), "")
+                turn.steps.append(f"{name} {hint[:40]}".strip())
             try:
                 out = await fn(**kwargs)
                 policy.audit(name, kwargs, "ok", int((time.monotonic() - t0) * 1000))

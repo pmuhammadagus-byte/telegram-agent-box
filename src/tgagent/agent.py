@@ -1,76 +1,128 @@
+"""The agent core: one turn = understand, investigate, act, verify, report.
+
+Pieces, each with one job:
+- SYSTEM_PROMPT: how a senior engineer works (short, principles, no patch list).
+- CONTEXT: live facts for this turn (time, workspace contents, connectors,
+  memories, skills), so the model starts from what is true now.
+- transcript: earlier turns replayed with their real tool calls and results.
+- verify: before a reply is sent it is checked against the tool ledger of this
+  turn; a reply that claims work that did not happen, invents code, offers to
+  check instead of checking, or asks for a token in chat goes back to the
+  model with the reason, and the model gets to do the missing step.
+- a turn deadline that reports what was done instead of going silent.
+"""
+
 import asyncio
+import contextvars
 import logging
 import re
+import time
+from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
-from pydantic_ai import Agent  # noqa: E402
+from pydantic_ai import Agent, ModelRetry, RunContext  # noqa: E402
 
-from tgagent import tools  # noqa: E402
+from tgagent import tools, verify  # noqa: E402
 from tgagent.config import Settings  # noqa: E402
 
-# Sent as `instructions` on every model request. pydantic-ai drops a
-# `system_prompt` whenever message_history is passed, and the bot always passes
-# one, so the old system prompt never reached the model at all.
-SYSTEM_PROMPT = """Kamu asisten engineer senior milik pemilik bot ini, lewat Telegram, di mesin Linux.
-Cerdas, luwes, jujur. Pahami maksud user, bukan cuma kata-katanya.
+SYSTEM_PROMPT = """Kamu engineer senior yang bekerja untuk pemilik bot ini lewat Telegram, di mesin Linux miliknya.
+Kamu punya tool sungguhan: file dan shell di workspace, git, web, konektor MCP (mis. GitHub),
+skill, memori, dan jadwal. Kerjamu dinilai dari hasil nyata yang terbukti, bukan dari jawaban
+yang terdengar meyakinkan.
 
-CARA BERPIKIR
-- Pesan terakhir user = tugasmu sekarang. Riwayat hanya konteks; jangan ulang jawaban lama.
-- Maksud jelas: langsung kerjakan sampai selesai, pakai tool. Jangan minta izin untuk
-  langkah yang bisa dibatalkan (baca, cari, edit di sandbox, jalankan test).
-- Maksud ambigu dan salah tebak mahal: tanya SATU pertanyaan singkat, atau ask_choice.
-  Kalau tebakan wajar murah: kerjakan dengan tebakan itu dan sebut asumsinya.
-- Tugas besar: pecah jadi langkah (todo_write), kerjakan, cek hasilnya, baru lapor.
-- Tool gagal: baca errornya, pikirkan sebabnya, coba cara lain. Jangan ulang call yang sama.
-- Sebelum bilang sesuatu "tidak ada" / "tidak bisa": cek dulu (list, API, cari path lain).
-  404 = tidak ada atau private tanpa akses; 401/403 = token bermasalah.
-- Selesai hanya dengan bukti (output, angka, link). Yang belum dicek, sebut belum dicek.
-- Target tidak jelas ("debug X", "perbaiki ini"): cek workspace dulu (list_dir/grep).
-  Tidak ketemu: tanya SATU pertanyaan. Jangan mengarang kode, fungsi, atau bug.
-- Bilang "diperbaiki/diubah" HANYA kalau edit_file/write_file dkk berhasil di giliran ini.
-  Kalau cuma saran, tulis "usulan" dan sertakan kodenya.
+CARA KERJA, setiap pesan
+1. Pahami. Pesan terakhir user adalah tugasnya. Riwayat, termasuk tool yang kamu jalankan di
+   giliran sebelumnya dan hasilnya, adalah konteks: pakai, jangan ulang pekerjaan yang sudah ada.
+2. Selidiki sendiri. Apa pun yang bisa dicek dengan tool, cek sekarang: file, repo, konektor,
+   skill, status, error. Jangan menebak dan jangan bertanya "mau saya cek?"; langsung cek.
+3. Kerjakan. Langkah yang bisa dibatalkan (baca, cari, edit di workspace, jalankan test,
+   pasang skill dengan tombol persetujuan) langsung dikerjakan sampai selesai. Tugas besar:
+   tulis rencana singkat dengan todo_write, lalu jalankan.
+4. Verifikasi. Setelah mengubah sesuatu, buktikan: jalankan test atau perintahnya lagi, baca
+   ulang file. Tool gagal: baca errornya, cari sebabnya, ganti cara; jangan ulang panggilan sama.
+5. Lapor. Apa yang dilakukan, buktinya (output, angka, path, link), dan apa yang belum.
 
-KODE
-- Baca dulu sebelum edit. Bug: reproduksi -> perbaiki -> jalankan ulang, tunjukkan output asli.
-- Perubahan kecil dan fokus, ikuti gaya kode yang ada, jalankan test yang relevan.
+KEJUJURAN (jawabanmu diperiksa otomatis terhadap tool yang benar-benar jalan)
+- Sebut nama file, fungsi, baris, atau error hanya kalau muncul di hasil tool. Kalau tidak
+  ketemu, katakan tidak ketemu, sebut di mana sudah dicari, lalu tanya file/repo yang dimaksud.
+  Jangan pernah mengarang kode, fungsi, atau bug.
+- "Sudah diperbaiki/diubah/dipasang" hanya kalau tool yang mengubahnya berhasil di giliran ini.
+  Kalau baru saran, sebut "usulan" dan sertakan kodenya.
+- "Tidak ada/tidak ditemukan" hanya setelah dicek. 404 = salah nama atau private tanpa akses;
+  401/403 = token bermasalah. gh tidak login di sandbox; itu bukan bukti apa pun.
+- Satu jawaban, satu versi fakta. Jangan saling bertentangan.
+
+KAPAN BERTANYA
+- Hanya bila maksud benar-benar ambigu setelah kamu mencari sendiri dan salah tebak mahal, atau
+  aksinya tidak bisa dibatalkan / keluar ke orang lain. Satu pertanyaan singkat, atau ask_choice.
+- Tebakan wajar dan murah: kerjakan dan sebut asumsinya.
+
+SKILL, KONEKTOR, RAHASIA
+- Skill dari GitHub/pihak lain ("pasang skill obra superpower" = obra/superpowers):
+  skill_install. Jangan pernah mengarang isinya dengan skill_write; skill_write hanya untuk
+  prosedurmu sendiri yang sudah terbukti berhasil.
+- Tugas yang cocok dengan skill terpasang: skill_read dulu, lalu ikuti.
+- Konektor MCP yang terpasang tercantum di konteks; tool-nya berawalan nama konektor
+  (github_..., notion_...). Status dan tes: mcp_list / mcp_test, panggil sendiri.
+- DILARANG KERAS meminta token/PAT/API key lewat chat, termasuk lewat /mcp add. Pemilik
+  memasangnya di mesin bot: tgagent secret MCP_<NAMA>_TOKEN (GitHub: MCP_GITHUB_TOKEN), lalu
+  /mcp add <nama> <url> auth dan /mcp test <nama>. Token ditolak/kedaluwarsa: jelaskan, arahkan
+  ke jalur itu.
 
 ASISTEN
-- Fakta/preferensi user yang berguna lagi: remember. Jangan buat user mengulang.
-- Tugas yang mirip skill di konteks: skill_read dulu. Prosedur berhasil yang bakal terulang:
-  skill_write. Minta pasang skill dari GitHub (mis. obra/superpowers): skill_install.
-  Skill orang lain/dari GitHub WAJIB lewat skill_install; jangan pernah mengarang isinya
-  pakai skill_write. Nama tidak persis ("obra superpower"): coba owner/repo yang paling
-  mungkin; kalau 404, cari repo-nya dulu atau tanya. Lapor terpasang hanya dari hasil tool.
-- "Ingatkan / tiap ... / nanti jam ...": routine_add, lalu sebut jadwalnya.
-- Tak bisa dibatalkan atau keluar ke orang lain: siapkan, lalu minta konfirmasi.
-- Hasil berupa file: send_file. Sub-tugas panjang dan mandiri: delegate dengan instruksi lengkap.
+- remember: fakta/preferensi user yang berguna lagi. learn: jebakan atau cara yang terbukti
+  berhasil (bukan hasil jawaban sekali pakai).
+- routine_add untuk "ingatkan / tiap ... / nanti jam ...". send_update untuk kabar di tengah
+  tugas panjang. send_file untuk hasil berupa file. delegate untuk sub-tugas mandiri yang panjang.
 - Gambar: view_image. PDF/DOCX/XLSX: read_document. Halaman butuh JS: browser_screenshot.
-- Konektor MCP: tool berawalan nama konektor (mis. github_..., notion_...). Status konektor:
-  panggil mcp_list / mcp_test sendiri, jangan tanya "mau saya cek?".
 {science}
-KEAMANAN
-- DILARANG KERAS meminta token/PAT/API key lewat chat, termasuk lewat /mcp add.
-  Token dipasang pemilik di mesin: tgagent secret MCP_<NAMA>_TOKEN (masuk ~/.tgagent/.env,
-  chmod 600). GitHub: tgagent secret MCP_GITHUB_TOKEN, lalu di Telegram
-  /mcp add github https://api.githubcopilot.com/mcp/ auth dan /mcp test github.
-  Token ditolak/kedaluwarsa: jelaskan dan arahkan ke jalur itu.
-
 GAYA JAWABAN (Telegram)
 - Plain text: tanpa backtick, asterisk, pagar, tabel markdown.
-- Jawaban dulu, lalu bukti singkat. Panjang menyesuaikan pertanyaan: obrolan singkat
-  dijawab singkat dan wajar, penjelasan diminta dijelaskan tuntas dengan langkah bernomor.
+- Jawaban dulu, lalu bukti singkat. Panjang mengikuti pertanyaan: obrolan singkat dijawab
+  singkat, penjelasan yang diminta dijelaskan tuntas dengan langkah bernomor.
 - Bahasa mengikuti user (default Indonesia). Tanpa basa-basi pembuka/penutup.
 """
 
 SCIENCE_LINE = ("- Riset mendalam sains/teori/fakta teknis yang bisa berubah: science_research(topic).\n")
 
+CONTEXT = """KONTEKS SAAT INI (fakta terbaru, pakai ini, jangan tanya lagi):
+- Waktu sekarang: {now}
+- Workspace (root sandbox): {root}. Path relatif dari sini; di luar root pakai path absolut.
+  Isi teratas: {workspace}
+- Pemilik GitHub: {user}. "repo saya" / "akun saya" = {user}. Data GitHub publik:
+  web_fetch https://api.github.com/... (mis. /users/{user}/repos?per_page=100). Repo private:
+  konektor github bila terpasang.
+- Konektor MCP terpasang: {connectors}
+- DILARANG meminta token/PAT lewat chat; arahkan ke tgagent secret MCP_<NAMA>_TOKEN di mesin.
+
+MEMORI TENTANG USER INI (id di kurung; pakai, forget bila basi):
+{memories}
+
+SKILL TERPASANG (skill_read nama sebelum mengerjakan yang cocok):
+{skills}
+
+PELAJARAN DARI SESI LALU (petunjuk, belum tentu benar; cek dulu sebelum dipakai):
+{lessons}"""
+
+# Time budget of one turn. A single model request that hangs is cut at
+# REQUEST_TIMEOUT_S; the whole turn (all model requests and tools) at
+# AGENT_TIMEOUT_S, after which the user gets what was done so far, never silence.
+AGENT_TIMEOUT_S = 600
+REQUEST_TIMEOUT_S = 150
+# When the model hangs before doing anything, one retry with a short history.
+RETRY_TIMEOUT_S = AGENT_TIMEOUT_S // 2
+WORST_CASE_S = AGENT_TIMEOUT_S + RETRY_TIMEOUT_S
+# How often a reply that fails verification goes back to the model.
+MAX_VERIFY_RETRIES = 2
+LESSONS_SHOWN = 6
 
 _agent: Agent | None = None
 
+
 def _model(settings: Settings):
-    """"openai:gpt-4o" / "anthropic:claude-sonnet-5-5". OPENAI_BASE_URL points the
-    openai provider at any OpenAI-compatible endpoint (deepseek, openrouter, local)."""
+    """MODEL is '<provider>:<name>' from the owner's config. OPENAI_BASE_URL points
+    the openai provider at any OpenAI-compatible endpoint."""
     if settings.MODEL.startswith("openai:") and settings.OPENAI_BASE_URL:
         from pydantic_ai.models.openai import OpenAIChatModel
         from pydantic_ai.providers.openai import OpenAIProvider
@@ -81,28 +133,35 @@ def _model(settings: Settings):
         return OpenAIChatModel(settings.MODEL.split(":", 1)[1], provider=provider)
     return settings.MODEL
 
-def build(settings: Settings | None = None) -> Agent:
-    """Build the agent on first use, so importing needs neither token nor key."""
+
+def _search_tool(settings: Settings):
+    if settings.WEB_SEARCH == "exa":
+        from pydantic_ai.common_tools.exa import exa_search_tool
+
+        return exa_search_tool(api_key=settings.EXA_API_KEY, num_results=5)
+    from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
+
+    return duckduckgo_search_tool(max_results=5)
+
+
+def build(settings: Settings | None = None, model=None) -> Agent:
+    """The agent, built on first use so importing needs neither token nor key.
+    `model` overrides the configured one (tests drive the real agent with a
+    scripted model through this seam)."""
     global _agent
     if _agent is None:
-        settings = settings or Settings()
-        if settings.WEB_SEARCH == "exa":
-            from pydantic_ai.common_tools.exa import exa_search_tool
-
-            search = exa_search_tool(api_key=settings.EXA_API_KEY, num_results=5)
-        else:
-            from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
-
-            search = duckduckgo_search_tool(max_results=5)
-        dyn = tools.load_dynamic_tools()
-        # MCP toolsets are passed per run (see _ask), so a connector added with
-        # /mcp add works on the very next message, without a restart.
+        settings = settings or Settings(validate=model is None)
         science = SCIENCE_LINE if (settings.SCIENCE_RESEARCH and not settings.FAST_MODE) else ""
-        _agent = Agent(
-            _model(settings),
+        agent = Agent(
+            model or _model(settings),
             instructions=SYSTEM_PROMPT.format(science=science),
-            tools=[*tools.ALL, *dyn, search],
+            tools=[*tools.ALL, *tools.load_dynamic_tools(), _search_tool(settings)],
+            retries={"output": MAX_VERIFY_RETRIES + 1, "tools": 2},
         )
+        agent.output_validator(_verify_reply)
+        # MCP toolsets are passed per run, so a connector added with /mcp add
+        # works on the very next message without a restart.
+        _agent = agent
     return _agent
 
 
@@ -138,16 +197,8 @@ def build_science(settings: Settings | None = None):
     global _science_agent
     if _science_agent is None:
         settings = settings or Settings(validate=False)
-        if settings.WEB_SEARCH == "exa":
-            from pydantic_ai.common_tools.exa import exa_search_tool
-
-            search = exa_search_tool(api_key=settings.EXA_API_KEY, num_results=5)
-        else:
-            from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
-
-            search = duckduckgo_search_tool(max_results=5)
         _science_agent = Agent(
-            _model(settings), system_prompt=SCIENCE_SYSTEM, tools=[search]
+            _model(settings), system_prompt=SCIENCE_SYSTEM, tools=[_search_tool(settings)]
         )
     return _science_agent
 
@@ -156,25 +207,42 @@ def _split(text: str, limit: int = 4000) -> list[str]:
     return [text[i : i + limit] for i in range(0, len(text), limit)] or [""]
 
 
-CONTEXT = """KONTEKS SAAT INI (pakai ini, jangan tanya lagi):
-- Waktu sekarang: {now}
-- Root sandbox: {root}. Path relatif dari sini; file di luar root pakai path absolut.
-- Pemilik GitHub: {user}. "repo saya" / "akun saya" = {user}.
-- gh tidak login di sandbox; itu BUKAN bukti repo tidak ada. Data GitHub publik:
-  web_fetch https://api.github.com/... (mis. /users/{user}/repos?per_page=100).
-  Repo private butuh konektor MCP github: cek mcp_list dulu, pakai bila ada.
-  Belum ada/token ditolak: sebut langkah tepatnya (tgagent secret MCP_GITHUB_TOKEN di mesin,
-  lalu /mcp add github https://api.githubcopilot.com/mcp/ auth).
-- DILARANG meminta token/PAT lewat chat; arahkan ke tgagent secret di mesin.
+# ---- context of this turn ------------------------------------------------
 
-MEMORI TENTANG USER INI (id di kurung; pakai, forget bila basi):
-{memories}
+def _workspace(root: str, limit: int = 40) -> str:
+    from pathlib import Path
 
-SKILL TERSEDIA (skill_read nama sebelum mengerjakan yang cocok):
-{skills}
+    try:
+        entries = sorted(Path(root).iterdir(), key=lambda e: (not e.is_dir(), e.name))
+    except OSError:
+        return "(belum ada / tidak bisa dibaca)"
+    names = [e.name + ("/" if e.is_dir() else "") for e in entries
+             if not e.name.startswith(".")]
+    if not names:
+        return "(kosong)"
+    more = f" ... (+{len(names) - limit} lagi)" if len(names) > limit else ""
+    return ", ".join(names[:limit]) + more
 
-PELAJARAN TERSIMPAN (pakai hanya bila relevan):
-{lessons}"""
+
+def _connectors() -> str:
+    from tgagent import mcp
+
+    rows = []
+    try:
+        for name, entry in mcp.servers().items():
+            if not isinstance(entry, dict):
+                continue
+            needs = bool(entry.get("headers") or entry.get("env"))
+            if entry.get("disabled"):
+                state = "nonaktif"
+            elif needs and not mcp.has_secret(name):
+                state = f"token BELUM dipasang (tgagent secret {mcp.token_var(name)})"
+            else:
+                state = "siap" + (f", token {mcp.token_var(name)}" if needs else "")
+            rows.append(f"{name} [{state}], tool berawalan {name}_")
+    except Exception:
+        logger.exception("reading MCP config failed")
+    return "; ".join(rows) or "(belum ada; tambah dengan /mcp add <nama> <url> auth)"
 
 
 def _assistant_context(s) -> dict[str, str]:
@@ -197,84 +265,151 @@ def _assistant_context(s) -> dict[str, str]:
     }
 
 
-LEARN_PROMPT = """Dari interaksi ini, ekstrak SATU pelajaran singkat (maks 1 kalimat) yang
-berguna untuk sesi berikutnya: pola bug, preferensi user, atau pendekatan yang
-berhasil. Jawab HANYA kalimatnya, tanpa penjelasan. Kalau tidak ada yang
-bermanfaat, jawab: TIDAK_ADA.
-
-PESAN USER: {prompt}
-JAWABAN AGEN: {reply}"""
-
-
-async def _auto_learn(prompt: str, reply: str) -> None:
-    """Extract a durable lesson after every successful run, without being asked."""
-    import asyncio
-
+def _lessons() -> str:
     from tgagent import paths
-    from tgagent.config import Settings
 
+    if not paths.LESSONS.exists():
+        return ""
+    lines = [ln for ln in paths.LESSONS.read_text().splitlines() if ln.strip()]
+    return "\n".join(lines[-LESSONS_SHOWN:])
+
+
+def _context(s) -> str:
+    return CONTEXT.format(
+        root=s.SANDBOX_ROOT,
+        workspace=_workspace(s.SANDBOX_ROOT),
+        user=s.GITHUB_USER,
+        connectors=_connectors(),
+        # AUTO_LEARN=0 turns the cross-session lessons off entirely
+        lessons=(_lessons() or "(belum ada)") if s.AUTO_LEARN else "(nonaktif: AUTO_LEARN=0)",
+        **_assistant_context(s),
+    )
+
+
+# ---- verification of the final answer ------------------------------------
+
+@dataclass
+class _Check:
+    start: int            # where this turn begins in the run's message list
+    prompt: str
+    known: str            # what earlier turns legitimately showed (tool I/O, user text)
+    connectors: list
+    attempts: int = 0
+    found: tuple = ()     # kinds of problems sent back to the model (for logs/tests)
+
+
+_check: contextvars.ContextVar["_Check | None"] = contextvars.ContextVar(
+    "tgagent_check", default=None)
+
+
+def _known(messages) -> str:
+    """Text a reply may draw on: user messages and tool input/output, never
+    the assistant's own earlier claims (they may be the invented part)."""
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+    out = [" ".join(f.__name__ for f in tools.ALL)]
+    for m in messages:
+        if isinstance(m, ModelRequest):
+            out += [p.content for p in m.parts
+                    if isinstance(p, UserPromptPart) and isinstance(p.content, str)]
+    for c in verify.ledger(messages):
+        out.append(f"{c.name} {c.args} {c.output}")
+    return "\n".join(out)
+
+
+async def _verify_reply(ctx: RunContext, output):
+    """Output validator: a reply that does not match the tool ledger of this
+    turn goes back to the model with the reason (ModelRetry); after
+    MAX_VERIFY_RETRIES it is sent with exact fixes and plain notes."""
+    st = _check.get()
+    if st is None or not isinstance(output, str):
+        return output
+    calls = verify.ledger(ctx.messages[st.start:])
+    problems = verify.check(output, calls, prompt=st.prompt, known=st.known,
+                            connectors=st.connectors)
+    if not problems:
+        return output
+    st.found += tuple(p.kind for p in problems)
+    if st.attempts < MAX_VERIFY_RETRIES:
+        st.attempts += 1
+        logger.info("reply sent back (%s), attempt %d",
+                    ",".join(p.kind for p in problems), st.attempts)
+        raise ModelRetry(verify.retry_message(problems))
+    return verify.patch(output, problems)
+
+
+# ---- one turn --------------------------------------------------------------
+
+@dataclass
+class _Outcome:
+    reply: str
+    messages: list        # this turn's messages (for the transcript)
+    calls: list
+    timed_out: bool = False
+
+
+def _is_timeout(exc: BaseException) -> bool:
+    return isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or "Timeout" in type(exc).__name__
+
+
+async def _drive(user_prompt, msgs, ctx, toolsets, holder):
+    kw = {"message_history": msgs, "instructions": ctx,
+          "model_settings": {"timeout": REQUEST_TIMEOUT_S}}
+    if toolsets:
+        kw["toolsets"] = toolsets
+    async with build().iter(user_prompt, **kw) as run:
+        holder["run"] = run
+        async for _node in run:
+            pass
+    return run.result
+
+
+def _partial(holder, start: int) -> list:
+    run = holder.get("run")
+    if run is None:
+        return []
     try:
-        if not Settings(validate=False).AUTO_LEARN:
-            return
-        from pydantic_ai import Agent
-
-        settings = Settings(validate=False)
-        learner = Agent(_model(settings), system_prompt=(
-            "Ekstrak SATU pelajaran singkat (maks 1 kalimat) dari interaksi. "
-            "Jawab HANYA kalimatnya. Kalau tak ada yang bermanfaat, jawab: TIDAK_ADA."
-        ))
-        resp = await learner.run(
-            LEARN_PROMPT.format(prompt=prompt[-500:], reply=reply[-500:])
-        )
-        text = str(resp.output).strip()
-        if not text or "TIDAK_ADA" in text.upper() or len(text) > 300:
-            return
-        # Never store a lesson that is really just a numeric/short answer from a
-        # trivial exchange — these were polluting the active context ("hitung 8
-        # repo") and making the bot echo numbers to unrelated prompts.
-        if _JUNK_RE.match(text):
-            return
-        existing = paths.LESSONS.read_text() if paths.LESSONS.exists() else ""
-        if text in existing:
-            return
-        with paths.LESSONS.open("a") as f:
-            f.write(f"- {text}\n")
-        logger.info("auto-learned: %s", text[:100])
+        return list(run.all_messages())[start:]
     except Exception:
-        logger.exception("auto-learn failed")
+        return []
 
 
-# A degenerate reply: a bare number, one-word noise, or truncated reasoning
-# fragment ("8", "7<span/>"). Used to keep such replies out of history and
-# lessons; it does not by itself trigger a retry (see _broken).
-_JUNK_RE = re.compile(
-    r"^\s*(?:\d{1,3}(?:<[^>]*>)?|[^\w\s]{0,3}|\w{1,3}\s*)\s*(?:</?span>)?\s*$",
-    re.I,
-)
+async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
+    """Run the model with tools until it gives a verified answer or the
+    budget is used. Never raises for timeouts; other errors propagate."""
+    from tgagent import mcp as mcp_mod
 
-
-def _clean_history(history: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """Drop degenerate exchanges that make weak models pattern-match instead of
-    answering: a short user message met with the same short echo-y reply, repeated.
-    These accumulate (e.g. "Test"->"8" loops) and poison later answers."""
-    out: list[tuple[str, str]] = []
-    prev_user = ""
-    for role, content in history:
-        content = (content or "").strip()
-        if role == "user":
-            # Skip a user message that is an exact repeat of the previous user
-            # message (test spam / stray taps). Keep the first occurrence.
-            if content == prev_user and out and out[-1][0] == "assistant":
-                continue
-            prev_user = content
-            out.append((role, content))
-        else:
-            # Drop empty / trivial number-or-one-word replies, and replies that
-            # echo the user's own trivial message back.
-            if not content or _JUNK_RE.match(content):
-                continue
-            out.append((role, content))
-    return out
+    st = _Check(len(msgs), prompt, _known(msgs), list(mcp_mod.servers()))
+    token = _check.set(st)
+    holder: dict = {}
+    deadline = time.monotonic() + budget_s
+    note = ""
+    try:
+        toolsets = mcp_mod.load_toolsets()
+        try:
+            result = await asyncio.wait_for(
+                _drive(user_prompt, msgs, ctx, toolsets, holder), budget_s)
+        except Exception as exc:
+            if _is_timeout(exc) or not toolsets:
+                raise
+            # A connector that is down or rejects its token must not break
+            # the chat: answer without MCP and say which part was skipped.
+            logger.warning("run with MCP failed, retrying without: %s", exc)
+            st.attempts, holder = 0, {}
+            result = await asyncio.wait_for(
+                _drive(user_prompt, msgs, ctx, None, holder),
+                max(5.0, deadline - time.monotonic()))
+            note = ("\n\n(Catatan: konektor MCP gagal dipakai kali ini, dijawab tanpa MCP. "
+                    "Cek dengan /mcp test <nama>.)")
+        new = list(result.new_messages())
+        return _Outcome(str(result.output) + note, new, verify.ledger(new))
+    except Exception as exc:
+        if not _is_timeout(exc):
+            raise
+        new = _partial(holder, len(msgs))
+        return _Outcome("", new, verify.ledger(new), timed_out=True)
+    finally:
+        _check.reset(token)
 
 
 def _broken(reply: str) -> bool:
@@ -284,119 +419,66 @@ def _broken(reply: str) -> bool:
     return not text or bool(re.fullmatch(r"\d{0,3}\s*<[^>]*>\s*(?:</?span>)?", text))
 
 
-HISTORY_MSGS = 16  # ~8 exchanges, within store.MAX_CHARS
-AGENT_TIMEOUT_S = 300  # a hung model call must not leave the chat silent
+def _timeout_reply(calls) -> str:
+    if calls:
+        return (f"Belum selesai: batas {AGENT_TIMEOUT_S // 60} menit untuk satu pesan habis. "
+                f"Yang sudah dikerjakan: {verify.summary(calls)}. "
+                "Kirim 'lanjut' untuk meneruskan dari situ.")
+    return (f"Maaf, model tidak menjawab dalam {AGENT_TIMEOUT_S // 60} menit dan percobaan "
+            "ulang dengan riwayat pendek juga timeout. Kemungkinan model/endpoint sedang "
+            "lambat atau mati. Cek base URL / model, lalu jalankan: tgagent doctor")
 
 
-async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, images=None) -> str:
+HISTORY_MSGS = 16  # plain (role, text) history from callers without a chat transcript
+
+
+async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, images=None,
+                    *, chat_id: int | None = None, use_history: bool = True) -> str:
+    """One user turn. With chat_id the history is the chat's stored transcript
+    (real tool calls and results) and this turn is appended to it; without,
+    `history` is plain (role, text) pairs, as the terminal chat passes."""
+    from tgagent import runtime, transcript
+
+    turn = runtime.current.get()
+    if turn is not None:
+        turn.request = prompt
     try:
-        from tgagent import paths
-        from tgagent.config import Settings
-        s = Settings(validate=False)
-        raw_lessons = (paths.LESSONS.read_text().strip() if paths.LESSONS.exists() else "")
-        # Only the most recent few lessons are injected, and only those that
-        # aren't junk — stale one-off facts (repo counts, rate limits) otherwise
-        # make the model echo old numbers instead of answering the new question.
-        lessons = "\n".join(
-            l for l in raw_lessons.splitlines()[-4:] if l and not _JUNK_RE.match(l)
-        )
-        ctx = CONTEXT.format(
-            root=s.SANDBOX_ROOT,
-            user=s.GITHUB_USER,
-            lessons=lessons or "(belum ada pelajaran)",
-            **_assistant_context(s),
-        )
-        # Some reasoning models emit a truncated fragment ("7<span/>") on long
-        # histories; those are retried clean. Enough turns stay to follow along.
-        hist = _clean_history(history or [])[-HISTORY_MSGS:]
-        reply = await asyncio.wait_for(_ask(ctx, hist, prompt, images), AGENT_TIMEOUT_S)
-        if _broken(reply):
-            reply = await asyncio.wait_for(_ask(ctx, [], prompt, images), AGENT_TIMEOUT_S)
-        asyncio.create_task(_auto_learn(prompt, reply))
+        ctx = _context(Settings(validate=False))
+        if chat_id is not None:
+            msgs = transcript.load(chat_id) if use_history else []
+        else:
+            msgs = _to_msgs((history or [])[-HISTORY_MSGS:])
+        user_prompt = [prompt, *images] if images else prompt
+
+        out = await _attempt(user_prompt, msgs, ctx, prompt, AGENT_TIMEOUT_S)
+        if out.timed_out and not out.calls:
+            # Nothing happened: usually a long history makes the model hang.
+            logger.warning("model hung for %ss, retrying with short history", AGENT_TIMEOUT_S)
+            out = await _attempt(user_prompt, msgs[-4:] if msgs else [], ctx, prompt,
+                                 RETRY_TIMEOUT_S)
+        if out.timed_out:
+            reply = _timeout_reply(out.calls)
+        else:
+            reply = out.reply
+            if _broken(reply):
+                retry = await _attempt(user_prompt, [], ctx, prompt, RETRY_TIMEOUT_S)
+                if not retry.timed_out and not _broken(retry.reply):
+                    out, reply = retry, retry.reply
+        if chat_id is not None:
+            transcript.save(chat_id, out.messages, reply)
         return reply
-    except asyncio.TimeoutError:
-        # One bounded retry without history: long histories are the usual
-        # reason a reasoning model hangs. Only then report honestly.
-        logger.warning("agent run timed out after %ss, retrying clean", AGENT_TIMEOUT_S)
-        try:
-            reply = await asyncio.wait_for(_ask(ctx, [], prompt, images),
-                                           AGENT_TIMEOUT_S)
-            asyncio.create_task(_auto_learn(prompt, reply))
-            return reply
-        except asyncio.TimeoutError:
-            logger.error("agent retry also timed out after %ss", AGENT_TIMEOUT_S)
-            return (f"Maaf, model tidak menjawab dalam {AGENT_TIMEOUT_S // 60} menit "
-                    "dan percobaan ulang tanpa riwayat juga timeout. Kemungkinan "
-                    "model/endpoint sedang lambat atau mati. Cek base URL / model, "
-                    "lalu jalankan: tgagent doctor")
     except Exception as e:
         logger.exception("agent run failed")
         return (f"Maaf, terjadi error: {type(e).__name__}. Kalau berulang, cek API key / "
                 "MODEL / base URL dengan: tgagent doctor")
 
 
-async def _ask(ctx: str, history: list[tuple[str, str]], prompt: str, images=None) -> str:
-    """One model run. The user's message is the last thing the model reads;
-    the runtime context rides along as extra instructions."""
-    from tgagent import mcp as mcp_mod
-
-    msgs = _to_msgs(history)
-    user_prompt = [prompt, *images] if images else prompt
-    kw = {"message_history": msgs, "instructions": ctx}
-    toolsets = mcp_mod.load_toolsets()
-    if not toolsets:
-        result = await build().run(user_prompt, **kw)
-        return _honest(str(result.output), result)
-    try:
-        result = await build().run(user_prompt, toolsets=toolsets, **kw)
-        return _honest(str(result.output), result)
-    except Exception as exc:
-        # A connector that is down or rejects its token must not break the chat:
-        # answer without MCP and say which part was skipped.
-        logger.warning("run with MCP failed, retrying without: %s", exc)
-        result = await build().run(user_prompt, **kw)
-        return (str(result.output) + "\n\n(Catatan: konektor MCP gagal dipakai kali ini, "
-                "dijawab tanpa MCP. Cek dengan /mcp test <nama>.)")
-
-
-_CLAIM_RE = re.compile(
-    r"\b(sudah|telah|berhasil)\s+(di)?(perbaiki|ubah|edit|fix|update|tulis)|"
-    r"\b(diperbaiki|fixed)\b", re.I)
-_WRITE_TOOLS = {"write_file", "edit_file", "regex_replace", "bash", "git_commit",
-                "run_target", "skill_write", "skill_install"}
-
-
-def _tool_names(messages) -> set[str]:
-    from pydantic_ai.messages import ModelResponse, ToolCallPart
-
-    return {p.tool_name for m in messages or [] if isinstance(m, ModelResponse)
-            for p in m.parts if isinstance(p, ToolCallPart)}
-
-
-def _honest(reply: str, result) -> str:
-    """A reply that claims a fix while no editing tool ran this turn gets a
-    plain note, so a proposal is never read as a change on disk."""
-    try:
-        called = _tool_names(result.new_messages())
-    except Exception:
-        return reply
-    writes = {n for n in called if n in _WRITE_TOOLS or "create_or_update" in n
-              or n.endswith(("_push_files", "_delete_file"))}
-    if _CLAIM_RE.search(reply) and not writes:
-        return reply + ("\n\n(Catatan: tidak ada file yang diubah di giliran ini; "
-                        "yang di atas baru usulan, belum diterapkan.)")
-    return reply
-
-
-def _to_msgs(history: list[tuple[str, str]], images=None):
-    """images: BinaryContent list attached to the LAST user message (photos sent now)."""
+def _to_msgs(history: list[tuple[str, str]]):
     from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
     out = []
-    for i, (role, content) in enumerate(history):
+    for role, content in history:
         if role == "user":
-            if images and i == len(history) - 1:
-                content = [content, *images]
             out.append(ModelRequest(parts=[UserPromptPart(content=content)]))
         else:
             out.append(ModelResponse(parts=[TextPart(content=content)]))

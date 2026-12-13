@@ -92,8 +92,9 @@ def test_run_agent_timeout_gives_reply(monkeypatch):
     async def slow(*a, **k):
         await asyncio.sleep(5)
 
-    monkeypatch.setattr(agent, "_ask", slow)
+    monkeypatch.setattr(agent, "_drive", slow)
     monkeypatch.setattr(agent, "AGENT_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(agent, "RETRY_TIMEOUT_S", 0.05)
     reply = asyncio.run(agent.run_agent("halo", []))
     assert "tidak menjawab" in reply and "tgagent doctor" in reply
 
@@ -104,7 +105,7 @@ def test_run_agent_error_names_the_cause(monkeypatch):
     async def boom(*a, **k):
         raise PermissionError("bad key")
 
-    monkeypatch.setattr(agent, "_ask", boom)
+    monkeypatch.setattr(agent, "_drive", boom)
     reply = asyncio.run(agent.run_agent("halo", []))
     assert "PermissionError" in reply
 

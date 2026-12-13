@@ -35,7 +35,7 @@ def test_auth_hint_never_asks_token_in_chat():
 
 def test_prompt_forbids_token_in_chat_and_unverified_missing():
     assert "DILARANG KERAS meminta token/PAT" in agent.SYSTEM_PROMPT
-    assert "Sebelum bilang sesuatu \"tidak ada\"" in agent.SYSTEM_PROMPT
+    assert '"Tidak ada/tidak ditemukan" hanya setelah dicek' in agent.SYSTEM_PROMPT
     assert "DILARANG meminta token/PAT lewat chat" in agent.CONTEXT
 
 
@@ -82,7 +82,9 @@ def test_progress_note_matches_real_worst_case():
     import inspect
     from tgagent import bot
     src = inspect.getsource(bot._progress_after)
-    assert "2 * AGENT_TIMEOUT_S" in src and "5 menit tanpa hasil" not in src
+    assert "WORST_CASE_S" in src and "5 menit tanpa hasil" not in src
+    from tgagent import agent as a
+    assert a.WORST_CASE_S == a.AGENT_TIMEOUT_S + a.RETRY_TIMEOUT_S
 
 
 def test_doctor_flags_world_readable_env(tmp_path, monkeypatch):

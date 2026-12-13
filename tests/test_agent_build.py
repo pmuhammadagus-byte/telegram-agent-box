@@ -3,26 +3,26 @@
 import os
 
 
-def test_run_agent_injects_context(monkeypatch):
-    """Every prompt must carry GitHub user + no-gh-auth context."""
+def test_run_agent_injects_context(scripted):
+    """Every prompt must carry GitHub user + live context, question last."""
     import asyncio
+
+    from pydantic_ai.messages import ModelResponse, TextPart
 
     import tgagent.agent as agent_mod
 
     captured = {}
 
-    class FakeAgent:
-        async def run(self, prompt, message_history=None, instructions=None):
-            captured["prompt"] = prompt
-            captured["instructions"] = instructions
-            return type("R", (), {"output": "ok"})()
+    def model(messages, info):
+        captured["last"] = messages[-1]
+        return ModelResponse(parts=[TextPart("ok")])
 
-    monkeypatch.setattr(agent_mod, "build", lambda: FakeAgent())
+    scripted(model)
     out = asyncio.run(agent_mod.run_agent("hitung repo saya"))
     assert out == "ok"
-    assert "pmuhammadagus-byte" in captured["instructions"]
-    assert "jangan tanya lagi" in captured["instructions"]
-    assert captured["prompt"] == "hitung repo saya"  # the question is the user prompt
+    assert "pmuhammadagus-byte" in captured["last"].instructions
+    assert "jangan tanya lagi" in captured["last"].instructions
+    assert captured["last"].parts[-1].content == "hitung repo saya"
 
 
 def test_build_with_exa(monkeypatch):

@@ -130,9 +130,9 @@ async def test_agent_uses_new_connector_without_restart(server_url, monkeypatch)
         return ModelResponse(parts=[TextPart("tidak ada tool")])
 
     monkeypatch.setattr(agent_mod, "_agent", Agent(FunctionModel(model)))
-    assert await agent_mod._ask("ctx", [], "2+3?") == "tidak ada tool"
+    assert await agent_mod.run_agent("2+3?") == "tidak ada tool"
     mcp.add("demo", server_url, "test-token")
-    assert await agent_mod._ask("ctx", [], "2+3?") == "hasil: 5"
+    assert await agent_mod.run_agent("2+3?") == "hasil: 5"
 
 
 async def test_dead_connector_falls_back(monkeypatch):
@@ -145,5 +145,5 @@ async def test_dead_connector_falls_back(monkeypatch):
     mcp.add("dead", "http://127.0.0.1:9/mcp")
     monkeypatch.setattr(agent_mod, "_agent", Agent(FunctionModel(
         lambda m, i: ModelResponse(parts=[TextPart("jawab")]))))
-    out = await agent_mod._ask("ctx", [], "halo")
+    out = await agent_mod.run_agent("halo")
     assert out.startswith("jawab") and "konektor MCP gagal" in out

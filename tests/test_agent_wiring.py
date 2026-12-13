@@ -7,7 +7,6 @@ context was sent as the LAST user message, after the real question.
 import os
 
 import pytest
-from pydantic_ai import Agent
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -23,8 +22,8 @@ def _capture(monkeypatch, reply="jawaban"):
         seen.append(messages)
         return ModelResponse(parts=[TextPart(reply)])
 
-    monkeypatch.setattr(agent_mod, "_agent", Agent(
-        FunctionModel(model), instructions=agent_mod.SYSTEM_PROMPT.format(science="")))
+    monkeypatch.setattr(agent_mod, "_agent", None)
+    agent_mod.build(model=FunctionModel(model))
     return seen
 
 
@@ -35,7 +34,7 @@ async def test_model_gets_instructions_and_question_last(monkeypatch, history):
     assert out == "jawaban"
     last = seen[0][-1]
     assert last.parts[-1].content == "berapa issue di repo saya?"
-    assert "asisten engineer senior" in last.instructions
+    assert "engineer senior" in last.instructions
     assert "pmuhammadagus-byte" in last.instructions
     users = [p.content for m in seen[0] for p in m.parts if p.part_kind == "user-prompt"]
     assert users == [u for r, u in history if r == "user"] + ["berapa issue di repo saya?"]
@@ -70,5 +69,5 @@ def test_prompt_has_no_internal_model_names():
 
 def test_prompt_forbids_faking_github_skills():
     from tgagent import agent, assistant_tools
-    assert "jangan pernah mengarang" in agent.SYSTEM_PROMPT
+    assert "jangan pernah mengarang isinya dengan skill_write" in agent.SYSTEM_PROMPT.lower()
     assert "skill_install" in assistant_tools.skill_write.__doc__

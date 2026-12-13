@@ -74,11 +74,13 @@ async def skill_install(source: str, overwrite: bool = False) -> str:
     except (ValueError, FileNotFoundError, PermissionError) as exc:
         return f"ERROR: {exc}"
     names = ", ".join(p.name for p in pkgs)
-    ok = await turn.confirm(f"Pasang {len(pkgs)} skill dari {source}? {names[:600]}")
+    origin = pkgs[0].repo or source
+    ok = await turn.confirm(f"Pasang {len(pkgs)} skill dari {origin}? {names[:600]}")
     if not ok:
         return "Pemilik menolak; skill tidak dipasang."
     res = skills.save(pkgs, overwrite)
-    return "\n".join(f"{n}: {s}" for n, s in res)
+    head = f"sumber: {origin}" + (f" (dicocokkan dari '{source}')" if origin != source else "")
+    return head + "\n" + "\n".join(f"{n}: {s}" for n, s in res)
 
 
 @_logged("skill_write")
@@ -88,6 +90,16 @@ async def skill_write(name: str, description: str, body: str) -> str:
     body: langkah bernomor, perintah persis, jebakan yang ditemui.
     BUKAN untuk skill dari GitHub/pihak lain (mis. obra/superpowers): pakai
     skill_install, jangan menulis tiruannya sendiri."""
+    from tgagent import verify
+
+    turn = runtime.current.get()
+    if turn is not None and verify.install_request(turn.request):
+        # Tonight's failure: "install skill obra superpower" produced a home-made
+        # imitation. An install request is served by skill_install only.
+        return ("ERROR: user minta MEMASANG skill dari luar, bukan menulis skill baru. "
+                "Pakai skill_install dengan sumber GitHub-nya, mis. "
+                "skill_install('obra/superpowers'); nama tidak persis juga boleh "
+                "('obra superpower'), akan dicocokkan ke repo yang ada.")
     f = skills.write(name, description, body)
     return f"skill saved: {f.parent.name}"
 

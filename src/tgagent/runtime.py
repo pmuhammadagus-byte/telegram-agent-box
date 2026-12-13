@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -29,6 +29,11 @@ class Turn:
     # Only wired for live bot chats; TUI/CLI/routines leave it None. Used for
     # actions that execute owner-authored code, e.g. add_tool.
     confirm: Callable[[str], Awaitable[bool]] | None = None
+    # The user's message for this turn (set by agent.run_agent); tools use it
+    # to refuse actions that contradict the request (skill_write on "install").
+    request: str = ""
+    # Tool names called so far this turn, in order (progress notes, timeouts).
+    steps: list[str] = field(default_factory=list)
 
 
 current: ContextVar[Turn | None] = ContextVar("tgagent_turn", default=None)

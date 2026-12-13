@@ -97,7 +97,7 @@ async def test_mcp_list_and_remove():
 async def test_photo_saved_and_passed_as_image(monkeypatch, tmp_path):
     seen = {}
 
-    async def fake_agent(prompt, history, images=None):
+    async def fake_agent(prompt, history=None, images=None, **kw):
         seen["prompt"], seen["images"] = prompt, images
         return "ini struk"
 
@@ -119,7 +119,7 @@ async def test_photo_saved_and_passed_as_image(monkeypatch, tmp_path):
 async def test_document_saved_with_safe_name(monkeypatch, tmp_path):
     seen = {}
 
-    async def fake_agent(prompt, history):
+    async def fake_agent(prompt, history=None, images=None, **kw):
         seen["prompt"] = prompt
         return "ok"
 
@@ -157,7 +157,7 @@ async def test_choice_button_round_trip(monkeypatch):
 
     got = {}
 
-    async def fake_agent(prompt, history):
+    async def fake_agent(prompt, history=None, images=None, **kw):
         got["prompt"] = prompt
         got["has_turn"] = runtime.get().chat_id == 99
         return "oke, nanti"
