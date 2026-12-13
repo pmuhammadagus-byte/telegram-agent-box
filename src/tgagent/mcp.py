@@ -267,7 +267,7 @@ async def test(name: str) -> str:
     return f"OK {name}: {len(names)} tools ({shown})"
 
 
-async def _http_status(entry: dict) -> int | None:
+async def _http_status(entry: dict) -> str | None:
     """Status code of one MCP initialize call, so a rejected token shows up as
     401/403 instead of the client's generic "error response". Never raises."""
     try:
@@ -283,7 +283,12 @@ async def _http_status(entry: dict) -> int | None:
                            "clientInfo": {"name": "tgagent-doctor", "version": "1"}}}
         async with httpx.AsyncClient(timeout=10) as c:
             r = await c.post(e["url"], headers=headers, json=body)
-        return r.status_code if r.status_code >= 400 else None
+        if r.status_code < 400:
+            return None
+        # GitHub answers a malformed token with 400 + WWW-Authenticate invalid_token.
+        if "invalid_token" in r.headers.get("www-authenticate", ""):
+            return f"{r.status_code} invalid token"
+        return str(r.status_code)
     except Exception:  # noqa: BLE001
         return None
 

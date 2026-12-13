@@ -106,7 +106,7 @@ async def test_generic_mcp_error_gets_http_status_and_hint(monkeypatch):
         raise RuntimeError("Server returned an error response")
 
     async def status(_e):
-        return 401
+        return "401"
     monkeypatch.setattr(mcp, "_http_status", status)
     monkeypatch.setattr(mcp, "_toolset", lambda n, e: (_ for _ in ()).throw(RuntimeError("Server returned an error response")))
     out = await mcp.test("github")
@@ -120,3 +120,7 @@ def test_set_secret_cancel_is_clean(tmp_path, monkeypatch):
     def eof(_p):
         raise EOFError
     assert doctor.set_secret("GITHUB_MCP_TOKEN", ask=eof, out=lambda *_: None) == 1
+
+
+def test_auth_hint_catches_github_invalid_token_400():
+    assert "kedaluwarsa" in mcp.auth_hint("HTTP 400 invalid token: Server returned an error response")
