@@ -160,6 +160,36 @@ def _slug(text: str) -> str:
     return s[:40].rstrip("-")
 
 
+def _suggest(repo: str, names: list[str]) -> str:
+    """Closest existing repo name for a mistyped one ('superpower' ->
+    'superpowers'), or '' when nothing is close enough."""
+    import difflib
+
+    low = {n.lower(): n for n in names}
+    if repo.lower() in low and low[repo.lower()] != repo:
+        return low[repo.lower()]
+    hit = difflib.get_close_matches(repo.lower(), list(low), n=1, cutoff=0.8)
+    return low[hit[0]] if hit else ""
+
+
+def _owner_repos(client, owner: str, headers: dict) -> list[str]:
+    """Public repo names of a user or org (first 300); [] on any error."""
+    names: list[str] = []
+    try:
+        for page in (1, 2, 3):
+            r = client.get(f"https://api.github.com/users/{owner}/repos",
+                           params={"per_page": 100, "page": page}, headers=headers)
+            if r.status_code != 200:
+                break
+            batch = [x.get("name", "") for x in r.json() if isinstance(x, dict)]
+            names += batch
+            if len(batch) < 100:
+                break
+    except Exception:
+        return names
+    return names
+
+
 def _download(owner: str, repo: str, ref: str) -> bytes:
     import httpx
 
@@ -172,9 +202,12 @@ def _download(owner: str, repo: str, ref: str) -> bytes:
     with httpx.Client(timeout=60, follow_redirects=True) as c:
         with c.stream("GET", url, headers=headers) as r:
             if r.status_code == 404:
+                hint = _suggest(repo, _owner_repos(c, owner, headers))
+                tip = (f" Mungkin maksudnya: {owner}/{hint} ?"
+                       f" Coba: /skills install {owner}/{hint}") if hint else ""
                 raise FileNotFoundError(
                     f"repo {owner}/{repo}{'@' + ref if ref else ''} tidak ditemukan di GitHub "
-                    "(404: salah nama, atau private tanpa akses)")
+                    "(404: salah nama, atau private tanpa akses)." + tip)
             if r.status_code in (401, 403):
                 raise PermissionError(f"GitHub menolak ({r.status_code}): rate limit atau token")
             r.raise_for_status()
