@@ -126,6 +126,8 @@ def add(name: str, url: str, token: str = "", header: str = "Authorization") -> 
 
     token: sent as "Bearer <token>" in `header` (Authorization by default). For
     servers that want a raw key header (e.g. X-API-Key) pass header="X-API-Key".
+    An empty token reuses MCP_<NAME>_TOKEN already present in ~/.tgagent/.env
+    (the recommended path: the token never travels through the chat).
     """
     name = name.strip().lower().replace("-", "_")
     if not NAME_RE.match(name):
@@ -134,9 +136,10 @@ def add(name: str, url: str, token: str = "", header: str = "Authorization") -> 
     if not url.startswith(("https://", "http://")):
         raise ValueError("URL harus diawali https:// atau http://")
     entry: dict = {"url": url}
+    var = token_var(name)
     if token:
-        var = token_var(name)
         set_env(var, token.strip())
+    if token or os.environ.get(var):
         value = f"Bearer ${{{var}}}" if header.lower() == "authorization" else f"${{{var}}}"
         entry["headers"] = {header: value}
     data = _read()

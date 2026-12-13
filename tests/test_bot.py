@@ -158,11 +158,32 @@ async def test_auth_code(monkeypatch):
     assert ok.answer.await_args.args[0] == "reply"
 
 
+async def test_auth_rate_limit_persistent(tmp_path, monkeypatch):
+    """/auth is capped at AUTH_MAX_FAILS failures per window, stored in sqlite
+    so a bot restart does not reset the brute-force counter."""
+    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", set(), raising=False)
+    monkeypatch.setattr(bot_mod.settings, "AUTH_CODE", "rahasia123", raising=False)
+
+    for _ in range(bot_mod.AUTH_MAX_FAILS):
+        m = make_message(text="/auth salah", user_id=9)
+        await bot_mod.cmd_auth(m)
+        assert "Kode salah" in m.answer.await_args.args[0]
+
+    locked = make_message(text="/auth rahasia123", user_id=9)
+    await bot_mod.cmd_auth(locked)
+    assert "Terlalu banyak" in locked.answer.await_args.args[0]
+
+    # a different account is not affected
+    other = make_message(text="/auth rahasia123", user_id=10)
+    await bot_mod.cmd_auth(other)
+    assert "diberikan" in other.answer.await_args.args[0]
+
+
 @pytest.fixture(autouse=True)
-def _clear_auth_fails():
-    bot_mod._auth_fails.clear()
+def _clear_auth_fails(tmp_path, monkeypatch):
+    """Auth-fail counters now live in sqlite: point them at a temp DB."""
+    monkeypatch.setattr(store, "DB", tmp_path / "auth-test.db")
     yield
-    bot_mod._auth_fails.clear()
 
 
 def _open_bot(monkeypatch, owner=None, auth_code=""):
@@ -226,7 +247,7 @@ async def test_auth_lockout_after_repeated_failures(monkeypatch):
 async def test_auth_lockout_expires(monkeypatch):
     _, authed = _open_bot(monkeypatch, owner=1, auth_code="rahasia123")
     clock = {"t": 1000.0}
-    monkeypatch.setattr(bot_mod.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(bot_mod.time, "time", lambda: clock["t"])
     for _ in range(bot_mod.AUTH_MAX_FAILS):
         await bot_mod.cmd_auth(make_message(text="/auth tebak", user_id=9))
     clock["t"] += bot_mod.AUTH_WINDOW_S + 1
