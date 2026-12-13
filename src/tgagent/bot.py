@@ -97,11 +97,16 @@ def startup_warnings(s) -> list[str]:
 
 async def _progress_after(chat_id: int, send, delay_s: float = 60) -> None:
     """One honest progress note on long runs, so a slow model never looks
-    like a dead bot (the 5-minute silence Agus hit)."""
+    like a dead bot (the 5-minute silence from the 13 Dec test)."""
+    from tgagent.agent import AGENT_TIMEOUT_S
+
     await asyncio.sleep(delay_s)
     try:
-        await send("Masih dikerjakan, model sedang lambat. "
-                   "Kalau lewat 5 menit tanpa hasil saya laporkan penyebabnya.")
+        # run_agent tries once, then once more without history: worst case
+        # 2 x AGENT_TIMEOUT_S before the honest failure message.
+        await send("Masih dikerjakan, model sedang lambat. Kalau sampai "
+                   f"{2 * AGENT_TIMEOUT_S // 60} menit belum ada hasil, "
+                   "saya laporkan penyebabnya.")
     except Exception:
         pass
 

@@ -71,18 +71,23 @@ def _env_lines() -> list[str]:
 
 
 def load_env_file() -> None:
-    """Load ~/.tgagent/.env into os.environ (existing env wins).
+    """Load ~/.tgagent/.env into os.environ; the file wins for the keys it has.
 
-    Called before expanding ${...} references so tokens survive a restart
-    even when this module is imported before config.py runs load_dotenv.
-    Without this, a restarted sandbox silently lost every MCP token and
-    the bot concluded the connector/repo did not exist."""
+    Called on every turn (load_toolsets) and by /mcp test, so a token the
+    owner rotates in the file is used on the next message, without a restart.
+    With setdefault the stale value loaded at startup kept winning, so an
+    expired token stayed in use even after the file was fixed. Keys that are
+    not in the file (e.g. set by systemd/the host) are left alone."""
     for ln in _env_lines():
         ln = ln.strip()
         if not ln or ln.startswith("#") or "=" not in ln:
             continue
         key, _, value = ln.partition("=")
-        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        if key:
+            os.environ[key] = value.strip().strip("\"'")
 
 
 def _write_env(lines: list[str]) -> None:
@@ -257,3 +262,20 @@ async def test(name: str) -> str:
     names = [f"{name}_{t.name}" for t in tools]
     shown = ", ".join(names[:15]) + (f", +{len(names) - 15} lagi" if len(names) > 15 else "")
     return f"OK {name}: {len(names)} tools ({shown})"
+
+
+async def check_all(timeout_s: float = TEST_TIMEOUT_S) -> list[tuple[bool, str, str]]:
+    """(ok, label, detail) per configured connector, for `tgagent doctor`.
+    Token values never appear in the output."""
+    import asyncio
+
+    out: list[tuple[bool, str, str]] = []
+    for name, entry in servers().items():
+        if not isinstance(entry, dict) or entry.get("disabled"):
+            continue
+        try:
+            msg = await asyncio.wait_for(test(name), timeout_s + 5)
+        except Exception as exc:  # noqa: BLE001
+            msg = f"ERROR: {name} gagal konek: {type(exc).__name__}"
+        out.append((msg.startswith("OK"), f"MCP {name}", msg))
+    return out

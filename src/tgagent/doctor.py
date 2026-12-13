@@ -193,7 +193,45 @@ async def run_checks(values: dict[str, str], with_model: bool = True) -> list[Ch
     checks += await telegram_checks(values["TELEGRAM_BOT_TOKEN"], running)
     if with_model:
         checks.append(await model_check())
+    checks += await mcp_checks()
     return checks
+
+
+async def mcp_checks() -> list[Check]:
+    """Each MCP connector: connects and lists tools, or says why not (expired
+    token -> update the secret in ~/.tgagent/.env, never in chat)."""
+    from tgagent import mcp
+
+    try:
+        return await mcp.check_all()
+    except Exception as e:  # noqa: BLE001
+        return [(False, "MCP", f"cek konektor gagal: {type(e).__name__}")]
+
+
+def set_secret(name: str, ask=None, out=print) -> int:
+    """`tgagent secret NAME`: type a token hidden, saved to ~/.tgagent/.env (600).
+    Never through chat, never in shell history. The bot reads it on its next
+    message (no restart needed for MCP tokens)."""
+    import getpass
+    import re
+
+    from tgagent import mcp
+
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", name or ""):
+        out("Nama secret harus HURUF_BESAR, mis. GITHUB_MCP_TOKEN")
+        return 2
+    ask = ask or getpass.getpass
+    value = ask(f"Nilai {name} (tidak tampil saat diketik): ").strip()
+    if not value:
+        out("Kosong, tidak ada yang diubah.")
+        return 1
+    try:
+        mcp.set_env(name, value)
+    except ValueError as e:
+        out(f"Ditolak: {e}")
+        return 1
+    out(f"{name} disimpan di {paths.ENV} (chmod 600). Cek: tgagent doctor")
+    return 0
 
 
 def main_doctor() -> None:

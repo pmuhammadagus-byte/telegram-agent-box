@@ -641,6 +641,10 @@ def main() -> None:
 
         main_doctor()
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "secret":
+        from tgagent.doctor import set_secret
+
+        sys.exit(set_secret(sys.argv[2] if len(sys.argv) > 2 else ""))
     if len(sys.argv) > 1 and sys.argv[1] == "chat":
         main_chat()
         return
