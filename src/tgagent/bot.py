@@ -95,6 +95,17 @@ def startup_warnings(s) -> list[str]:
     return []
 
 
+async def _progress_after(chat_id: int, send, delay_s: float = 60) -> None:
+    """One honest progress note on long runs, so a slow model never looks
+    like a dead bot (the 5-minute silence Agus hit)."""
+    await asyncio.sleep(delay_s)
+    try:
+        await send("Masih dikerjakan, model sedang lambat. "
+                   "Kalau lewat 5 menit tanpa hasil saya laporkan penyebabnya.")
+    except Exception:
+        pass
+
+
 async def _keep_typing(chat_id: int) -> None:
     """Aiogram's typing action lasts ~5s; agent runs take longer."""
     while True:
@@ -348,6 +359,7 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
         store.add(chat_id, "user", text)
         token = runtime.current.set(_turn(chat_id, user_id, send))
         typing = asyncio.create_task(_keep_typing(chat_id))
+        progress = asyncio.create_task(_progress_after(chat_id, send))
         try:
             if images:
                 reply = await run_agent(text, history, images)
@@ -355,6 +367,7 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
                 reply = await run_agent(text, history)
         finally:
             typing.cancel()
+            progress.cancel()
             runtime.current.reset(token)
         store.add(chat_id, "assistant", reply)
         await send(reply)
