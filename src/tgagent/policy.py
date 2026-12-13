@@ -1,8 +1,11 @@
 """Sandbox path resolution, destructive-command denylist, and audit log."""
 
+import ipaddress
 import json
+import os
 import re
 import shutil
+import socket
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -90,16 +93,53 @@ def check_command(cmd: str) -> None:
             )
 
 
-# Cloud metadata endpoints. Everything else — including private LAN addresses —
-# is allowed by user decision. These two never serve a legitimate coding task
-# and hand out instance credentials.
+# Cloud metadata endpoints never serve a legitimate coding task and hand out
+# instance credentials — always blocked. Private/loopback/LAN addresses are
+# blocked too (SSRF surface: web content can steer http tools at services on
+# the host or LAN); set TGAGENT_ALLOW_PRIVATE_NET=1 to get the old behavior.
+# Note: bash inside bwrap still has network access; this guard covers the
+# http_request / web_fetch / browser_screenshot tools only.
 _METADATA_HOSTS = {"169.254.169.254", "metadata.google.internal", "metadata"}
 
 
+def _allow_private_net() -> bool:
+    return os.getenv("TGAGENT_ALLOW_PRIVATE_NET", "").lower() in ("1", "true", "yes")
+
+
+def _ip_unroutable(ip: str) -> bool:
+    a = ipaddress.ip_address(ip)
+    return (a.is_private or a.is_loopback or a.is_link_local
+            or a.is_reserved or a.is_multicast or a.is_unspecified)
+
+
+def _private_ips(host: str) -> list[str]:
+    """IPs this host resolves to that must not be reached (best effort:
+    DNS rebinding between this check and the request is still possible)."""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return []  # let the request itself surface the DNS error
+    return [ai[4][0] for ai in infos if _ip_unroutable(ai[4][0])]
+
+
 def check_url(url: str) -> None:
-    host = urlparse(url).hostname or ""
+    host = (urlparse(url).hostname or "").lower()
+    if not host:
+        raise PolicyError(f"url tidak punya host: {url}")
     if host in _METADATA_HOSTS:
         raise PolicyError(f"cloud metadata endpoint blocked: {host}")
+    if _allow_private_net():
+        return
+    try:
+        ips = [str(ipaddress.ip_address(host))]
+    except ValueError:
+        ips = _private_ips(host)
+    blocked = [ip for ip in ips if _ip_unroutable(ip)]
+    if blocked:
+        raise PolicyError(
+            f"alamat jaringan privat/loopback diblokir: {blocked[0]} ({host}). "
+            "Set TGAGENT_ALLOW_PRIVATE_NET=1 di .env bila memang perlu."
+        )
 
 
 def audit(tool: str, args: dict, outcome: str, ms: int) -> None:
@@ -111,6 +151,8 @@ def audit(tool: str, args: dict, outcome: str, ms: int) -> None:
         "ms": ms,
     }
     try:
+        if not AUDIT.exists():
+            AUDIT.touch(mode=0o600)  # audit rows can contain command lines
         with AUDIT.open("a") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     except OSError:
