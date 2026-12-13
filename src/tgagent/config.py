@@ -67,10 +67,18 @@ class Settings:
             os.environ.setdefault("EXA_API_KEY", self.EXA_API_KEY)
         if self.OPENAI_BASE_URL:
             os.environ.setdefault("OPENAI_BASE_URL", self.OPENAI_BASE_URL)
+        # An unknown TIMEZONE used to raise here, and systemd restarted the
+        # bot on every failure: a full crash-loop from one typo. Warn and fall
+        # back instead; routines run in the fallback zone until .env is fixed.
         try:
             from zoneinfo import ZoneInfo
 
             ZoneInfo(self.TIMEZONE)
         except Exception:
-            raise ValueError(f"TIMEZONE tidak dikenal: {self.TIMEZONE}")
+            import logging
+
+            logging.getLogger("tgagent.config").warning(
+                "TIMEZONE '%s' tidak dikenal — pakai Asia/Jakarta supaya bot tetap "
+                "jalan. Perbaiki nilainya di ~/.tgagent/.env.", self.TIMEZONE)
+            self.TIMEZONE = "Asia/Jakarta"
         return self
