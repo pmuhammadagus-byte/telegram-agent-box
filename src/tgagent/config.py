@@ -5,6 +5,19 @@ from dotenv import load_dotenv
 
 from tgagent.paths import ENV
 
+
+
+def _harden_env(path: Path = ENV) -> None:
+    """.env holds every key; whoever wrote it (wizard, TUI, an editor) may have
+    left it group/world-readable. Tighten to 600 on every start."""
+    try:
+        if path.exists() and path.stat().st_mode & 0o077:
+            path.chmod(0o600)
+    except OSError:
+        pass  # not our file / read-only fs: doctor reports it
+
+
+_harden_env()
 load_dotenv(ENV)
 
 
