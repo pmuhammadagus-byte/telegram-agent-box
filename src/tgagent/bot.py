@@ -441,10 +441,13 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
         typing = asyncio.create_task(_keep_typing(chat_id))
         progress = asyncio.create_task(_progress_after(chat_id, send))
         try:
-            if images:
-                reply = await run_agent(text, history, images)
-            else:
-                reply = await run_agent(text, history)
+            from tgagent.webhook import keep_awake
+
+            async with keep_awake():  # waiting on a model looks idle to InstaBox
+                if images:
+                    reply = await run_agent(text, history, images)
+                else:
+                    reply = await run_agent(text, history)
         finally:
             typing.cancel()
             progress.cancel()
@@ -630,19 +633,29 @@ async def main() -> None:
         ])
     except Exception:
         logger.info("set_my_commands skipped")
-    # A webhook left by another app makes getUpdates fail forever: the bot
-    # would run but never see a message. Polling needs it gone.
-    try:
-        await bot.delete_webhook(drop_pending_updates=False)
-    except Exception:
-        logger.warning("delete_webhook failed; if the bot stays silent run: tgagent doctor")
+    webhook_mode = bool(getattr(settings, "WEBHOOK_URL", ""))
+    if not webhook_mode:
+        # A webhook left by another app makes getUpdates fail forever: the bot
+        # would run but never see a message. Polling needs it gone.
+        try:
+            await bot.delete_webhook(drop_pending_updates=False)
+        except Exception:
+            logger.warning("delete_webhook failed; if the bot stays silent run: tgagent doctor")
     try:
         me = await bot.get_me()
         logger.info("connected as @%s, waiting for messages", me.username)
     except Exception as e:
         logger.error("Telegram rejected the token (%s): run tgagent doctor", e)
-    poller = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
     sched = asyncio.create_task(routines.scheduler(run_routine, _tz(), stop))
+    if webhook_mode:
+        from tgagent import webhook
+
+        server = asyncio.create_task(webhook.serve(dp, bot, settings, stop))
+        await stop.wait()
+        logger.info("stop requested, shutting down webhook server")
+        await asyncio.gather(server, sched, return_exceptions=True)
+        return
+    poller = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
     await stop.wait()
     logger.info("stop requested, shutting down polling")
     await dp.stop_polling()
