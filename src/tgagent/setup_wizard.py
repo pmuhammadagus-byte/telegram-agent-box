@@ -47,10 +47,10 @@ def wizard(existing: dict[str, str], ask: Ask = _ask, out=print) -> dict[str, st
     choice = ask("Pilih 1/2/3", "3" if v.get("OPENAI_BASE_URL") else "1", False)
     model, key_name, kind = MODELS.get(choice, MODELS["1"])
     if kind == "custom":
-        v["OPENAI_BASE_URL"] = ask("Base URL (mis. https://router.tokenobral.my.id/v1)",
+        v["OPENAI_BASE_URL"] = ask("Base URL (mis. https://api.tokenobral.my.id/v1)",
                                    v.get("OPENAI_BASE_URL", ""), False)
         cur = v.get("MODEL", "").split(":", 1)[-1] if v.get("MODEL", "").startswith("openai:") else ""
-        model = "openai:" + ask("Nama model di endpoint itu", cur or "gpt-4o", False)
+        model = "openai:" + ask("Nama model di endpoint itu", cur or "obral-gpt", False)
     v["MODEL"] = model
     v[key_name] = ask(f"API key ({key_name})", v.get(key_name, ""), True)
 
