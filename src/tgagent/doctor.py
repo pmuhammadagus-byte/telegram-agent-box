@@ -244,7 +244,7 @@ def set_secret(name: str, ask=None, out=print) -> int:
     from tgagent import mcp
 
     if not re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", name or ""):
-        out("Nama secret harus HURUF_BESAR, mis. GITHUB_MCP_TOKEN")
+        out("Nama secret harus HURUF_BESAR, mis. MCP_GITHUB_TOKEN")
         return 2
     ask = ask or getpass.getpass
     try:

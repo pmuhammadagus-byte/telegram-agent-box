@@ -165,7 +165,8 @@ def _download(owner: str, repo: str, ref: str) -> bytes:
 
     url = f"https://api.github.com/repos/{owner}/{repo}/tarball" + (f"/{ref}" if ref else "")
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "tgagent"}
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GITHUB_MCP_TOKEN")
+    token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("MCP_GITHUB_TOKEN")
+             or os.environ.get("GITHUB_MCP_TOKEN"))
     if token:
         headers["Authorization"] = f"Bearer {token}"
     with httpx.Client(timeout=60, follow_redirects=True) as c:
