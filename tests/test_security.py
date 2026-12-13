@@ -51,11 +51,28 @@ def test_metadata_blocked(url):
 @pytest.mark.parametrize("url", [
     "http://192.168.1.10:8080/health",
     "http://10.0.0.5/",
+    "http://127.0.0.1:9222/",
     "http://localhost:3000/",
-    "https://example.com",
 ])
-def test_private_and_public_allowed(url):
-    policy.check_url(url)  # must not raise
+def test_private_and_loopback_blocked(url):
+    """SSRF guard: private/loopback targets are refused by default."""
+    with pytest.raises(policy.PolicyError):
+        policy.check_url(url)
+
+
+def test_private_allowed_with_optout(monkeypatch):
+    monkeypatch.setenv("TGAGENT_ALLOW_PRIVATE_NET", "1")
+    policy.check_url("http://localhost:3000/")
+    policy.check_url("http://192.168.1.10:8080/health")
+
+
+def test_public_allowed_and_dns_checked(monkeypatch):
+    policy.check_url("https://example.com")
+    # a hostname that resolves to loopback is blocked like a literal IP
+    monkeypatch.setattr(policy.socket, "getaddrinfo",
+                        lambda *a, **k: [(2, 1, 6, "", ("127.0.0.1", 0))])
+    with pytest.raises(policy.PolicyError):
+        policy.check_url("http://rebind.example/")
 
 
 async def test_web_fetch_blocks_metadata(_sandbox):

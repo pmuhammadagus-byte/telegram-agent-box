@@ -4,7 +4,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-184%20passed-brightgreen.svg)](#pengembangan)
+[![Tests](https://img.shields.io/badge/tests-207%20passed-brightgreen.svg)](#pengembangan)
 [![Tools](https://img.shields.io/badge/tools-49-blueviolet.svg)](#tool)
 [![aiogram](https://img.shields.io/badge/aiogram-3.x-2CA5E0.svg)](https://docs.aiogram.dev/)
 [![pydantic-ai](https://img.shields.io/badge/pydantic--ai-2.x-E92063.svg)](https://ai.pydantic.dev/)
@@ -163,7 +163,8 @@ Kalau keduanya kosong, pengirim pesan pertama otomatis jadi pemilik (perilaku
 lama), dan bot menulis peringatan di log saat start. Jangan biarkan bot hidup
 dalam kondisi ini.
 
-`/auth` dibatasi 5 kali salah per 15 menit per akun; setelah itu ditolak
+`/auth` dibatasi 5 kali salah per 15 menit per akun (tersimpan di database, jadi
+restart bot tidak me-reset batasnya); setelah itu ditolak
 sementara, termasuk kode yang benar. `/start`, `/help`, dan `/auth` boleh
 dipakai siapa saja; perintah lain dan pesan biasa hanya untuk pengguna yang
 diizinkan. Memori dan routine terpisah per pengguna.
@@ -182,10 +183,11 @@ Disimpan di `~/.tgagent/.env`. Isinya secret: amankan dengan `chmod 600 ~/.tgage
 | `OPENAI_BASE_URL` | — | endpoint OpenAI-compatible (mis. `https://api.tokenobral.my.id/v1`); pakai `MODEL=openai:<nama>` |
 | `ALLOWED_USER_IDS` | — | ID Telegram yang diizinkan, pisah koma |
 | `AUTH_CODE` | — | kode akses; user kirim `/auth <kode>` sekali lalu diingat |
-| `TIMEZONE` | `Asia/Jakarta` | zona waktu untuk routine |
+| `TIMEZONE` | `Asia/Jakarta` | zona waktu untuk routine (nilai tidak dikenal di-fallback ke Asia/Jakarta, tidak bikin crash) |
 | `SANDBOX_ROOT` | `~/tgagent-workspace` | folder kerja agent |
 | `WEB_SEARCH` | `duckduckgo` | `duckduckgo` atau `exa` |
 | `EXA_API_KEY` | — | wajib bila `WEB_SEARCH=exa` |
+| `TGAGENT_ALLOW_PRIVATE_NET` | — | `1` bila tool http/browser memang perlu menjangkau jaringan privat/loopback (default: diblokir, anti SSRF) |
 
 Isi folder `~/.tgagent`:
 
@@ -197,7 +199,8 @@ Isi folder `~/.tgagent`:
 ├── skills/       skill yang ditulis bot
 ├── mcp.json      server MCP (opsional)
 ├── lessons.md    pelajaran lintas sesi
-└── audit.log     catatan setiap tool-call
+├── bot.lock      lock satu-instance polling (409 Conflict)
+└── audit.log     catatan setiap tool-call (chmod 600)
 ```
 
 ### TUI
@@ -218,6 +221,10 @@ Isi folder `~/.tgagent`:
 
 `s` simpan ke `.env`, `r` jalankan bot di background (TUI tetap terbuka), `x` stop bot background,
 `q` keluar. Di tab Chat, `Esc` kembali ke shortcut dan `/reset` menghapus riwayat chat TUI.
+
+Perhatian: `r` di TUI memulai poller kedua kalau service sudah jalan — bot kini
+menolaknya dengan pesan `SystemExit` (lock single-instance), jadi tidak ada lagi
+409 Conflict; tapi tetap matikan yang satu dulu sebelum menyalakan yang lain.
 
 ## Konektor MCP — URL + token, langsung jalan
 
@@ -245,8 +252,9 @@ Setelah itu cukup minta biasa: "cari catatan rapat minggu lalu di Notion".
 
 | Perintah | Fungsi |
 |---|---|
-| `/mcp add <nama> <url> [token]` | tambah atau ganti konektor (token dikirim sebagai `Authorization: Bearer`) |
-| `/mcp add <nama> <url> <token> header=X-API-Key` | untuk server yang memakai header lain |
+| `/mcp add <nama> <url>` | tambah atau ganti konektor; kalau `MCP_<NAMA>_TOKEN` sudah ada di `~/.tgagent/.env`, otomatis dipakai |
+| `/mcp add <nama> <url> auth` | server yang butuh token (`Authorization: Bearer`); token dipasang dengan `tgagent secret MCP_<NAMA>_TOKEN` |
+| `/mcp add <nama> <url> header=X-API-Key` | untuk server yang memakai header lain |
 | `/mcp list` | daftar konektor |
 | `/mcp test <nama>` | cek koneksi + daftar tool |
 | `/mcp hapus <nama>` | hapus konektor beserta tokennya |
@@ -315,7 +323,9 @@ Asisten (v2):
 Metakognisi & pertumbuhan:
 - `science_research` — LLM kedua untuk riset sains/teknik mendalam
 - `learn` · `recall_lessons` — memori lintas sesi
-- `add_tool` — tulis tool baru saat jalan (self-growth, diload saat restart)
+- `add_tool` — tulis tool baru saat jalan (self-growth, diload saat restart);
+  hanya di chat langsung dan **wajib disetujui pemilik lewat tombol** — tool dinamis
+  berjalan di proses bot (di luar sandbox), jadi tidak boleh bisa dipicu konten web
 
 Contoh penggunaan:
 
@@ -339,10 +349,21 @@ Bot ini menjalankan perintah shell atas nama kamu. Pahami batasnya:
   web tetap berjalan.
 - Semua path tool di-resolve ke folder sandbox; keluar sandbox ditolak.
 - Denylist perintah destruktif (`rm -rf /`, `mkfs`, `git reset --hard`, …)
-  sebagai lapisan kedua.
-- `web_fetch` menolak endpoint metadata cloud (`169.254.169.254`) termasuk
-  lewat redirect. Alamat privat lain diizinkan.
-- Setiap tool-call ditulis ke `~/.tgagent/audit.log`.
+  sebagai lapisan kedua. Denylist **bukan** security boundary — varian seperti
+  `rm -rf ~/*` atau `find / -delete` bisa lolos; lapisan utama tetap sandbox
+  bwrap (hanya `SANDBOX_ROOT` yang bisa ditulis).
+- `web_fetch`, `http_request`, dan `browser_screenshot` menolak endpoint metadata
+  cloud (`169.254.169.254`) termasuk lewat redirect, plus alamat
+  privat/loopback/LAN dan hostname yang me-resolve ke sana (anti SSRF). Set
+  `TGAGENT_ALLOW_PRIVATE_NET=1` bila memang perlu; catatan: `bash` di sandbox
+  tetap punya akses jaringan penuh — guard ini hanya untuk tool http/browser.
+- Prompt agent menegaskan konten web adalah data, bukan perintah, dan `add_tool`
+  selalu butuh persetujuan pemilik lewat tombol (bukan cukup teks dari agent).
+- Satu instance bot per token: proses kedua keluar langsung (lock
+  `~/.tgagent/bot.lock`) alih-alih membuat semua `getUpdates` gagal 409 Conflict.
+- `TIMEZONE` salah tidak lagi membuat crash-loop: bot fallback ke Asia/Jakarta
+  dengan peringatan di log.
+- Setiap tool-call ditulis ke `~/.tgagent/audit.log` (chmod 600).
 - Agent diarahkan (lewat prompt) untuk minta konfirmasi sebelum hal yang tak
   bisa dibatalkan, tapi ini **bukan** pengaman di kode. Jangan arahkan sandbox
   ke folder yang tidak punya backup atau git.
@@ -379,7 +400,8 @@ Atau langsung dari repo: `pip install "git+https://github.com/pmuhammadagus-byte
 | Bot membalas "Maaf, model tidak menjawab" / "terjadi error: ..." | API key, `MODEL` atau base URL salah; `tgagent doctor` mengetes model langsung |
 | Bot membalas "Akses ditolak" | ID-mu belum di `ALLOWED_USER_IDS`, atau kirim `/auth <kode>` |
 | Tool `bash` tidak tersedia | pasang bubblewrap lalu restart bot |
-| Routine tidak jalan tepat waktu | cek `TIMEZONE`; scheduler mengecek tiap 30 detik |
+| Routine tidak jalan tepat waktu | cek `TIMEZONE` (nilai tidak dikenal di-fallback ke Asia/Jakarta, ada peringatan di log); scheduler mengecek tiap 30 detik |
+| `SystemExit: instansi lain sudah jalan` | memang benar: hanya satu bot boleh polling per token (lock `~/.tgagent/bot.lock`). Matikan yang lama — mis. `systemctl --user stop tgagent-bot` atau `x` di TUI — sebelum menyalakan yang lain |
 
 ## Pengembangan
 
@@ -388,7 +410,7 @@ git clone https://github.com/pmuhammadagus-byte/telegram-agent-box.git
 cd telegram-agent-box
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q                 # 184 test, tanpa API key
+pytest -q                 # 200+ test, tanpa API key
 python -m build --wheel
 ```
 

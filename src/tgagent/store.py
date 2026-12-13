@@ -86,6 +86,35 @@ def set_owner(uid: int, username: str) -> None:
         )
 
 
+def _auth_fails_table(c: sqlite3.Connection) -> None:
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS auth_fails("
+        " uid INTEGER NOT NULL, ts REAL NOT NULL)"
+    )
+
+
+def record_auth_fail(uid: int, now: float, window_s: float) -> None:
+    """One failed /auth attempt; rows outside the rate-limit window are pruned."""
+    with _conn() as c:
+        _auth_fails_table(c)
+        c.execute("DELETE FROM auth_fails WHERE ts < ?", (now - window_s,))
+        c.execute("INSERT INTO auth_fails(uid, ts) VALUES(?,?)", (uid, now))
+
+
+def count_auth_fails(uid: int, window_s: float, now: float) -> int:
+    with _conn() as c:
+        _auth_fails_table(c)
+        c.execute("DELETE FROM auth_fails WHERE ts < ?", (now - window_s,))
+        row = c.execute("SELECT COUNT(*) FROM auth_fails WHERE uid=?", (uid,)).fetchone()
+    return row[0] if row else 0
+
+
+def clear_auth_fails(uid: int) -> None:
+    with _conn() as c:
+        _auth_fails_table(c)
+        c.execute("DELETE FROM auth_fails WHERE uid=?", (uid,))
+
+
 def is_authed(uid: int) -> bool:
     with _conn() as c:
         c.execute("CREATE TABLE IF NOT EXISTS authed(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP)")

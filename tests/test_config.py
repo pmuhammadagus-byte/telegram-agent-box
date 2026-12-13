@@ -38,10 +38,25 @@ def test_exa_requires_key(monkeypatch):
         Settings()
 
 
+def test_bad_timezone_falls_back(monkeypatch):
+    """13 Dec incident: TIMEZONE=Jakarta crashed the bot on every restart."""
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("TIMEZONE", "Jakarta")
+    s = Settings()
+    assert s.TIMEZONE == "Asia/Jakarta"
+
+
+def test_good_timezone_kept(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("TIMEZONE", "Asia/Jakarta")
+    assert Settings().TIMEZONE == "Asia/Jakarta"
+
+
 def test_bad_search(monkeypatch):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("OPENAI_API_KEY", "k")
     monkeypatch.setenv("WEB_SEARCH", "google")
     with pytest.raises(ValueError, match="WEB_SEARCH"):
         Settings()
-

@@ -134,6 +134,8 @@ def add(name: str, url: str, token: str = "", header: str = "Authorization",
     servers that want a raw key header (e.g. X-API-Key) pass header="X-API-Key".
     auth: reference MCP_<NAME>_TOKEN without a token value, for a secret the
     owner sets on the machine (tgagent secret). The bot never passes a token.
+    Without auth, a MCP_<NAME>_TOKEN already present in ~/.tgagent/.env is
+    picked up too.
     """
     name = name.strip().lower().replace("-", "_")
     if not NAME_RE.match(name):
@@ -142,10 +144,10 @@ def add(name: str, url: str, token: str = "", header: str = "Authorization",
     if not url.startswith(("https://", "http://")):
         raise ValueError("URL harus diawali https:// atau http://")
     entry: dict = {"url": url}
-    if token or auth:
-        var = token_var(name)
-        if token:
-            set_env(var, token.strip())
+    var = token_var(name)
+    if token:
+        set_env(var, token.strip())
+    if token or auth or os.environ.get(var):
         value = f"Bearer ${{{var}}}" if header.lower() == "authorization" else f"${{{var}}}"
         entry["headers"] = {header: value}
     data = _read()
