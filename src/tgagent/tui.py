@@ -61,7 +61,7 @@ def _build_tools() -> list[tuple[str, list[tuple[str, str]]]]:
         ("File & shell", ["read_file", "write_file", "edit_file", "list_dir", "glob",
                           "grep", "symbols", "bash", "run_target"]),
         ("Git & testing", ["git_diff", "git_commit", "run_pytest"]),
-        ("Web & data", ["web_fetch", "web_search", "http_request", "json_query",
+        ("Web & data", ["web_fetch", "web_search", "http_request", "github_api", "json_query",
                         "code_stats"]),
         ("Analisis Python (AST)", ["python_ast", "python_check", "python_callgraph",
                                    "python_complexity", "python_imports", "python_security"]),

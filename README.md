@@ -134,7 +134,9 @@ kerjakan, verifikasi, lalu lapor.
   jalan di giliran itu. Klaim "sudah diperbaiki" tanpa edit yang berhasil, fungsi yang
   tidak muncul di file mana pun, "mau saya cek?" alih-alih mengecek, meminta token lewat
   chat, nama secret yang salah, "tidak ada" tanpa dicek, atau skill tiruan saat diminta
-  memasang dari GitHub: jawaban dikembalikan ke model dengan alasannya (maks 2 kali)
+  memasang dari GitHub, menyuruh kamu klik manual di GitHub padahal `github_api` bisa,
+  menyimpulkan dari panggilan api.github.com tanpa token, atau "tidak bisa" tanpa
+  menyebut status asli dari server: jawaban dikembalikan ke model dengan alasannya (maks 2 kali)
   supaya langkah yang kurang dikerjakan. Kalau model tetap bandel, nama secret dibetulkan
   dan catatan jujur ditambahkan.
 - **Konteks hidup** di setiap giliran: waktu, isi teratas workspace, konektor MCP yang
@@ -143,6 +145,15 @@ kerjakan, verifikasi, lalu lapor.
   pesan dibatasi 10 menit. Selama jalan, bot mengirim kabar berisi langkah yang sedang
   dikerjakan; kalau batas habis, bot melaporkan yang sudah selesai dan "lanjut"
   meneruskannya dari situ.
+- **Mengerjakan sendiri, bukan menyuruh.** Aksi GitHub yang tidak ada di konektor MCP
+  (Pages, settings, visibilitas, releases, Actions, webhook) dijalankan bot lewat
+  `github_api` dengan token GitHub di mesin (`MCP_GITHUB_TOKEN`; juga dibaca:
+  `GITHUB_TOKEN`, `GITHUB_MCP_TOKEN`). Token disisipkan di sisi bot dan tidak pernah
+  ditampilkan. DELETE, ubah visibilitas/nama/arsip repo, dan transfer menunggu tombol
+  persetujuanmu dulu. Kalau GitHub menolak, bot menyebut status dan alasan aslinya
+  (mis. 422: paket akun tidak mendukung Pages untuk repo private) plus jalan keluarnya.
+  `http_request` dan audit log kini jujur soal status: respons 4xx/5xx tercatat
+  `http 404` dsb., bukan `ok`.
 - **Tanpa belajar sendiri.** Bot tidak lagi menulis "pelajaran" (`lessons.md`) atau skill
   buatannya sendiri; keduanya terbukti menyimpan isi karangan. Pengetahuan baru masuk lewat
   skill asli dari GitHub dan memori yang kamu sampaikan. `AUTO_LEARN` di `.env` lama
@@ -355,7 +366,8 @@ File & shell:
 - `todo_read` · `todo_write` — rencana/todo persist per-chat, tahan konteks terpotong
 
 Web & data:
-- `web_fetch` · `web_search` · `http_request`
+- `web_fetch` · `web_search` · `http_request` (tanpa token)
+- `github_api` — GitHub REST dengan token pemilik; aksi tak bisa dibatalkan minta persetujuan
 - `json_query` · `code_stats`
 
 Python (semua AST / compile, tidak pernah mengeksekusi):

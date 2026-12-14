@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from functools import wraps
 
 import httpx
+from urllib.parse import urlparse
 
 from tgagent import policy, runtime
 
@@ -23,6 +24,22 @@ def _trim(s: str, limit: int = OUT_MAX) -> str:
     head = s[: limit // 2]
     tail = s[-(limit // 2) :]
     return f"{head}\n...<{len(s) - limit} chars trimmed>...\n{tail}"
+
+
+_STATUS = re.compile(r"^(?:ERROR: [^\n]*\n)?status=(\d{3})\b")
+
+
+def _outcome(out) -> str:
+    """What the audit log records: 'ok' only when the tool really succeeded.
+    A returned 'ERROR: ...' or an HTTP status outside 2xx/3xx is not ok, even
+    though the tool itself ran without raising."""
+    s = out if isinstance(out, str) else ""
+    m = _STATUS.match(s)
+    if m and not 200 <= int(m.group(1)) < 400:
+        return f"http {m.group(1)}"
+    if s.lstrip().startswith("ERROR"):
+        return "error: " + s.strip().splitlines()[0][7:].strip()[:200]
+    return "ok"
 
 
 def _logged(name: str):
@@ -39,7 +56,7 @@ def _logged(name: str):
                 turn.steps.append(f"{name} {hint[:40]}".strip())
             try:
                 out = await fn(**kwargs)
-                policy.audit(name, kwargs, "ok", int((time.monotonic() - t0) * 1000))
+                policy.audit(name, kwargs, _outcome(out), int((time.monotonic() - t0) * 1000))
                 return out
             except policy.PolicyError as e:
                 policy.audit(name, kwargs, f"blocked: {e}", int((time.monotonic() - t0) * 1000))
@@ -388,7 +405,145 @@ async def http_request(url: str, method: str = "GET", body: str = "") -> str:
             )
     except Exception as e:
         return f"ERROR: {type(e).__name__}: {e}"
-    return _trim(f"status={r.status_code}\n{r.text[:4000]}")
+    out = f"status={r.status_code}\n{r.text[:4000]}"
+    if r.status_code >= 400:
+        note = f"ERROR: HTTP {r.status_code} {r.reason_phrase}: permintaan GAGAL."
+        if (urlparse(url).hostname or "").lower() == "api.github.com":
+            note += (" http_request tidak mengirim token, jadi repo private terlihat 404."
+                     " Untuk GitHub pakai github_api (memakai token GitHub pemilik).")
+        out = note + "\n" + out
+    return _trim(out)
+
+
+# ---- GitHub REST, authenticated ------------------------------------------
+
+GITHUB_API = "https://api.github.com"
+# Token names the bot already uses for GitHub, in the order skills.py reads them.
+GITHUB_TOKEN_VARS = ("GITHUB_TOKEN", "MCP_GITHUB_TOKEN", "GITHUB_MCP_TOKEN")
+_GH_PATH = re.compile(r"^/[A-Za-z0-9_.\-/{}%,:+=&?~]*$")
+
+
+def github_token() -> tuple[str, str]:
+    """(variable name, token). Re-reads ~/.tgagent/.env so a token the owner
+    just set with `tgagent secret` works on the next message."""
+    from tgagent import mcp
+
+    mcp.load_env_file()
+    for var in GITHUB_TOKEN_VARS:
+        val = os.environ.get(var, "").strip()
+        if val:
+            return var, val
+    return "", ""
+
+
+def _gh_risky(method: str, path: str, data) -> str:
+    """Why this call needs the owner's yes, or '' when it does not."""
+    if method == "DELETE":
+        return "menghapus"
+    bare = path.split("?")[0].rstrip("/")
+    if method == "PATCH" and re.fullmatch(r"/repos/[^/]+/[^/]+", bare) and isinstance(data, dict):
+        if "private" in data or "visibility" in data:
+            vis = data.get("visibility") or ("private" if data.get("private") else "public")
+            return f"mengubah visibilitas repo menjadi {vis}"
+        if "archived" in data or "name" in data:
+            return "mengubah nama/arsip repo"
+    if method == "POST" and bare.endswith("/transfer"):
+        return "memindahkan repo"
+    return ""
+
+
+def _gh_hint(status: int, method: str, path: str, body: str, scopes: str,
+             accepted: str) -> str:
+    """The real reason behind a GitHub error, in words the owner can act on."""
+    low = body.lower()
+    if status == 401:
+        return ("token GitHub ditolak (salah atau kedaluwarsa). Pemilik ganti di mesin bot: "
+                "tgagent secret MCP_GITHUB_TOKEN.")
+    if status == 403 and ("rate limit" in low):
+        return "kena rate limit GitHub; coba lagi nanti."
+    if status in (403, 404) and "/pages" in path and ("plan" in low or "upgrade" in low):
+        return ("GitHub Pages untuk repo private butuh paket berbayar (Pro/Team). "
+                "Pilihan: jadikan repo public (minta persetujuan pemilik dulu), lalu aktifkan Pages.")
+    if status == 403:
+        need = f" Butuh izin: {accepted}." if accepted else ""
+        have = f" Izin token sekarang: {scopes}." if scopes else ""
+        return "token tidak punya izin untuk aksi ini." + need + have
+    if status == 404:
+        return ("tidak ditemukan: salah nama/path, atau token tidak punya akses ke repo itu "
+                "(fine-grained token harus mencakup repo tsb).")
+    if status == 422 and "/pages" in path and ("plan" in low or "private" in low or "upgrade" in low):
+        return ("GitHub Pages untuk repo private butuh paket berbayar (Pro/Team). "
+                "Pilihan: jadikan repo public (minta persetujuan pemilik dulu), lalu aktifkan Pages.")
+    if status == 422:
+        return "GitHub menolak isi permintaan (validasi); lihat pesan di body."
+    if status == 409:
+        return "konflik dengan keadaan repo sekarang (mis. sudah ada / repo kosong)."
+    return ""
+
+
+@_logged("github_api")
+async def github_api(method: str, path: str, body: str | dict | list = "") -> str:
+    """Panggil GitHub REST API (https://api.github.com) dengan token GitHub pemilik,
+    untuk aksi yang tidak ada di konektor MCP: Pages, settings repo, releases,
+    workflow, collaborator, dll. method: GET/POST/PUT/PATCH/DELETE. path: mis.
+    '/repos/owner/repo/pages'. body: JSON (string atau objek). Token disisipkan
+    di sini dan tidak pernah ditampilkan. DELETE dan perubahan visibilitas repo
+    minta persetujuan pemilik lewat tombol dulu. Hasil: status, alasan, body."""
+    method = (method or "GET").upper()
+    if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        return "ERROR: method harus GET/POST/PUT/PATCH/DELETE"
+    path = (path or "").strip()
+    if path.startswith(GITHUB_API):
+        path = path[len(GITHUB_API):]
+    if not path.startswith("/") or path.startswith("//") or "://" in path \
+            or "@" in path or not _GH_PATH.match(path) \
+            or httpx.URL(GITHUB_API + path).host != "api.github.com":
+        return "ERROR: path harus path API GitHub, mis. /repos/owner/repo/pages"
+    data = None
+    if isinstance(body, (dict, list)):
+        data = body
+    elif isinstance(body, str) and body.strip():
+        try:
+            data = json.loads(body)
+        except ValueError as e:
+            return f"ERROR: body bukan JSON yang valid: {e}"
+    var, token = github_token()
+    if not token:
+        return ("ERROR: token GitHub belum dipasang di mesin bot. Pemilik jalankan di mesin: "
+                "tgagent secret MCP_GITHUB_TOKEN (jangan kirim token lewat chat).")
+    why = _gh_risky(method, path, data)
+    if why:
+        turn = runtime.current.get()
+        if turn is None or turn.confirm is None:
+            return (f"ERROR: aksi ini {why}; butuh persetujuan pemilik lewat tombol di chat "
+                    "bot, tidak bisa dijalankan dari sini.")
+        preview = json.dumps(data, ensure_ascii=False)[:300] if data is not None else ""
+        if not await turn.confirm(f"GitHub: {method} {path} ({why}). Lanjutkan? {preview}"):
+            return "Pemilik menolak; tidak ada yang diubah di GitHub."
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "tgagent",
+               "X-GitHub-Api-Version": "2022-11-28", "Authorization": f"Bearer {token}"}
+    try:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as c:
+            r = await c.request(method, GITHUB_API + path, headers=headers,
+                                json=data if data is not None else None)
+    except Exception as e:
+        return f"ERROR: {type(e).__name__}: {str(e).replace(token, '***')}"
+    text = r.text.replace(token, "***")
+    scopes = r.headers.get("x-oauth-scopes", "")
+    accepted = (r.headers.get("x-accepted-github-permissions")
+                or r.headers.get("x-accepted-oauth-scopes", ""))
+    try:
+        msg = (r.json() or {}).get("message", "") if text.strip().startswith("{") else ""
+    except ValueError:
+        msg = ""
+    head = f"status={r.status_code} {r.reason_phrase}"
+    if r.status_code >= 400:
+        hint = _gh_hint(r.status_code, method, path, text, scopes, accepted)
+        reason = f"GitHub: {msg}" if msg else ""
+        line = "; ".join(x for x in (reason, f"Artinya: {hint}" if hint else "") if x)
+        return _trim(f"ERROR: GitHub menjawab {r.status_code} {r.reason_phrase}. {line}\n"
+                     f"{head}\n{text[:3000]}")
+    return _trim(f"{head}\n{text[:4000] or '(kosong)'}")
 
 
 @_logged("json_query")
@@ -843,7 +998,7 @@ ALL = [
     python_ast, python_check, python_callgraph, python_complexity,
     python_security, python_imports, add_tool,
     science_research,
-    bash, web_fetch, http_request, json_query, code_stats, git_diff, run_pytest,
+    bash, web_fetch, http_request, github_api, json_query, code_stats, git_diff, run_pytest,
     todo_read, todo_write, git_commit, regex_replace, run_target,
 ]
 

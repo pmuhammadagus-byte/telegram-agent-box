@@ -131,3 +131,44 @@ def test_new_code_the_user_asked_for_is_not_ungrounded():
     assert kinds(reply, prompt="buatkan script scraping link") == []
     labelled = "Usulan: bug di total() bisa ditangani dengan validateItems() dan safeSum()."
     assert kinds(labelled) == []
+
+
+# ---- doing instead of handing off (14 Dec: GitHub Pages) -------------------
+
+PAGES = "https://api.github.com/repos/o/toko-online/pages"
+
+
+def test_anonymous_github_404_is_not_the_answer():
+    calls = [ok("http_request", "ERROR: HTTP 404 Not Found\nstatus=404\n{}", url=PAGES)]
+    k = kinds("Repo toko-online tidak ditemukan.", calls, prompt="aktifkan pages toko-online")
+    assert "unauthenticated_github" in k
+    done = calls + [ok("github_api", "status=200 OK\n{}", method="GET", path="/repos/o/toko-online")]
+    assert "unauthenticated_github" not in kinds("Repo ada, private.", done)
+
+
+def test_manual_steps_for_the_owner_are_pushed_back():
+    reply = "Silakan buka Settings > Pages di GitHub lalu klik Save."
+    assert "manual_handoff" in kinds(reply, prompt="publish repo toko-online ke github pages")
+    # the owner asked HOW: explaining steps is the answer
+    assert kinds(reply, prompt="gimana cara aktifkan github pages?") == []
+    # tried with github_api and GitHub refused: explaining is honest
+    tried = [ok("github_api", "ERROR: GitHub menjawab 422 Unprocessable Entity.\nstatus=422",
+                method="POST", path="/repos/o/r/pages")]
+    assert "manual_handoff" not in kinds("GitHub menjawab 422; buka Settings > Billing untuk "
+                                         "upgrade.", tried, prompt="publish ke pages")
+
+
+def test_vague_cant_needs_the_real_status():
+    failed = [ok("github_api", "ERROR: GitHub menjawab 403 Forbidden.\nstatus=403",
+                 method="GET", path="/repos/o/r/hooks")]
+    assert "vague_failure" in kinds("Maaf, tidak bisa dari sini.", failed)
+    assert "vague_failure" not in kinds("GitHub menjawab 403: token tidak punya izin "
+                                        "webhooks=read.", failed)
+    assert "cant_untried" in kinds("Itu tidak bisa dilakukan dari sini.")
+
+
+def test_github_api_write_counts_as_a_change():
+    calls = [ok("github_api", "status=200 OK\n{}", method="PATCH", path="/repos/o/r")]
+    assert kinds("Deskripsi repo sudah diubah.", calls) == []
+    reads = [ok("github_api", "status=200 OK\n{}", method="GET", path="/repos/o/r")]
+    assert kinds("Deskripsi repo sudah diubah.", reads) == ["unverified_claim"]

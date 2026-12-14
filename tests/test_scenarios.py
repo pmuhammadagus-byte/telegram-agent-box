@@ -332,3 +332,126 @@ async def test_old_database_gains_turns_table(tmp_path, monkeypatch):
     assert store.history(1) == [("user", "lama")]
     store.add_turn(1, "[]")
     assert store.turns(1, 5) == ["[]"] and store.history(1) == [("user", "lama")]
+
+
+# ---- (5) "publish toko-online on GitHub Pages" (14 Dec) ---------------------
+# audit.log: http_request GET/POST api.github.com/.../pages without a token ->
+# 404 (private repo), then the bot told the owner to do it by hand in the UI.
+
+REPO = "/repos/pmuhammadagus-byte/toko-online"
+GH_TOKEN = "ghp_scenarioTOKEN_456"
+HANDOFF = ("Tidak bisa dari sini. Silakan buka Settings > Pages di GitHub, pilih branch main, "
+           "lalu klik Save secara manual.")
+PAGES_URL = "https://pmuhammadagus-byte.github.io/toko-online/"
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """A private repo on an account whose plan has no Pages for private repos."""
+    import httpx
+
+    monkeypatch.setenv("MCP_GITHUB_TOKEN", f"{GH_TOKEN}")
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setenv("TGAGENT_ALLOW_PRIVATE_NET", "1")  # no DNS in tests
+    gh = type("GH", (), {"private": True, "pages": False, "seen": []})()
+
+    def handler(req):
+        gh.seen.append((req.method, req.url.path, "authorization" in req.headers))
+        authed = req.headers.get("authorization") == f"Bearer {GH_TOKEN}"
+        if not authed and gh.private:
+            return httpx.Response(404, json={"message": "Not Found"})
+        if req.url.path == REPO and req.method == "PATCH":
+            gh.private = json.loads(req.content).get("private", gh.private)
+            return httpx.Response(200, json={"full_name": "pmuhammadagus-byte/toko-online",
+                                             "private": gh.private})
+        if req.url.path == REPO + "/pages" and req.method == "POST":
+            if gh.private:
+                return httpx.Response(422, json={
+                    "message": "Your current plan does not support GitHub Pages for this "
+                               "repository."})
+            gh.pages = True
+            return httpx.Response(201, json={"html_url": PAGES_URL, "status": None})
+        if req.url.path == REPO + "/pages" and req.method == "GET":
+            return httpx.Response(200 if gh.pages else 404,
+                                  json={"html_url": PAGES_URL} if gh.pages else
+                                  {"message": "Not Found"})
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    return gh
+
+
+ENABLE = ("github_api", {"method": "POST", "path": REPO + "/pages",
+                         "body": {"source": {"branch": "main", "path": "/"}}})
+
+
+async def test_pages_request_is_done_not_handed_to_the_owner(world, scripted, github):
+    script = Script(
+        # tonight's two moves: an anonymous call, then manual steps for the owner
+        ("http_request", {"url": "https://api.github.com" + REPO + "/pages", "method": "GET"}),
+        HANDOFF,
+        # pushed back: the authenticated call, GitHub's real answer, the way out
+        ENABLE,
+        ("github_api", {"method": "PATCH", "path": REPO, "body": {"private": False}}),
+        ENABLE,
+        f"GitHub Pages aktif: {PAGES_URL}\nGitHub awalnya menjawab 422: paket akun tidak "
+        "mendukung Pages untuk repo private. Setelah kamu setujui lewat tombol, repo dijadikan "
+        "public, lalu Pages diaktifkan dari branch main.",
+    )
+    scripted(script)
+    reply = await agent.run_agent("publish repo toko-online ke github pages", chat_id=CHAT)
+
+    pushback = script.feedback(2)
+    assert "TANPA token" in pushback and "github_api" in pushback and "manual" in pushback
+    first = script.tool_results(1)[-1].content
+    assert first.startswith("ERROR: HTTP 404") and "github_api" in first
+    refusal = script.tool_results(3)[-1].content
+    assert "422" in refusal and "does not support GitHub Pages" in refusal
+    assert "paket berbayar" in refusal
+
+    assert len(world.asked) == 1 and "visibilitas" in world.asked[0]   # owner's tap
+    assert not github.private and github.pages
+    assert github.seen[0] == ("GET", REPO + "/pages", False)   # http_request: no token
+    assert all(auth for _, _, auth in github.seen[1:])          # github_api: token
+    assert reply.startswith("GitHub Pages aktif") and "Catatan" not in reply
+
+    log = policy.AUDIT.read_text()
+    rows = [json.loads(x) for x in log.splitlines()]
+    assert [(r["tool"], r["outcome"]) for r in rows] == [
+        ("http_request", "http 404"), ("github_api", "http 422"),
+        ("github_api", "ok"), ("github_api", "ok")]
+    everything = log + reply + json.dumps([str(m) for m in script.seen])
+    assert GH_TOKEN not in everything
+
+
+async def test_pages_owner_says_no_to_public(world, scripted, github):
+    async def no(question):
+        world.asked.append(question)
+        return False
+
+    world.turn.confirm = no
+    script = Script(
+        ENABLE,
+        ("github_api", {"method": "PATCH", "path": REPO, "body": {"private": False}}),
+        "Pages belum aktif. GitHub menjawab 422: paket akun tidak mendukung Pages untuk repo "
+        "private. Kamu menolak menjadikan repo public, jadi tidak ada yang diubah. Pilihan: "
+        "upgrade paket GitHub, atau setujui repo dijadikan public.",
+    )
+    scripted(script)
+    reply = await agent.run_agent("publish repo toko-online ke github pages", chat_id=CHAT)
+    assert "menolak" in script.tool_results(2)[-1].content
+    assert github.private and not github.pages
+    assert ("PATCH", REPO, True) not in github.seen
+    assert reply.startswith("Pages belum aktif") and "Catatan" not in reply
+
+
+async def test_stubborn_handoff_is_marked(world, scripted, github):
+    script = Script(
+        ("http_request", {"url": "https://api.github.com" + REPO + "/pages", "method": "GET"}),
+        HANDOFF, repeat_last=True)
+    scripted(script)
+    reply = await agent.run_agent("publish repo toko-online ke github pages", chat_id=CHAT)
+    assert reply.startswith("Tidak bisa dari sini")
+    assert "dicek tanpa token GitHub" in reply and "belum dicoba lewat github_api" in reply

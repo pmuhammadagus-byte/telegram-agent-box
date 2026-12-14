@@ -104,6 +104,8 @@ def is_write(c: Call) -> bool:
         return c.output.startswith("edited")
     if c.name == "skill_install":
         return "dipasang" in c.output
+    if c.name == "github_api":
+        return str(c.args.get("method", "GET")).upper() != "GET"
     if c.name == "bash":
         return bool(_BASH_WRITE.search(str(c.args.get("command", ""))))
     return c.name in WRITE_TOOLS or any(f in c.name for f in _MCP_WRITE)
@@ -171,6 +173,37 @@ _COMMON = {"print", "len", "range", "open", "str", "int", "float", "dict", "list
            "type", "repr", "sum", "min", "max", "sorted", "isinstance", "input", "then",
            "catch", "error", "warn", "info", "debug", "push", "pop", "keys", "values",
            "items", "run", "exec", "eval", "test", "assert", "return", "if", "for", "while"}
+
+# Telling the owner to do by hand what a tool could do.
+_HANDOFF = re.compile(
+    r"\b(secara manual|manual(ly)? (lewat|di|via)|lakukan (sendiri|manual)|"
+    r"(buka|masuk ke|pergi ke)\s+(halaman\s+)?(settings|pengaturan|setelan)|"
+    r"settings\s*(>|→|->)|klik\s+(tombol\s+)?\w+|"
+    r"(di|lewat|melalui|via)\s+(ui|web|website|situs|dashboard)\s+github)", re.I)
+_HOWTO = re.compile(r"\b(cara(nya)?|gimana|bagaimana|langkah|tutorial|jelaskan|how)\b", re.I)
+_CANT = re.compile(
+    r"\b(tidak|tak|nggak|gak|belum)\s+(bisa|dapat|mampu)\s+(\w+\s+){0,3}?"
+    r"(dari sini|lewat sini|di sini|otomatis|lewat api|via api|lewat bot)|"
+    r"\b(di luar|bukan) (kemampuan|wewenang)ku\b|tidak punya akses", re.I)
+_HTTP_STATUS = re.compile(r"(?:status=|HTTP |menjawab )(\d{3})\b")
+_GITHUB_ACT = ("github_api",)
+_GITHUB_MENTION = re.compile(r"github|\brepo\b|pages", re.I)
+
+
+def _status(c: Call) -> int:
+    m = _HTTP_STATUS.search(c.output or "")
+    return int(m.group(1)) if m else 0
+
+
+def _gh_tool(c: Call) -> bool:
+    return c.name in _GITHUB_ACT or c.name.startswith("github_")
+
+
+def _unauth_github(c: Call) -> bool:
+    """An http_request/web_fetch to api.github.com: these never carry a token."""
+    return c.name in ("http_request", "web_fetch") and \
+        "api.github.com" in str(c.args.get("url", ""))
+
 
 _INSTALL_ASK = re.compile(r"\b(install|instal|pasang|pasangkan)\b", re.I)
 _SKILLISH = re.compile(r"\b(skill|skills|superpowers?|github)\b|\w/\w", re.I)
@@ -296,9 +329,49 @@ def check(reply: str, turn: list[Call], *, prompt: str = "", known: str = "",
         problems.append(Problem(
             "unchecked_missing",
             "Kamu menyimpulkan sesuatu tidak ada tanpa memeriksa apa pun di giliran ini. "
-            "Cek dulu dengan tool (list_dir/grep, web_fetch ke api.github.com, konektor "
-            "github, skill_list, mcp_list). 404 = salah nama atau private tanpa akses.",
+            "Cek dulu dengan tool (list_dir/grep, github_api atau konektor github, "
+            "skill_list, mcp_list). 404 = salah nama atau tidak ada akses.",
             "(Catatan: belum dicek dengan tool di giliran ini.)"))
+
+    gh_tried = any(_gh_tool(c) for c in turn)
+    anon = [c for c in turn if _unauth_github(c) and _status(c) in (401, 403, 404)]
+    if anon and not gh_tried:
+        problems.append(Problem(
+            "unauthenticated_github",
+            f"{summary(anon)} memanggil api.github.com TANPA token, jadi repo private "
+            f"selalu tampak {_status(anon[0])}. Ulangi dengan github_api (membawa token "
+            "GitHub pemilik) sebelum menyimpulkan apa pun.",
+            "(Catatan: dicek tanpa token GitHub; repo private memang tampak 404 tanpa token.)"))
+
+    howto = bool(_HOWTO.search(prompt or ""))
+    if _HANDOFF.search(reply) and not howto and not gh_tried and \
+            _GITHUB_MENTION.search(prompt + "\n" + reply):
+        problems.append(Problem(
+            "manual_handoff",
+            "Kamu menyuruh pemilik mengerjakannya manual di web/UI, padahal github_api bisa "
+            "melakukannya dengan token pemilik (Pages, settings, visibilitas, releases, dll). "
+            "Kerjakan sendiri dengan github_api. Kalau GitHub menolak, laporkan status dan "
+            "alasan aslinya lalu tawarkan jalan keluar yang bisa kamu jalankan.",
+            "(Catatan: ini belum dicoba lewat github_api.)"))
+
+    if _CANT.search(reply):
+        failed = [c for c in turn if _status(c) >= 400 or not c.ok]
+        codes = {str(_status(c)) for c in failed if _status(c)}
+        if not turn:
+            problems.append(Problem(
+                "cant_untried",
+                "Kamu bilang tidak bisa tanpa mencoba apa pun. Coba dulu dengan tool yang ada "
+                "(github_api, bash, konektor MCP, http_request), lalu laporkan hasil nyatanya.",
+                "(Catatan: belum dicoba dengan tool di giliran ini.)"))
+        elif codes and not any(code in reply for code in codes):
+            problems.append(Problem(
+                "vague_failure",
+                f"Kamu bilang tidak bisa, tapi tidak menyebut jawaban sebenarnya (status "
+                f"{', '.join(sorted(codes))}) dari {summary(failed)}. Laporkan status dan "
+                "alasan asli dari output tool, lalu tawarkan jalan keluar konkret yang bisa "
+                "kamu jalankan (dengan persetujuan bila perlu).",
+                f"(Catatan: server menjawab status {', '.join(sorted(codes))}; lihat alasannya "
+                "di output tool.)"))
 
     if install_request(prompt) and not any(c.name == "skill_install" for c in turn) \
             and any(c.ok and is_write(c) and _SKILL_FILE.search(_text(c.args)) for c in turn):
