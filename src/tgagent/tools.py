@@ -349,8 +349,15 @@ async def add_tool(name: str, code: str) -> str:
         _a._agent = None
     except Exception:
         pass
-    return f"tool '{name}' saved to {path}; available immediately (agent cache invalidated)"
+    # komposisi baru masuk sistem: jalankan siklus self-review
+    try:
+        from tgagent import self_review
 
+        notify = turn.send if turn is not None else None
+        self_review.on_event("tool_added", notify)
+    except Exception:
+        pass
+    return f"tool '{name}' saved to {path}; available immediately (agent cache invalidated)"
 
 
 
