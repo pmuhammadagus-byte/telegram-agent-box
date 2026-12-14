@@ -68,7 +68,7 @@ def _build_tools() -> list[tuple[str, list[tuple[str, str]]]]:
         ("Metakognisi & pertumbuhan", ["science_research", "learn", "recall_lessons",
                                        "add_tool", "todo_read", "todo_write", "regex_replace"]),
         ("Asisten: memori, skill, routine", ["remember", "forget", "list_memories",
-                                             "skill_list", "skill_read", "skill_write",
+                                             "skill_list", "skill_read", "skill_write", "skill_install",
                                              "routine_add", "routine_list", "routine_delete",
                                              "send_update"]),
         ("Coworker: file, tombol, sub-agent, MCP", ["send_file", "ask_choice", "view_image",
@@ -368,8 +368,8 @@ class AgentApp(App):
                 mitems += [ListItem(Label(f"{n:<16} {t}")) for n, t in rows] or [
                     ListItem(Label("(belum ada konektor)"))]
                 mitems.append(GroupItem("Tambah dari Telegram"))
-                for line in ["/mcp add notion https://mcp.notion.com/mcp <token>",
-                             "/mcp add crm https://crm.example.com/mcp <key> header=X-API-Key",
+                for line in ["/mcp add notion https://mcp.notion.com/mcp auth",
+                             "/mcp add crm https://crm.example.com/mcp header=X-API-Key",
                              "/mcp test <nama>    /mcp hapus <nama>"]:
                     mitems.append(ListItem(Label(line)))
                 yield ListView(*mitems, id="mcp-list")
@@ -641,6 +641,10 @@ def main() -> None:
 
         main_doctor()
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "secret":
+        from tgagent.doctor import set_secret
+
+        sys.exit(set_secret(sys.argv[2] if len(sys.argv) > 2 else ""))
     if len(sys.argv) > 1 and sys.argv[1] == "chat":
         main_chat()
         return

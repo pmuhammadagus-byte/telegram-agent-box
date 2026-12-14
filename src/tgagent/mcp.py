@@ -8,7 +8,7 @@ work). Tokens never go into that file: `add()` stores them in ~/.tgagent/.env
 Every server is loaded on its own, so one broken entry (missing token, bad
 URL) never hides the healthy ones, and nothing here can crash the bot.
 
-Use: from tgagent import mcp; mcp.add("notion", url, token); mcp.load_toolsets()
+Use: from tgagent import mcp; mcp.add("notion", url, auth=True); mcp.load_toolsets()
 """
 from __future__ import annotations
 
@@ -71,18 +71,23 @@ def _env_lines() -> list[str]:
 
 
 def load_env_file() -> None:
-    """Load ~/.tgagent/.env into os.environ (existing env wins).
+    """Load ~/.tgagent/.env into os.environ; the file wins for the keys it has.
 
-    Called before expanding ${...} references so tokens survive a restart
-    even when this module is imported before config.py runs load_dotenv.
-    Without this, a restarted sandbox silently lost every MCP token and
-    the bot concluded the connector/repo did not exist."""
+    Called on every turn (load_toolsets) and by /mcp test, so a token the
+    owner rotates in the file is used on the next message, without a restart.
+    With setdefault the stale value loaded at startup kept winning, so an
+    expired token stayed in use even after the file was fixed. Keys that are
+    not in the file (e.g. set by systemd/the host) are left alone."""
     for ln in _env_lines():
         ln = ln.strip()
         if not ln or ln.startswith("#") or "=" not in ln:
             continue
         key, _, value = ln.partition("=")
-        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        if key:
+            os.environ[key] = value.strip().strip("\"'")
 
 
 def _write_env(lines: list[str]) -> None:
@@ -121,13 +126,16 @@ def unset_env(key: str) -> None:
 
 # ---- add / remove -----------------------------------------------------------
 
-def add(name: str, url: str, token: str = "", header: str = "Authorization") -> str:
+def add(name: str, url: str, token: str = "", header: str = "Authorization",
+        auth: bool = False) -> str:
     """Register an HTTP/SSE MCP server. Returns a short status line.
 
     token: sent as "Bearer <token>" in `header` (Authorization by default). For
     servers that want a raw key header (e.g. X-API-Key) pass header="X-API-Key".
-    An empty token reuses MCP_<NAME>_TOKEN already present in ~/.tgagent/.env
-    (the recommended path: the token never travels through the chat).
+    auth: reference MCP_<NAME>_TOKEN without a token value, for a secret the
+    owner sets on the machine (tgagent secret). The bot never passes a token.
+    Without auth, a MCP_<NAME>_TOKEN already present in ~/.tgagent/.env is
+    picked up too.
     """
     name = name.strip().lower().replace("-", "_")
     if not NAME_RE.match(name):
@@ -139,7 +147,7 @@ def add(name: str, url: str, token: str = "", header: str = "Authorization") -> 
     var = token_var(name)
     if token:
         set_env(var, token.strip())
-    if token or os.environ.get(var):
+    if token or auth or os.environ.get(var):
         value = f"Bearer ${{{var}}}" if header.lower() == "authorization" else f"${{{var}}}"
         entry["headers"] = {header: value}
     data = _read()
@@ -147,6 +155,12 @@ def add(name: str, url: str, token: str = "", header: str = "Authorization") -> 
     data["mcpServers"][name] = entry
     _write(data)
     return f"{'updated' if existed else 'added'} {name}"
+
+
+def has_secret(name: str) -> bool:
+    """True when MCP_<NAME>_TOKEN is set (in .env or the environment)."""
+    load_env_file()
+    return bool(os.environ.get(token_var(name), "").strip())
 
 
 def remove(name: str) -> bool:
@@ -256,7 +270,53 @@ async def test(name: str) -> str:
         tools = await asyncio.wait_for(_list(), TEST_TIMEOUT_S)
     except Exception as exc:  # noqa: BLE001
         msg = str(exc) or type(exc).__name__
+        status = await _http_status(entry)
+        if status:
+            msg = f"HTTP {status}: {msg}"
         return f"ERROR: {name} gagal konek: {msg[:300]}{auth_hint(msg)}"
     names = [f"{name}_{t.name}" for t in tools]
     shown = ", ".join(names[:15]) + (f", +{len(names) - 15} lagi" if len(names) > 15 else "")
     return f"OK {name}: {len(names)} tools ({shown})"
+
+
+async def _http_status(entry: dict) -> str | None:
+    """Status code of one MCP initialize call, so a rejected token shows up as
+    401/403 instead of the client's generic "error response". Never raises."""
+    try:
+        import httpx
+
+        e = _expand(entry)
+        if "url" not in e:
+            return None
+        headers = {"Accept": "application/json, text/event-stream",
+                   "Content-Type": "application/json", **(e.get("headers") or {})}
+        body = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                           "clientInfo": {"name": "tgagent-doctor", "version": "1"}}}
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.post(e["url"], headers=headers, json=body)
+        if r.status_code < 400:
+            return None
+        # GitHub answers a malformed token with 400 + WWW-Authenticate invalid_token.
+        if "invalid_token" in r.headers.get("www-authenticate", ""):
+            return f"{r.status_code} invalid token"
+        return str(r.status_code)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def check_all(timeout_s: float = TEST_TIMEOUT_S) -> list[tuple[bool, str, str]]:
+    """(ok, label, detail) per configured connector, for `tgagent doctor`.
+    Token values never appear in the output."""
+    import asyncio
+
+    out: list[tuple[bool, str, str]] = []
+    for name, entry in servers().items():
+        if not isinstance(entry, dict) or entry.get("disabled"):
+            continue
+        try:
+            msg = await asyncio.wait_for(test(name), timeout_s + 5)
+        except Exception as exc:  # noqa: BLE001
+            msg = f"ERROR: {name} gagal konek: {type(exc).__name__}"
+        out.append((msg.startswith("OK"), f"MCP {name}", msg))
+    return out

@@ -188,12 +188,65 @@ async def run_checks(values: dict[str, str], with_model: bool = True) -> list[Ch
     checks = config_check(values)
     if not checks[0][0]:
         return checks
+    checks.append(env_perm_check())
     running, detail = bot_status()
     checks.append((running, "Proses bot", detail))
     checks += await telegram_checks(values["TELEGRAM_BOT_TOKEN"], running)
     if with_model:
         checks.append(await model_check())
+    checks += await mcp_checks()
     return checks
+
+
+def env_perm_check() -> Check:
+    try:
+        mode = paths.ENV.stat().st_mode & 0o777
+    except OSError:
+        return True, "File .env", "tidak ada"
+    if mode & 0o077:
+        return False, "File .env", f"izin {mode:o}, bisa dibaca user lain: chmod 600 {paths.ENV}"
+    return True, "File .env", "izin 600"
+
+
+async def mcp_checks() -> list[Check]:
+    """Each MCP connector: connects and lists tools, or says why not (expired
+    token -> update the secret in ~/.tgagent/.env, never in chat)."""
+    from tgagent import mcp
+
+    try:
+        return await mcp.check_all()
+    except Exception as e:  # noqa: BLE001
+        return [(False, "MCP", f"cek konektor gagal: {type(e).__name__}")]
+
+
+def set_secret(name: str, ask=None, out=print) -> int:
+    """`tgagent secret NAME`: type a token hidden, saved to ~/.tgagent/.env (600).
+    Never through chat, never in shell history. The bot reads it on its next
+    message (no restart needed for MCP tokens)."""
+    import getpass
+    import re
+
+    from tgagent import mcp
+
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", name or ""):
+        out("Nama secret harus HURUF_BESAR, mis. GITHUB_MCP_TOKEN")
+        return 2
+    ask = ask or getpass.getpass
+    try:
+        value = ask(f"Nilai {name} (tidak tampil saat diketik): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        out("\nDibatalkan, tidak ada yang diubah.")
+        return 1
+    if not value:
+        out("Kosong, tidak ada yang diubah.")
+        return 1
+    try:
+        mcp.set_env(name, value)
+    except ValueError as e:
+        out(f"Ditolak: {e}")
+        return 1
+    out(f"{name} disimpan di {paths.ENV} (chmod 600). Cek: tgagent doctor")
+    return 0
 
 
 def main_doctor() -> None:

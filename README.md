@@ -29,11 +29,11 @@ Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti reka
 | | |
 |---|---|
 | 🧠 **Ingat kamu** | preferensi & fakta disimpan, tidak perlu mengulang |
-| 📚 **Belajar** | prosedur yang berhasil ditulis jadi skill, dipakai lagi |
+| 📚 **Belajar** | prosedur yang berhasil ditulis jadi skill, dipakai lagi; pasang skill dari GitHub (`/skills install obra/superpowers`) |
 | ⏰ **Jalan sendiri** | "tiap hari jam 7" jadi routine yang mengirim hasil |
 | 💬 **Mengabari** | update progres saat tugas panjang |
-| 🛠️ **Bisa kerja beneran** | 49 tool: file, shell, git, test, web, analisa kode |
-| 🔌 **Konektor MCP** | `/mcp add <nama> <url> [token]`, tool server itu langsung bisa dipakai |
+| 🛠️ **Bisa kerja beneran** | 50 tool: file, shell, git, test, web, analisa kode |
+| 🔌 **Konektor MCP** | `/mcp add <nama> <url> auth` + `tgagent secret`, tool server itu langsung bisa dipakai |
 | 📎 **Kirim & terima file** | baca foto, PDF, DOCX, XLSX; kirim balik laporan, CSV, gambar |
 | 🔘 **Tombol pilihan** | keputusan cukup sekali tap |
 | 🔒 **Aman** | shell di sandbox bubblewrap, akses dibatasi ke ID-mu |
@@ -226,34 +226,51 @@ Perhatian: `r` di TUI memulai poller kedua kalau service sudah jalan — bot kin
 menolaknya dengan pesan `SystemExit` (lock single-instance), jadi tidak ada lagi
 409 Conflict; tapi tetap matikan yang satu dulu sebelum menyalakan yang lain.
 
+## Pasang skill dari GitHub
+
+Skill format `SKILL.md` (mis. [obra/superpowers](https://github.com/obra/superpowers))
+bisa dipasang langsung:
+
+```
+/skills install obra/superpowers
+/skills install owner/repo/skills/nama-skill
+/skills install https://github.com/owner/repo/tree/main/skills
+```
+
+Setiap folder berisi `SKILL.md` jadi satu skill di `~/.tgagent/skills/` (beserta file
+pendukungnya). Skill bernama sama tidak ditimpa kecuali ditambah `--ganti`.
+Bisa juga minta biasa ("pasang skill superpowers"): agent memakai `skill_install`
+dan meminta persetujuanmu lewat tombol dulu. `/skills hapus <nama>` untuk menghapus.
+
 ## Konektor MCP — URL + token, langsung jalan
 
 Server **MCP** apa pun (Notion, GitHub, Linear, Supabase, Cloudflare, server buatanmu)
 bisa disambung dari chat. Tool-nya langsung dipakai agent di pesan berikutnya,
 tanpa restart dan tanpa edit file.
 
-Cara terbaik (token tidak pernah lewat chat):
-
-1. Tulis `GITHUB_MCP_TOKEN=ghp_xxxx` di `~/.tgagent/.env` (chmod 600).
-2. `/mcp add github https://api.githubcopilot.com/mcp/` — bot mengambil
-   `MCP_GITHUB_TOKEN` dari `.env` dan mengetes koneksinya.
-
-Alternatif cepat:
+Token **tidak pernah lewat chat**. Pasang dulu di mesin bot (input tersembunyi,
+masuk `~/.tgagent/.env` dengan izin 600):
 
 ```
-/mcp add notion https://mcp.notion.com/mcp ntn_xxxxx
+tgagent secret MCP_NOTION_TOKEN
 ```
 
-Bot menyimpan konektor, **menghapus pesanmu yang berisi token** (kalau gagal
-menghapus, ia memberi peringatan supaya token itu segera diganti), lalu mengetes
+Lalu di Telegram:
+
+```
+/mcp add notion https://mcp.notion.com/mcp auth
+```
+
+Kalau token ikut ditempel di `/mcp add`, bot menolak, tidak menyimpannya,
+menghapus pesannya dan meminta token itu diganti. Bot menyimpan konektor, lalu mengetes
 koneksi dan membalas daftar tool-nya (`OK notion: 12 tools (notion_search, ...)`).
 Setelah itu cukup minta biasa: "cari catatan rapat minggu lalu di Notion".
 
 | Perintah | Fungsi |
 |---|---|
-| `/mcp add <nama> <url> [token]` | tambah atau ganti konektor (token dikirim sebagai `Authorization: Bearer`) |
-| `/mcp add <nama> <url>` | tanpa token: pakai `MCP_<NAMA>_TOKEN` yang sudah ada di `~/.tgagent/.env` — token tidak pernah lewat chat |
-| `/mcp add <nama> <url> <token> header=X-API-Key` | untuk server yang memakai header lain |
+| `/mcp add <nama> <url>` | tambah atau ganti konektor; kalau `MCP_<NAMA>_TOKEN` sudah ada di `~/.tgagent/.env`, otomatis dipakai |
+| `/mcp add <nama> <url> auth` | server yang butuh token (`Authorization: Bearer`); token dipasang dengan `tgagent secret MCP_<NAMA>_TOKEN` |
+| `/mcp add <nama> <url> header=X-API-Key` | untuk server yang memakai header lain |
 | `/mcp list` | daftar konektor |
 | `/mcp test <nama>` | cek koneksi + daftar tool |
 | `/mcp hapus <nama>` | hapus konektor beserta tokennya |

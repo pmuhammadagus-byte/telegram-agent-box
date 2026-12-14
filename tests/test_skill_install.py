@@ -1,0 +1,121 @@
+"""Installing SKILL.md skills from a GitHub repo tarball."""
+import io
+import tarfile
+
+import pytest
+
+from tgagent import paths, runtime, skills
+
+
+def _tarball(files: dict[str, str]) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(f"obra-superpowers-abc123/{name}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+REPO = {
+    "README.md": "# superpowers",
+    "skills/brainstorming/SKILL.md":
+        "---\nname: brainstorming\ndescription: \"Use before writing code\"\n---\n# Brainstorming\nAsk.",
+    "skills/systematic-debugging/SKILL.md":
+        "---\nname: Systematic Debugging\ndescription: >\n  Use when a bug\n  appears\n---\nSteps.",
+    "skills/systematic-debugging/root-cause.md": "trace back",
+    "skills/no-front/SKILL.md": "# Plain heading\nbody",
+    "../escape/SKILL.md": "---\nname: evil\ndescription: x\n---\n",
+}
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch, tmp_path):
+    monkeypatch.setattr(paths, "SKILLS_DIR", tmp_path)
+    seen = []
+
+    def fake(owner, repo, ref):
+        seen.append((owner, repo, ref))
+        return _tarball(REPO)
+
+    monkeypatch.setattr(skills, "_download", fake)
+    return seen
+
+
+@pytest.mark.parametrize("src,want", [
+    ("obra/superpowers", ("obra", "superpowers", "", "")),
+    ("obra/superpowers/skills/brainstorming", ("obra", "superpowers", "", "skills/brainstorming")),
+    ("https://github.com/obra/superpowers", ("obra", "superpowers", "", "")),
+    ("https://github.com/obra/superpowers/tree/main/skills", ("obra", "superpowers", "main", "skills")),
+    ("obra/superpowers@v4.0.0", ("obra", "superpowers", "v4.0.0", "")),
+])
+def test_parse_source(src, want):
+    assert skills.parse_source(src) == want
+
+
+def test_install_whole_repo(tmp_path):
+    res = dict(skills.install("obra/superpowers"))
+    assert res == {"brainstorming": "dipasang", "systematic-debugging": "dipasang",
+                   "no-front": "dipasang"}
+    idx = dict(skills.index())
+    assert idx["brainstorming"] == "Use before writing code"
+    assert idx["systematic-debugging"] == "Use when a bug appears"
+    assert idx["no-front"] == "Plain heading"
+    text = skills.read("systematic-debugging")
+    assert "root-cause.md" in text
+    assert skills.read("systematic-debugging", "root-cause.md") == "trace back"
+    assert "evil" not in idx and not (tmp_path.parent / "escape").exists()
+    assert (tmp_path / "brainstorming" / ".source").read_text().startswith("github:obra/superpowers")
+
+
+def test_install_subdir_and_no_overwrite():
+    assert skills.install("obra/superpowers/skills/brainstorming") == [("brainstorming", "dipasang")]
+    assert skills.install("obra/superpowers/skills/brainstorming") == [("brainstorming", "dilewati (sudah ada)")]
+    assert skills.install("obra/superpowers/skills/brainstorming", overwrite=True) == [("brainstorming", "dipasang")]
+
+
+def test_read_file_cannot_escape(tmp_path):
+    skills.install("obra/superpowers")
+    with pytest.raises(FileNotFoundError):
+        skills.read("brainstorming", "../systematic-debugging/root-cause.md/../../../x")
+
+
+def test_no_skill_found():
+    with pytest.raises(FileNotFoundError):
+        skills.fetch("obra/superpowers/docs")
+
+
+def test_delete_removes_folder(tmp_path):
+    skills.install("obra/superpowers")
+    assert skills.delete("systematic-debugging")
+    assert not (tmp_path / "systematic-debugging").exists()
+
+
+@pytest.mark.asyncio
+async def test_tool_needs_owner_approval(tmp_path):
+    from tgagent import assistant_tools as at
+
+    tok = runtime.current.set(None)
+    out = await at.skill_install(source="obra/superpowers")
+    runtime.current.reset(tok)
+    assert out.startswith("ERROR") and skills.index() == []
+
+    asked = []
+
+    async def deny(q):
+        asked.append(q)
+        return False
+
+    tok = runtime.current.set(runtime.Turn(1, 2, None, confirm=deny))
+    out = await at.skill_install(source="obra/superpowers")
+    runtime.current.reset(tok)
+    assert "menolak" in out and skills.index() == [] and "brainstorming" in asked[0]
+
+    async def allow(q):
+        return True
+
+    tok = runtime.current.set(runtime.Turn(1, 2, None, confirm=allow))
+    out = await at.skill_install(source="obra/superpowers")
+    runtime.current.reset(tok)
+    assert "brainstorming: dipasang" in out
