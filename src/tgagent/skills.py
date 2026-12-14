@@ -1,4 +1,7 @@
-"""Skills: how-to notes the agent writes for itself and reuses.
+"""Skills: SKILL.md packages installed from GitHub (or by the owner) and reused.
+
+The agent never writes skills itself; it installs real ones (skill_install,
+/skills install) and reads them (skill_read).
 
 Each skill is ~/.tgagent/skills/<name>/SKILL.md with a small header:
 
@@ -65,20 +68,6 @@ def _parse(text: str) -> tuple[str, str]:
     return " ".join(meta.get("description", "").split()), body
 
 
-def write(name: str, description: str, body: str) -> Path:
-    name = _check(name)
-    description = " ".join(description.split())[:200]
-    if not description:
-        raise ValueError("description wajib diisi (kapan skill ini dipakai)")
-    if len(body) > MAX_BODY:
-        raise ValueError(f"isi skill terlalu panjang (maks {MAX_BODY} karakter)")
-    d = _dir() / name
-    d.mkdir(parents=True, exist_ok=True)
-    f = d / "SKILL.md"
-    f.write_text(f"---\nname: {name}\ndescription: {description}\n---\n{body.strip()}\n")
-    return f
-
-
 def files(name: str) -> list[str]:
     """Extra files shipped with a skill (installed skills often have some)."""
     d = _dir() / _check(name)
@@ -143,12 +132,24 @@ class Package:
     description: str
     path: str  # folder inside the repo
     files: dict[str, bytes] = field(default_factory=dict)
+    repo: str = ""  # owner/repo it really came from (after name matching)
+
+
+class RepoNotFound(FileNotFoundError):
+    def __init__(self, msg: str, suggestion: str = ""):
+        super().__init__(msg)
+        self.suggestion = suggestion
 
 
 def parse_source(source: str) -> tuple[str, str, str, str]:
     """'obra/superpowers', 'owner/repo/sub/dir', 'owner/repo@ref' or a
-    github.com URL (…/tree/<ref>/<dir>) -> (owner, repo, ref, subdir)."""
-    m = _SRC_RE.match(source.strip())
+    github.com URL (…/tree/<ref>/<dir>) -> (owner, repo, ref, subdir).
+    Spoken forms like 'obra superpower' are read as owner/repo."""
+    source = source.strip()
+    words = source.split()
+    if "/" not in source and len(words) == 2:
+        source = "/".join(words)
+    m = _SRC_RE.match(source)
     if not m:
         raise ValueError("sumber skill: owner/repo, owner/repo/folder, atau URL github.com")
     owner, repo, ref, tree_ref, sub = m.groups()
@@ -205,9 +206,9 @@ def _download(owner: str, repo: str, ref: str) -> bytes:
                 hint = _suggest(repo, _owner_repos(c, owner, headers))
                 tip = (f" Mungkin maksudnya: {owner}/{hint} ?"
                        f" Coba: /skills install {owner}/{hint}") if hint else ""
-                raise FileNotFoundError(
+                raise RepoNotFound(
                     f"repo {owner}/{repo}{'@' + ref if ref else ''} tidak ditemukan di GitHub "
-                    "(404: salah nama, atau private tanpa akses)." + tip)
+                    "(404: salah nama, atau private tanpa akses)." + tip, hint)
             if r.status_code in (401, 403):
                 raise PermissionError(f"GitHub menolak ({r.status_code}): rate limit atau token")
             r.raise_for_status()
@@ -223,7 +224,15 @@ def fetch(source: str) -> list[Package]:
     """Download a GitHub repo and return every skill folder (one SKILL.md
     each) under the requested subdir. Nothing is written yet."""
     owner, repo, ref, sub = parse_source(source)
-    raw = _download(owner, repo, ref)
+    try:
+        raw = _download(owner, repo, ref)
+    except RepoNotFound as exc:
+        # "obra/superpower" -> obra/superpowers: one close match by the same
+        # owner is taken (the owner still approves the exact source shown).
+        if not exc.suggestion:
+            raise
+        repo = exc.suggestion
+        raw = _download(owner, repo, ref)
     entries: dict[str, tarfile.TarInfo] = {}
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tar:
         for mem in tar.getmembers():
@@ -271,6 +280,7 @@ def fetch(source: str) -> list[Package]:
         where = f"{owner}/{repo}" + (f"/{sub}" if sub else "")
         raise FileNotFoundError(f"tidak ada SKILL.md di {where}")
     for p in pkgs:
+        p.repo = f"{owner}/{repo}"
         p.files.setdefault(SOURCE_FILE, f"github:{owner}/{repo}{'@' + ref if ref else ''}"
                            f"/{p.path}\n".encode())
     return pkgs

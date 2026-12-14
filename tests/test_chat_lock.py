@@ -16,8 +16,9 @@ async def test_same_chat_messages_are_serialized(monkeypatch):
     monkeypatch.setattr(store, "add", lambda cid, role, c: added.append((role, c)))
     seen = []
 
-    async def fake_run(prompt, history):
-        seen.append(list(history))
+    async def fake_run(prompt, history=None, images=None, chat_id=None, **kw):
+        # the agent loads the chat's history itself, inside the chat lock
+        seen.append(list(store.history(chat_id)))
         await asyncio.sleep(0.02)  # overlap window if no lock
         return f"reply:{prompt}"
 

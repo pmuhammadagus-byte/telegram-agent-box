@@ -1,21 +1,22 @@
+from pydantic_ai.messages import ModelResponse, TextPart
+
 import tgagent.agent as agent_mod
 from tgagent.agent import _split, _to_msgs, run_agent
 
 
-async def test_run_agent_uses_agent(monkeypatch):
-    class FakeResult:
-        output = "hi there"
+async def test_run_agent_returns_model_answer(scripted):
+    seen = []
 
-    class FakeAgent:
-        async def run(self, prompt, **kw):
-            # The user's message is the prompt; context goes in as instructions.
-            assert prompt == "hello"
-            assert "hello" not in kw["instructions"]
-            assert kw["message_history"] == []
-            return FakeResult()
+    def model(messages, info):
+        seen.append(messages)
+        return ModelResponse(parts=[TextPart("hi there")])
 
-    monkeypatch.setattr(agent_mod, "_agent", FakeAgent())
+    scripted(model)
     assert await run_agent("hello") == "hi there"
+    last = seen[0][-1]
+    # the user's message is the prompt; the turn context rides as instructions
+    assert last.parts[-1].content == "hello"
+    assert "hello" not in last.instructions
 
 
 def test_split_long_text():
@@ -24,17 +25,23 @@ def test_split_long_text():
     assert all(len(c) <= 4000 for c in chunks)
 
 
-async def test_run_agent_falls_back_on_error(monkeypatch):
-    class Boom:
-        async def run(self, *a, **kw):
-            raise RuntimeError("llm down")
+async def test_run_agent_falls_back_on_error(scripted):
+    def boom(messages, info):
+        raise RuntimeError("llm down")
 
-    monkeypatch.setattr(agent_mod, "_agent", Boom())
+    scripted(boom)
     out = await run_agent("hi")
-    assert "error" in out.lower()
+    assert "error" in out.lower() and "tgagent doctor" in out
 
 
 def test_history_converted():
     msgs = _to_msgs([("user", "a"), ("assistant", "b")])
     assert len(msgs) == 2
     assert [m.kind for m in msgs] == ["request", "response"]
+
+
+def test_no_model_name_in_core():
+    import re
+
+    src = open(agent_mod.__file__).read()
+    assert not re.search(r"gpt-|claude|sonnet|hy4", src, re.I)

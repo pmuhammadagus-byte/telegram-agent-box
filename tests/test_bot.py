@@ -268,7 +268,7 @@ async def test_message_sets_runtime_turn(monkeypatch):
 
     seen = {}
 
-    async def fake_agent(prompt, history):
+    async def fake_agent(prompt, history=None, images=None, **kw):
         t = runtime.get()
         seen["ids"] = (t.chat_id, t.user_id)
         await t.send("progres")
@@ -312,7 +312,9 @@ async def test_run_routine_posts_result(monkeypatch):
         async def send_message(self, chat_id, text):
             sent.append((chat_id, text))
 
-    async def fake_agent(prompt, history):
+    async def fake_agent(prompt, history=None, images=None, **kw):
+        # fresh start, but the routine's turn is kept in the chat transcript
+        assert kw == {"chat_id": 55, "use_history": False}
         assert prompt.startswith("[ROUTINE #3")
         assert runtime.get().user_id == 7
         return "3 berita AI hari ini"

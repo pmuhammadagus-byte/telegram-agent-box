@@ -7,7 +7,6 @@ context was sent as the LAST user message, after the real question.
 import os
 
 import pytest
-from pydantic_ai import Agent
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -23,8 +22,8 @@ def _capture(monkeypatch, reply="jawaban"):
         seen.append(messages)
         return ModelResponse(parts=[TextPart(reply)])
 
-    monkeypatch.setattr(agent_mod, "_agent", Agent(
-        FunctionModel(model), instructions=agent_mod.SYSTEM_PROMPT.format(science="")))
+    monkeypatch.setattr(agent_mod, "_agent", None)
+    agent_mod.build(model=FunctionModel(model))
     return seen
 
 
@@ -35,7 +34,7 @@ async def test_model_gets_instructions_and_question_last(monkeypatch, history):
     assert out == "jawaban"
     last = seen[0][-1]
     assert last.parts[-1].content == "berapa issue di repo saya?"
-    assert "asisten engineer senior" in last.instructions
+    assert "engineer senior" in last.instructions
     assert "pmuhammadagus-byte" in last.instructions
     users = [p.content for m in seen[0] for p in m.parts if p.part_kind == "user-prompt"]
     assert users == [u for r, u in history if r == "user"] + ["berapa issue di repo saya?"]
@@ -69,6 +68,20 @@ def test_prompt_has_no_internal_model_names():
 
 
 def test_prompt_forbids_faking_github_skills():
-    from tgagent import agent, assistant_tools
-    assert "jangan pernah mengarang" in agent.SYSTEM_PROMPT
-    assert "skill_install" in assistant_tools.skill_write.__doc__
+    from tgagent import agent
+    low = agent.SYSTEM_PROMPT.lower()
+    assert "skill_install" in low and "tidak membuat skill sendiri" in low
+    for gone in ("skill_write", "learn:", "recall_lessons", "pelajaran", "lessons"):
+        assert gone not in low and gone not in agent.CONTEXT.lower()
+
+
+def test_old_lessons_file_is_never_shown(tmp_path, monkeypatch):
+    """lessons.md written by the old auto-learn held junk; even with
+    AUTO_LEARN=1 in an old .env it must not reach the model any more."""
+    from tgagent import agent, paths
+    from tgagent.config import Settings
+    monkeypatch.setenv("AUTO_LEARN", "1")
+    monkeypatch.setattr(paths, "HOME", tmp_path)
+    (tmp_path / "lessons.md").write_text("- showOrder() ada di app.js\n")
+    ctx = agent._context(Settings(validate=False))
+    assert "showOrder" not in ctx and "PELAJARAN" not in ctx

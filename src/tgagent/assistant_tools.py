@@ -74,22 +74,13 @@ async def skill_install(source: str, overwrite: bool = False) -> str:
     except (ValueError, FileNotFoundError, PermissionError) as exc:
         return f"ERROR: {exc}"
     names = ", ".join(p.name for p in pkgs)
-    ok = await turn.confirm(f"Pasang {len(pkgs)} skill dari {source}? {names[:600]}")
+    origin = pkgs[0].repo or source
+    ok = await turn.confirm(f"Pasang {len(pkgs)} skill dari {origin}? {names[:600]}")
     if not ok:
         return "Pemilik menolak; skill tidak dipasang."
     res = skills.save(pkgs, overwrite)
-    return "\n".join(f"{n}: {s}" for n, s in res)
-
-
-@_logged("skill_write")
-async def skill_write(name: str, description: str, body: str) -> str:
-    """Buat/perbarui skill: langkah kerja yang terbukti berhasil, supaya lain kali
-    langsung dipakai. name: huruf kecil-dan-strip. description: kapan dipakai.
-    body: langkah bernomor, perintah persis, jebakan yang ditemui.
-    BUKAN untuk skill dari GitHub/pihak lain (mis. obra/superpowers): pakai
-    skill_install, jangan menulis tiruannya sendiri."""
-    f = skills.write(name, description, body)
-    return f"skill saved: {f.parent.name}"
+    head = f"sumber: {origin}" + (f" (dicocokkan dari '{source}')" if origin != source else "")
+    return head + "\n" + "\n".join(f"{n}: {s}" for n, s in res)
 
 
 @_logged("routine_add")
@@ -138,7 +129,7 @@ async def send_update(text: str) -> str:
 
 ALL = [
     remember, forget, list_memories,
-    skill_list, skill_read, skill_write, skill_install,
+    skill_list, skill_read, skill_install,
     routine_add, routine_list, routine_delete,
     send_update,
 ]

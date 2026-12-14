@@ -61,14 +61,14 @@ def _build_tools() -> list[tuple[str, list[tuple[str, str]]]]:
         ("File & shell", ["read_file", "write_file", "edit_file", "list_dir", "glob",
                           "grep", "symbols", "bash", "run_target"]),
         ("Git & testing", ["git_diff", "git_commit", "run_pytest"]),
-        ("Web & data", ["web_fetch", "web_search", "http_request", "json_query",
+        ("Web & data", ["web_fetch", "web_search", "http_request", "github_api", "json_query",
                         "code_stats"]),
         ("Analisis Python (AST)", ["python_ast", "python_check", "python_callgraph",
                                    "python_complexity", "python_imports", "python_security"]),
-        ("Metakognisi & pertumbuhan", ["science_research", "learn", "recall_lessons",
+        ("Metakognisi & pertumbuhan", ["science_research",
                                        "add_tool", "todo_read", "todo_write", "regex_replace"]),
         ("Asisten: memori, skill, routine", ["remember", "forget", "list_memories",
-                                             "skill_list", "skill_read", "skill_write", "skill_install",
+                                             "skill_list", "skill_read", "skill_install",
                                              "routine_add", "routine_list", "routine_delete",
                                              "send_update"]),
         ("Coworker: file, tombol, sub-agent, MCP", ["send_file", "ask_choice", "view_image",
@@ -336,7 +336,7 @@ class AgentApp(App):
                     for title, num, sub in [
                         ("TOOLS", str(n_tools), "bawaan + dinamis"),
                         ("MCP", str(len(_mcp_rows())), "konektor"),
-                        ("SKILL", str(_skill_count()), "ditulis bot"),
+                        ("SKILL", str(_skill_count()), "terpasang"),
                     ]:
                         with Vertical(classes="card"):
                             yield Static(title, classes="card-title")

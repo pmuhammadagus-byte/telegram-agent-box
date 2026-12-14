@@ -93,20 +93,28 @@ def startup_warnings(s) -> list[str]:
     return []
 
 
-async def _progress_after(chat_id: int, send, delay_s: float = 60) -> None:
-    """One honest progress note on long runs, so a slow model never looks
-    like a dead bot (the 5-minute silence from the 13 Dec test)."""
-    from tgagent.agent import AGENT_TIMEOUT_S
+async def _progress_after(chat_id: int, send, delay_s: float = 60, every_s: float = 150,
+                          max_notes: int = 3) -> None:
+    """Honest progress on long runs, naming the steps actually taken, so a slow
+    turn never looks like a dead bot (the 5-minute silence from the 13 Dec test)."""
+    from tgagent.agent import WORST_CASE_S
 
     await asyncio.sleep(delay_s)
-    try:
-        # run_agent tries once, then once more without history: worst case
-        # 2 x AGENT_TIMEOUT_S before the honest failure message.
-        await send("Masih dikerjakan, model sedang lambat. Kalau sampai "
-                   f"{2 * AGENT_TIMEOUT_S // 60} menit belum ada hasil, "
-                   "saya laporkan penyebabnya.")
-    except Exception:
-        pass
+    shown = 0
+    for _ in range(max_notes):
+        turn = runtime.current.get()
+        steps = list(turn.steps) if turn else []
+        new = steps[shown:]
+        shown = len(steps)
+        try:
+            if new:
+                await send("Masih dikerjakan. Langkah terakhir: " + ", ".join(new[-5:]))
+            else:
+                await send("Masih dikerjakan, model sedang berpikir/lambat. Batas satu pesan "
+                           f"{WORST_CASE_S // 60} menit; lewat itu saya laporkan yang sudah selesai.")
+        except Exception:
+            pass
+        await asyncio.sleep(every_s)
 
 
 async def _keep_typing(chat_id: int) -> None:
@@ -148,7 +156,7 @@ async def cmd_start(message: Message) -> None:
         f"dalam workspace <code>{settings.SANDBOX_ROOT}</code>.\n\n"
         "Sampaikan tujuannya — debugging, refactor, menulis kode, membaca "
         "repositori, atau menjalankan tes — dan saya kerjakan langsung.\n\n"
-        "Saya ingat preferensimu, menulis skill dari pekerjaan yang berhasil, "
+        "Saya ingat preferensimu, memakai skill yang kamu pasang dari GitHub, "
         "dan bisa menjalankan tugas terjadwal (\"rangkum berita AI tiap jam 7\").\n\n"
         "Kirim foto atau dokumen (PDF, DOCX, XLSX) juga bisa saya baca.\n\n"
         "/mcp sambungkan konektor MCP (token lewat tgagent secret, bukan chat)\n"
@@ -424,7 +432,8 @@ async def run_routine(r: "routines.Routine") -> None:
         prompt = f"[ROUTINE #{r.id}, dijalankan otomatis sesuai jadwal] {r.prompt}"
         token = runtime.current.set(_turn(r.chat_id, r.uid, send))
         try:
-            reply = await run_agent(prompt, [])
+            # a routine starts fresh, but its turn joins the chat transcript
+            reply = await run_agent(prompt, chat_id=r.chat_id, use_history=False)
         finally:
             runtime.current.reset(token)
         store.add(r.chat_id, "user", prompt)
@@ -435,19 +444,18 @@ async def run_routine(r: "routines.Routine") -> None:
 async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> None:
     """Run one user turn: history, agent, store, reply. Shared by text, files and buttons."""
     async with _chat_lock(chat_id):
-        history = store.history(chat_id)
+        # History is the chat's transcript (tool calls and results included),
+        # loaded inside run_agent; the text log stays for /reset and the TUI.
         store.add(chat_id, "user", text)
         token = runtime.current.set(_turn(chat_id, user_id, send))
         typing = asyncio.create_task(_keep_typing(chat_id))
+        # created after the turn is set, so the task sees the turn's steps
         progress = asyncio.create_task(_progress_after(chat_id, send))
         try:
             from tgagent.webhook import keep_awake
 
             async with keep_awake():  # waiting on a model looks idle to InstaBox
-                if images:
-                    reply = await run_agent(text, history, images)
-                else:
-                    reply = await run_agent(text, history)
+                reply = await run_agent(text, images=images, chat_id=chat_id)
         finally:
             typing.cancel()
             progress.cancel()
@@ -626,7 +634,7 @@ async def main() -> None:
         await bot.set_my_commands([
             BotCommand(command="mcp", description="Konektor MCP: tambah, tes, hapus"),
             BotCommand(command="memory", description="Yang saya ingat tentangmu"),
-            BotCommand(command="skills", description="Skill yang sudah saya tulis"),
+            BotCommand(command="skills", description="Skill terpasang"),
             BotCommand(command="routines", description="Tugas terjadwal"),
             BotCommand(command="reset", description="Hapus riwayat percakapan"),
             BotCommand(command="help", description="Bantuan"),

@@ -29,7 +29,7 @@ Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti reka
 | | |
 |---|---|
 | 🧠 **Ingat kamu** | preferensi & fakta disimpan, tidak perlu mengulang |
-| 📚 **Belajar** | prosedur yang berhasil ditulis jadi skill, dipakai lagi; pasang skill dari GitHub (`/skills install obra/superpowers`) |
+| 📚 **Skill** | pasang skill asli dari GitHub (`/skills install obra/superpowers`) lalu dipakai saat tugasnya cocok; bot tidak membuat skill sendiri |
 | ⏰ **Jalan sendiri** | "tiap hari jam 7" jadi routine yang mengirim hasil |
 | 💬 **Mengabari** | update progres saat tugas panjang |
 | 🛠️ **Bisa kerja beneran** | 50 tool: file, shell, git, test, web, analisa kode |
@@ -116,10 +116,48 @@ Bot bekerja seperti rekan, bukan eksekutor sekali jalan:
 | Fitur | Cara kerja | Lihat/kelola |
 |---|---|---|
 | **Memori** | fakta & preferensimu disimpan (`remember`) dan dibaca di setiap percakapan, jadi kamu tidak mengulang | `/memory`, `/memory hapus <id>` |
-| **Skill** | setelah prosedur berhasil, bot menulis langkahnya ke `~/.tgagent/skills/<nama>/SKILL.md` dan memakainya lagi | `/skills` |
+| **Skill** | skill dari GitHub dipasang ke `~/.tgagent/skills/<nama>/SKILL.md` (dengan persetujuanmu) dan dibaca saat tugasnya cocok; bot tidak menulis skill sendiri | `/skills` |
 | **Routine** | "rangkum berita AI tiap hari jam 07:00" jadi tugas terjadwal yang jalan sendiri dan mengirim hasilnya | `/routines`, `/routines hapus <id>` |
 | **Kabar progres** | tugas panjang dapat update singkat (`send_update`, maks 5 per tugas) sebelum jawaban akhir | otomatis |
 | **Berbasis bukti** | rencana di todo, kerjakan, cek, lalu lapor hasil dulu | otomatis |
+
+### Cara agent bekerja (inti agent)
+
+Setiap pesan dijalankan sebagai satu giliran: pahami, selidiki sendiri dengan tool,
+kerjakan, verifikasi, lalu lapor.
+
+- **Ingat yang benar-benar dikerjakan.** Riwayat chat disimpan lengkap di `store.db`
+  (tabel `turns`): pesan, setiap tool-call beserta argumen dan hasilnya, dan jawaban
+  yang terkirim. Giliran berikutnya melihat pekerjaan nyata itu, bukan ringkasan teks.
+  Output tool lama dipendekkan supaya prompt tetap kecil; `/reset` menghapus semuanya.
+- **Jawaban diperiksa sebelum dikirim** (`verify.py`) terhadap tool yang benar-benar
+  jalan di giliran itu. Klaim "sudah diperbaiki" tanpa edit yang berhasil, fungsi yang
+  tidak muncul di file mana pun, "mau saya cek?" alih-alih mengecek, meminta token lewat
+  chat, nama secret yang salah, "tidak ada" tanpa dicek, atau skill tiruan saat diminta
+  memasang dari GitHub, menyuruh kamu klik manual di GitHub padahal `github_api` bisa,
+  menyimpulkan dari panggilan api.github.com tanpa token, atau "tidak bisa" tanpa
+  menyebut status asli dari server: jawaban dikembalikan ke model dengan alasannya (maks 2 kali)
+  supaya langkah yang kurang dikerjakan. Kalau model tetap bandel, nama secret dibetulkan
+  dan catatan jujur ditambahkan.
+- **Konteks hidup** di setiap giliran: waktu, isi teratas workspace, konektor MCP yang
+  terpasang (dan token mana yang belum ada), memori, skill terpasang.
+- **Tidak pernah diam.** Satu request model yang macet diputus setelah 150 detik; satu
+  pesan dibatasi 10 menit. Selama jalan, bot mengirim kabar berisi langkah yang sedang
+  dikerjakan; kalau batas habis, bot melaporkan yang sudah selesai dan "lanjut"
+  meneruskannya dari situ.
+- **Mengerjakan sendiri, bukan menyuruh.** Aksi GitHub yang tidak ada di konektor MCP
+  (Pages, settings, visibilitas, releases, Actions, webhook) dijalankan bot lewat
+  `github_api` dengan token GitHub di mesin (`MCP_GITHUB_TOKEN`; juga dibaca:
+  `GITHUB_TOKEN`, `GITHUB_MCP_TOKEN`). Token disisipkan di sisi bot dan tidak pernah
+  ditampilkan. DELETE, ubah visibilitas/nama/arsip repo, dan transfer menunggu tombol
+  persetujuanmu dulu. Kalau GitHub menolak, bot menyebut status dan alasan aslinya
+  (mis. 422: paket akun tidak mendukung Pages untuk repo private) plus jalan keluarnya.
+  `http_request` dan audit log kini jujur soal status: respons 4xx/5xx tercatat
+  `http 404` dsb., bukan `ok`.
+- **Tanpa belajar sendiri.** Bot tidak lagi menulis "pelajaran" (`lessons.md`) atau skill
+  buatannya sendiri; keduanya terbukti menyimpan isi karangan. Pengetahuan baru masuk lewat
+  skill asli dari GitHub dan memori yang kamu sampaikan. `AUTO_LEARN` di `.env` lama
+  diabaikan; `lessons.md` lama tidak dibaca lagi dan boleh dihapus.
 
 Format jadwal routine (zona `TIMEZONE`, default Asia/Jakarta):
 
@@ -141,7 +179,7 @@ dilewati, tidak dikirim beruntun.
 | `/start`, `/help` | penjelasan singkat |
 | `/auth <kode>` | verifikasi akses dengan `AUTH_CODE` (sekali per akun) |
 | `/memory` | lihat yang diingat bot; `/memory hapus <id>` |
-| `/skills` | daftar skill yang sudah ditulis bot |
+| `/skills` | daftar skill terpasang |
 | `/routines` | tugas terjadwal; `/routines hapus <id>` |
 | `/mcp` | konektor MCP: `add`, `list`, `test`, `hapus` |
 | `/reset` | hapus riwayat percakapan chat ini (memori & skill tetap) |
@@ -195,10 +233,9 @@ Isi folder `~/.tgagent`:
 ~/.tgagent/
 ├── .env          setting & secret
 ├── app/          kode (dari installer)
-├── store.db      riwayat chat, memori, routine
-├── skills/       skill yang ditulis bot
+├── store.db      riwayat chat (termasuk tool-call), memori, routine
+├── skills/       skill terpasang (dari GitHub)
 ├── mcp.json      server MCP (opsional)
-├── lessons.md    pelajaran lintas sesi
 ├── bot.lock      lock satu-instance polling (409 Conflict)
 └── audit.log     catatan setiap tool-call (chmod 600)
 ```
@@ -329,7 +366,8 @@ File & shell:
 - `todo_read` · `todo_write` — rencana/todo persist per-chat, tahan konteks terpotong
 
 Web & data:
-- `web_fetch` · `web_search` · `http_request`
+- `web_fetch` · `web_search` · `http_request` (tanpa token)
+- `github_api` — GitHub REST dengan token pemilik; aksi tak bisa dibatalkan minta persetujuan
 - `json_query` · `code_stats`
 
 Python (semua AST / compile, tidak pernah mengeksekusi):
@@ -354,13 +392,12 @@ Coworker (kirim/terima file, tombol, sub-agent, MCP):
 
 Asisten (v2):
 - `remember` · `forget` · `list_memories` — memori per pengguna
-- `skill_list` · `skill_read` · `skill_write` — skill yang bisa dipakai ulang
+- `skill_list` · `skill_read` · `skill_install` — skill terpasang; pasang dari GitHub dengan persetujuan pemilik
 - `routine_add` · `routine_list` · `routine_delete` — tugas terjadwal
 - `send_update` — kabar progres di tengah tugas panjang
 
 Metakognisi & pertumbuhan:
 - `science_research` — LLM kedua untuk riset sains/teknik mendalam
-- `learn` · `recall_lessons` — memori lintas sesi
 - `add_tool` — tulis tool baru saat jalan (self-growth, diload saat restart);
   hanya di chat langsung dan **wajib disetujui pemilik lewat tombol** — tool dinamis
   berjalan di proses bot (di luar sandbox), jadi tidak boleh bisa dipicu konten web
@@ -449,14 +486,37 @@ cd telegram-agent-box
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
 pytest -q                 # 200+ test, tanpa API key
+pytest -q tests/test_scenarios.py   # kegagalan nyata 13 Des diputar ulang ke inti agent
 python -m build --wheel
 ```
 
 Struktur `src/tgagent/`: `bot.py` (handler Telegram + scheduler), `agent.py`
-(system prompt & konteks), `tools.py` + `assistant_tools.py` + `viktor_tools.py` (tool),
+(inti agent: prompt, konteks, giliran, batas waktu), `verify.py` (cek jawaban terhadap
+tool-call), `transcript.py` (riwayat lengkap per chat), `tools.py` + `assistant_tools.py` + `viktor_tools.py` (tool),
 `memory.py`, `skills.py`, `routines.py`, `store.py` (SQLite), `mcp.py` (konektor MCP),
 `setup_wizard.py` (`tgagent setup|service`), `tui.py`.
 
 ## Lisensi
 
 MIT
+
+
+### Keamanan dan bukti `github_api`
+
+`github_api(method, path, body)` memanggil REST API GitHub dengan token dari mesin
+(`GITHUB_TOKEN`, lalu `MCP_GITHUB_TOKEN`, lalu `GITHUB_MCP_TOKEN`); `.env` dibaca
+ulang setiap panggilan. Tidak perlu mengirim token lewat chat. Token disensor dari
+hasil, pesan error, permintaan persetujuan, dan audit tool.
+
+- Hanya `https://api.github.com`; redirect tidak diikuti. Path ber-encoding atau
+  segmen `.`/`..` ditolak: gunakan path kanonis, tanpa encoding pada bagian path.
+- DELETE selalu perlu persetujuan tombol. PATCH visibilitas (`private` /
+  `visibility`, termasuk parameter URL dan alias ID repo), ganti nama/arsip repo,
+  dan transfer juga perlu persetujuan. Tanpa chat, ditolak; penolakan/timeout
+  tidak dihitung sebagai perubahan berhasil.
+- Hasil memuat status HTTP dan pesan asli GitHub. HTTP 403 tidak otomatis berarti
+  paket akun salah: izin token dan kebijakan organisasi juga bisa menolak.
+  Masalah paket Pages baru dijelaskan bila pesan GitHub menyebut plan/upgrade.
+- Tes memakai GitHub tiruan; keberhasilan tes bukan bukti Pages akun pemilik
+  sudah aktif. Panggilan GitHub/Telegram/model live harus diperiksa setelah
+  persetujuan deploy. Jangan mengubah repo private menjadi public tanpa izin.

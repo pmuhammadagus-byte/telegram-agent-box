@@ -49,6 +49,42 @@ def history(chat_id: int) -> list[tuple[str, str]]:
 def clear(chat_id: int) -> None:
     with _conn() as c:
         c.execute("DELETE FROM messages WHERE chat_id=?", (chat_id,))
+        _turns_table(c)
+        c.execute("DELETE FROM turns WHERE chat_id=?", (chat_id,))
+
+
+# Full agent turns (messages incl. tool calls/results, JSON) per chat; see
+# transcript.py. Additive table: databases from older versions just gain it.
+TURNS_KEPT = 60
+
+
+def _turns_table(c: sqlite3.Connection) -> None:
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS turns("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL,"
+        " messages TEXT NOT NULL, ts TEXT DEFAULT CURRENT_TIMESTAMP)"
+    )
+    c.execute("CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat_id, id)")
+
+
+def add_turn(chat_id: int, messages_json: str) -> None:
+    with _conn() as c:
+        _turns_table(c)
+        c.execute("INSERT INTO turns(chat_id, messages) VALUES(?,?)", (chat_id, messages_json))
+        c.execute(
+            "DELETE FROM turns WHERE chat_id=? AND id NOT IN ("
+            " SELECT id FROM turns WHERE chat_id=? ORDER BY id DESC LIMIT ?)",
+            (chat_id, chat_id, TURNS_KEPT))
+
+
+def turns(chat_id: int, limit: int) -> list[str]:
+    """Stored turns, newest first."""
+    with _conn() as c:
+        _turns_table(c)
+        rows = c.execute(
+            "SELECT messages FROM turns WHERE chat_id=? ORDER BY id DESC LIMIT ?",
+            (chat_id, limit)).fetchall()
+    return [r[0] for r in rows]
 
 
 def _owner_table(c: sqlite3.Connection) -> None:

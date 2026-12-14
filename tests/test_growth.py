@@ -1,22 +1,6 @@
-"""Tests for self-growth: learn/recall/add_tool and dynamic tool loading."""
+"""Tests for add_tool and dynamic tool loading."""
 
 from tgagent import paths, tools
-
-
-async def test_learn_and_recall(monkeypatch, tmp_path):
-    monkeypatch.setattr(paths, "LESSONS", tmp_path / "lessons.md")
-    assert "no lessons" in await tools.recall_lessons()
-    assert "learned" in await tools.learn(lesson="  selalu jalankan tes setelah edit  ")
-    out = await tools.recall_lessons()
-    assert "selalu jalankan tes" in out
-    # dedup
-    assert "already known" in await tools.learn(lesson="selalu jalankan tes setelah edit")
-    assert out.count("selalu jalankan tes") == 1
-
-
-async def test_learn_empty(monkeypatch, tmp_path):
-    monkeypatch.setattr(paths, "LESSONS", tmp_path / "lessons.md")
-    assert "ERROR" in await tools.learn(lesson="   ")
 
 
 async def test_add_tool_validates(monkeypatch, tmp_path):
