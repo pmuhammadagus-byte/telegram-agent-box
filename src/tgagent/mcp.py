@@ -252,7 +252,21 @@ def describe() -> str:
 
 
 async def test(name: str) -> str:
-    """Connect to one server and list its tools. Never raises."""
+    """Connect to one server and list its tools. Never raises. Each result is
+    recorded by self_review: a connector that fails to connect repeatedly is
+    flagged (and disabled automatically as a risky tool)."""
+    from tgagent import self_review
+
+    out = await _test(name)
+    try:
+        self_review.note_mcp_test(name, out.startswith("OK"))
+    except Exception:  # noqa: BLE001 - self-review must never break /mcp test
+        pass
+    return out
+
+
+async def _test(name: str) -> str:
+    """The actual connect + list-tools probe (no self-review bookkeeping)."""
     import asyncio
 
     load_env_file()
