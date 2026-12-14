@@ -36,6 +36,8 @@ class Settings:
     AUTO_LEARN: bool
     SCIENCE_RESEARCH: bool
     FAST_MODE: bool
+    SELF_REVIEW: bool
+    SELF_REVIEW_INTERVAL_H: int
     TIMEZONE: str
 
     @staticmethod
@@ -61,6 +63,13 @@ class Settings:
         self.AUTO_LEARN = os.getenv("AUTO_LEARN", "1") not in ("0", "false", "no")
         self.SCIENCE_RESEARCH = os.getenv("SCIENCE_RESEARCH", "1") not in ("0", "false", "no")
         self.FAST_MODE = os.getenv("FAST_MODE", "1") not in ("0", "false", "no")
+        # Self-review: agent memeriksa komposisinya sendiri (tool/MCP/config baru,
+        # error berulang) dan menerapkan perbaikan aman; 0 = mati.
+        self.SELF_REVIEW = os.getenv("SELF_REVIEW", "1") not in ("0", "false", "no")
+        try:
+            self.SELF_REVIEW_INTERVAL_H = max(1, int(os.getenv("SELF_REVIEW_INTERVAL_H", "6") or 6))
+        except ValueError:
+            self.SELF_REVIEW_INTERVAL_H = 6
         self.TIMEZONE = os.getenv("TIMEZONE", "Asia/Jakarta")
         # Webhook mode (tgagent webhook): Telegram's delivery wakes a paused
         # InstaBox machine; polling cannot. Empty URL = polling as before.
