@@ -655,6 +655,13 @@ async def handle_confirm(cb: CallbackQuery) -> None:
     await cb.answer("Disetujui." if ans == "y" else "Ditolak.")
 
 
+async def _close_session() -> None:
+    try:
+        await bot.session.close()
+    except Exception:
+        pass
+
+
 async def notify_interrupted() -> int:
     """Turns cut off by a crash, restart or update: tell each chat once, so the
     owner knows to resend instead of waiting for a reply that will never come."""
@@ -742,6 +749,7 @@ async def main() -> None:
         logger.info("connected as @%s, waiting for messages", me.username)
     except TelegramUnauthorizedError as e:
         # Polling would retry a revoked token forever while looking alive.
+        await _close_session()
         raise SystemExit(f"Telegram menolak TELEGRAM_BOT_TOKEN ({e}). Ganti token: "
                          "tgagent setup, lalu tgagent doctor.")
     except Exception as e:
@@ -767,6 +775,7 @@ async def main() -> None:
         logger.error("polling stopped unexpectedly (%r); exiting for a restart", err)
         stop.set()
         await asyncio.gather(sched, return_exceptions=True)
+        await _close_session()
         raise SystemExit(1)
     logger.info("stop requested, shutting down polling")
     await dp.stop_polling()
