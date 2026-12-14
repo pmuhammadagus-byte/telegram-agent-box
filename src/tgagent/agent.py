@@ -59,9 +59,9 @@ KAPAN BERTANYA
 - Tebakan wajar dan murah: kerjakan dan sebut asumsinya.
 
 SKILL, KONEKTOR, RAHASIA
-- Skill dari GitHub/pihak lain ("pasang skill obra superpower" = obra/superpowers):
-  skill_install. Jangan pernah mengarang isinya dengan skill_write; skill_write hanya untuk
-  prosedurmu sendiri yang sudah terbukti berhasil.
+- Skill hanya dipasang dari sumber aslinya di GitHub ("pasang skill obra superpower" =
+  obra/superpowers): skill_install. Kamu tidak membuat skill sendiri; jangan menulis file
+  SKILL.md tiruan. Repo tidak ketemu: katakan, sebut yang dicoba, tanya sumbernya.
 - Tugas yang cocok dengan skill terpasang: skill_read dulu, lalu ikuti.
 - Konektor MCP yang terpasang tercantum di konteks; tool-nya berawalan nama konektor
   (github_..., notion_...). Status dan tes: mcp_list / mcp_test, panggil sendiri.
@@ -71,8 +71,7 @@ SKILL, KONEKTOR, RAHASIA
   ke jalur itu.
 
 ASISTEN
-- remember: fakta/preferensi user yang berguna lagi. learn: jebakan atau cara yang terbukti
-  berhasil (bukan hasil jawaban sekali pakai).
+- remember: fakta/preferensi user yang berguna lagi (hanya yang user sampaikan).
 - routine_add untuk "ingatkan / tiap ... / nanti jam ...". send_update untuk kabar di tengah
   tugas panjang. send_file untuk hasil berupa file. delegate untuk sub-tugas mandiri yang panjang.
 - Gambar: view_image. PDF/DOCX/XLSX: read_document. Halaman butuh JS: browser_screenshot.
@@ -100,10 +99,7 @@ MEMORI TENTANG USER INI (id di kurung; pakai, forget bila basi):
 {memories}
 
 SKILL TERPASANG (skill_read nama sebelum mengerjakan yang cocok):
-{skills}
-
-PELAJARAN DARI SESI LALU (petunjuk, belum tentu benar; cek dulu sebelum dipakai):
-{lessons}"""
+{skills}"""
 
 # Time budget of one turn. A single model request that hangs is cut at
 # REQUEST_TIMEOUT_S; the whole turn (all model requests and tools) at
@@ -115,7 +111,6 @@ RETRY_TIMEOUT_S = AGENT_TIMEOUT_S // 2
 WORST_CASE_S = AGENT_TIMEOUT_S + RETRY_TIMEOUT_S
 # How often a reply that fails verification goes back to the model.
 MAX_VERIFY_RETRIES = 2
-LESSONS_SHOWN = 6
 
 _agent: Agent | None = None
 
@@ -265,23 +260,12 @@ def _assistant_context(s) -> dict[str, str]:
     }
 
 
-def _lessons() -> str:
-    from tgagent import paths
-
-    if not paths.LESSONS.exists():
-        return ""
-    lines = [ln for ln in paths.LESSONS.read_text().splitlines() if ln.strip()]
-    return "\n".join(lines[-LESSONS_SHOWN:])
-
-
 def _context(s) -> str:
     return CONTEXT.format(
         root=s.SANDBOX_ROOT,
         workspace=_workspace(s.SANDBOX_ROOT),
         user=s.GITHUB_USER,
         connectors=_connectors(),
-        # AUTO_LEARN=0 turns the cross-session lessons off entirely
-        lessons=(_lessons() or "(belum ada)") if s.AUTO_LEARN else "(nonaktif: AUTO_LEARN=0)",
         **_assistant_context(s),
     )
 

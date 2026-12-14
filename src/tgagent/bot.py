@@ -156,7 +156,7 @@ async def cmd_start(message: Message) -> None:
         f"dalam workspace <code>{settings.SANDBOX_ROOT}</code>.\n\n"
         "Sampaikan tujuannya — debugging, refactor, menulis kode, membaca "
         "repositori, atau menjalankan tes — dan saya kerjakan langsung.\n\n"
-        "Saya ingat preferensimu, menulis skill dari pekerjaan yang berhasil, "
+        "Saya ingat preferensimu, memakai skill yang kamu pasang dari GitHub, "
         "dan bisa menjalankan tugas terjadwal (\"rangkum berita AI tiap jam 7\").\n\n"
         "Kirim foto atau dokumen (PDF, DOCX, XLSX) juga bisa saya baca.\n\n"
         "/mcp sambungkan konektor MCP (token lewat tgagent secret, bukan chat)\n"
@@ -634,7 +634,7 @@ async def main() -> None:
         await bot.set_my_commands([
             BotCommand(command="mcp", description="Konektor MCP: tambah, tes, hapus"),
             BotCommand(command="memory", description="Yang saya ingat tentangmu"),
-            BotCommand(command="skills", description="Skill yang sudah saya tulis"),
+            BotCommand(command="skills", description="Skill terpasang"),
             BotCommand(command="routines", description="Tugas terjadwal"),
             BotCommand(command="reset", description="Hapus riwayat percakapan"),
             BotCommand(command="help", description="Bantuan"),

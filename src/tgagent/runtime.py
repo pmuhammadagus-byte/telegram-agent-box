@@ -30,7 +30,7 @@ class Turn:
     # actions that execute owner-authored code, e.g. add_tool.
     confirm: Callable[[str], Awaitable[bool]] | None = None
     # The user's message for this turn (set by agent.run_agent); tools use it
-    # to refuse actions that contradict the request (skill_write on "install").
+    # to check actions against the request (e.g. skill_install needs one).
     request: str = ""
     # Tool names called so far this turn, in order (progress notes, timeouts).
     steps: list[str] = field(default_factory=list)

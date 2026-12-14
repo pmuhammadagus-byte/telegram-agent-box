@@ -56,6 +56,8 @@ class Settings:
         self.ALLOWED_USER_IDS = self._int_set(os.getenv("ALLOWED_USER_IDS", ""))
         self.AUTH_CODE = os.getenv("AUTH_CODE", "")
         self.GITHUB_USER = os.getenv("GITHUB_USER", "pmuhammadagus-byte")
+        # Retired: the bot no longer learns by itself (no lessons, no self-made
+        # skills). Still parsed so an old .env with AUTO_LEARN=... loads unchanged.
         self.AUTO_LEARN = os.getenv("AUTO_LEARN", "1") not in ("0", "false", "no")
         self.SCIENCE_RESEARCH = os.getenv("SCIENCE_RESEARCH", "1") not in ("0", "false", "no")
         self.FAST_MODE = os.getenv("FAST_MODE", "1") not in ("0", "false", "no")

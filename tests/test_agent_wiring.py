@@ -68,6 +68,20 @@ def test_prompt_has_no_internal_model_names():
 
 
 def test_prompt_forbids_faking_github_skills():
-    from tgagent import agent, assistant_tools
-    assert "jangan pernah mengarang isinya dengan skill_write" in agent.SYSTEM_PROMPT.lower()
-    assert "skill_install" in assistant_tools.skill_write.__doc__
+    from tgagent import agent
+    low = agent.SYSTEM_PROMPT.lower()
+    assert "skill_install" in low and "tidak membuat skill sendiri" in low
+    for gone in ("skill_write", "learn:", "recall_lessons", "pelajaran", "lessons"):
+        assert gone not in low and gone not in agent.CONTEXT.lower()
+
+
+def test_old_lessons_file_is_never_shown(tmp_path, monkeypatch):
+    """lessons.md written by the old auto-learn held junk; even with
+    AUTO_LEARN=1 in an old .env it must not reach the model any more."""
+    from tgagent import agent, paths
+    from tgagent.config import Settings
+    monkeypatch.setenv("AUTO_LEARN", "1")
+    monkeypatch.setattr(paths, "HOME", tmp_path)
+    (tmp_path / "lessons.md").write_text("- showOrder() ada di app.js\n")
+    ctx = agent._context(Settings(validate=False))
+    assert "showOrder" not in ctx and "PELAJARAN" not in ctx

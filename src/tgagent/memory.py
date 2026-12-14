@@ -1,7 +1,7 @@
 """Long-term memory: short facts and preferences per user, kept in SQLite.
 
-Different from lessons.md (how the agent should work in general): memories are
-about the person (their name, projects, preferences, decisions) and are put in
+Memories are only what the user said about themselves
+(their name, projects, preferences, decisions) and are put in
 front of the model on every turn for that user.
 """
 

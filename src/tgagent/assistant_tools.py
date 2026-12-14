@@ -83,27 +83,6 @@ async def skill_install(source: str, overwrite: bool = False) -> str:
     return head + "\n" + "\n".join(f"{n}: {s}" for n, s in res)
 
 
-@_logged("skill_write")
-async def skill_write(name: str, description: str, body: str) -> str:
-    """Buat/perbarui skill: langkah kerja yang terbukti berhasil, supaya lain kali
-    langsung dipakai. name: huruf kecil-dan-strip. description: kapan dipakai.
-    body: langkah bernomor, perintah persis, jebakan yang ditemui.
-    BUKAN untuk skill dari GitHub/pihak lain (mis. obra/superpowers): pakai
-    skill_install, jangan menulis tiruannya sendiri."""
-    from tgagent import verify
-
-    turn = runtime.current.get()
-    if turn is not None and verify.install_request(turn.request):
-        # Tonight's failure: "install skill obra superpower" produced a home-made
-        # imitation. An install request is served by skill_install only.
-        return ("ERROR: user minta MEMASANG skill dari luar, bukan menulis skill baru. "
-                "Pakai skill_install dengan sumber GitHub-nya, mis. "
-                "skill_install('obra/superpowers'); nama tidak persis juga boleh "
-                "('obra superpower'), akan dicocokkan ke repo yang ada.")
-    f = skills.write(name, description, body)
-    return f"skill saved: {f.parent.name}"
-
-
 @_logged("routine_add")
 async def routine_add(task: str, when: str) -> str:
     """Jadwalkan tugas yang dijalankan otomatis lalu hasilnya dikirim ke chat ini.
@@ -150,7 +129,7 @@ async def send_update(text: str) -> str:
 
 ALL = [
     remember, forget, list_memories,
-    skill_list, skill_read, skill_write, skill_install,
+    skill_list, skill_read, skill_install,
     routine_add, routine_list, routine_delete,
     send_update,
 ]

@@ -318,34 +318,7 @@ async def add_tool(name: str, code: str) -> str:
     return f"tool '{name}' saved to {path}; available immediately (agent cache invalidated)"
 
 
-@_logged("learn")
-async def learn(lesson: str) -> str:
-    """Save a durable lesson to memory so you get smarter across sessions.
 
-    Use after discovering a fix, a pitfall, a user preference, or a better
-    approach. One short line per lesson. Deduplicated automatically.
-    """
-    from tgagent import paths
-
-    text = lesson.strip()
-    if not text:
-        return "ERROR: empty lesson"
-    existing = paths.LESSONS.read_text() if paths.LESSONS.exists() else ""
-    if text in existing:
-        return "already known"
-    with paths.LESSONS.open("a") as f:
-        f.write(f"- {text}\n")
-    return f"learned: {text[:120]}"
-
-
-@_logged("recall_lessons")
-async def recall_lessons() -> str:
-    """Read all lessons you have learned. Call this when a task may benefit."""
-    from tgagent import paths
-
-    if not paths.LESSONS.exists():
-        return "(no lessons yet)"
-    return _trim(paths.LESSONS.read_text().strip() or "(no lessons yet)")
 
 
 def load_dynamic_tools() -> list:
@@ -869,7 +842,7 @@ ALL = [
     read_file, write_file, edit_file, list_dir, glob, grep, symbols,
     python_ast, python_check, python_callgraph, python_complexity,
     python_security, python_imports, add_tool,
-    science_research, learn, recall_lessons,
+    science_research,
     bash, web_fetch, http_request, json_query, code_stats, git_diff, run_pytest,
     todo_read, todo_write, git_commit, regex_replace, run_target,
 ]

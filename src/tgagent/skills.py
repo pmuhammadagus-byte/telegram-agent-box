@@ -1,4 +1,7 @@
-"""Skills: how-to notes the agent writes for itself and reuses.
+"""Skills: SKILL.md packages installed from GitHub (or by the owner) and reused.
+
+The agent never writes skills itself; it installs real ones (skill_install,
+/skills install) and reads them (skill_read).
 
 Each skill is ~/.tgagent/skills/<name>/SKILL.md with a small header:
 
@@ -63,20 +66,6 @@ def _parse(text: str) -> tuple[str, str]:
     """Return (description, body)."""
     meta, body = _front(text)
     return " ".join(meta.get("description", "").split()), body
-
-
-def write(name: str, description: str, body: str) -> Path:
-    name = _check(name)
-    description = " ".join(description.split())[:200]
-    if not description:
-        raise ValueError("description wajib diisi (kapan skill ini dipakai)")
-    if len(body) > MAX_BODY:
-        raise ValueError(f"isi skill terlalu panjang (maks {MAX_BODY} karakter)")
-    d = _dir() / name
-    d.mkdir(parents=True, exist_ok=True)
-    f = d / "SKILL.md"
-    f.write_text(f"---\nname: {name}\ndescription: {description}\n---\n{body.strip()}\n")
-    return f
 
 
 def files(name: str) -> list[str]:

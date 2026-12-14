@@ -37,10 +37,11 @@ class Script:
     taking the messages. Every request the model received is recorded."""
 
     def __init__(self, *steps, repeat_last=False):
-        self.steps, self.repeat_last, self.seen = list(steps), repeat_last, []
+        self.steps, self.repeat_last, self.seen, self.infos = list(steps), repeat_last, [], []
 
     def __call__(self, messages, info):
         self.seen.append(list(messages))
+        self.infos.append(info)
         if not self.steps:
             raise AssertionError("model asked more often than scripted")
         step = self.steps[0] if (self.repeat_last and len(self.steps) == 1) else self.steps.pop(0)
@@ -68,7 +69,7 @@ def world(monkeypatch, tmp_path):
     (root / "shop" / "app.js").write_text(APP_JS)
     monkeypatch.setattr(policy, "ROOT", root.resolve())
     monkeypatch.setenv("SANDBOX_ROOT", str(root))
-    monkeypatch.setenv("AUTO_LEARN", "1")
+    monkeypatch.setenv("AUTO_LEARN", "1")  # old .env value: must change nothing
     monkeypatch.delenv("MCP_GITHUB_TOKEN", raising=False)
     sent, asked = [], []
 
@@ -112,23 +113,24 @@ async def test_skill_request_installs_the_real_repo(world, scripted, monkeypatch
         })
 
     monkeypatch.setattr(skills, "_download", download)
-    # tonight: the model wrote its own imitation with skill_write
+    # tonight: the model wrote its own imitation with skill_write. That tool is
+    # gone; the only way to get a skill is installing the real one.
     script = Script(
-        ("skill_write", {"name": "superpower", "description": "superpower", "body": "1. jadi hebat"}),
         ("skill_install", {"source": "obra superpower"}),
         "Terpasang 2 skill dari obra/superpowers: brainstorming, systematic-debugging.",
     )
     scripted(script)
     reply = await agent.run_agent("install skill obra superpower", chat_id=CHAT)
 
-    refused = script.tool_results(1)[-1].content
-    assert refused.startswith("ERROR") and "skill_install" in refused
+    offered = {t.name for t in script.infos[0].function_tools}
+    assert "skill_install" in offered
+    assert not offered & {"skill_write", "learn", "recall_lessons"}
     names = [n for n, _ in skills.index()]
     assert "superpower" not in names
     assert {"brainstorming", "systematic-debugging"} <= set(names)
     assert tried == ["obra/superpower", "obra/superpowers"]
     assert "obra/superpowers" in world.asked[0]       # owner approves the exact source
-    assert "dicocokkan dari 'obra superpower'" in script.tool_results(2)[-1].content
+    assert "dicocokkan dari 'obra superpower'" in script.tool_results(1)[-1].content
     assert reply.startswith("Terpasang 2 skill") and "Catatan" not in reply
 
 

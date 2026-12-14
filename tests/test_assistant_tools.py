@@ -28,7 +28,10 @@ async def test_memory_tools(turn):
 
 
 async def test_skill_tools(turn):
-    assert await at.skill_write(name="ringkas-berita", description="Ringkas berita AI", body="1. web_search") == "skill saved: ringkas-berita"
+    from tgagent import paths
+    d = paths.SKILLS_DIR / "ringkas-berita"
+    d.mkdir()
+    (d / "SKILL.md").write_text("---\nname: ringkas-berita\ndescription: Ringkas berita AI\n---\n1. web_search\n")
     assert "ringkas-berita: Ringkas berita AI" in await at.skill_list()
     assert "web_search" in await at.skill_read(name="ringkas-berita")
     assert (await at.skill_read(name="../x")).startswith("ERROR")
@@ -60,4 +63,6 @@ def test_registered_in_agent_tools():
     from tgagent import tools
 
     names = {f.__name__ for f in tools.ALL}
-    assert {"remember", "skill_write", "routine_add", "send_update"} <= names
+    assert {"remember", "skill_install", "skill_read", "routine_add", "send_update"} <= names
+    # no self-made learning: the bot cannot write skills or lessons itself
+    assert not names & {"skill_write", "learn", "recall_lessons"}

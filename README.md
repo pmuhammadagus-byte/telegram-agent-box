@@ -29,7 +29,7 @@ Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti reka
 | | |
 |---|---|
 | 🧠 **Ingat kamu** | preferensi & fakta disimpan, tidak perlu mengulang |
-| 📚 **Belajar** | prosedur yang berhasil ditulis jadi skill, dipakai lagi; pasang skill dari GitHub (`/skills install obra/superpowers`) |
+| 📚 **Skill** | pasang skill asli dari GitHub (`/skills install obra/superpowers`) lalu dipakai saat tugasnya cocok; bot tidak membuat skill sendiri |
 | ⏰ **Jalan sendiri** | "tiap hari jam 7" jadi routine yang mengirim hasil |
 | 💬 **Mengabari** | update progres saat tugas panjang |
 | 🛠️ **Bisa kerja beneran** | 50 tool: file, shell, git, test, web, analisa kode |
@@ -116,7 +116,7 @@ Bot bekerja seperti rekan, bukan eksekutor sekali jalan:
 | Fitur | Cara kerja | Lihat/kelola |
 |---|---|---|
 | **Memori** | fakta & preferensimu disimpan (`remember`) dan dibaca di setiap percakapan, jadi kamu tidak mengulang | `/memory`, `/memory hapus <id>` |
-| **Skill** | setelah prosedur berhasil, bot menulis langkahnya ke `~/.tgagent/skills/<nama>/SKILL.md` dan memakainya lagi | `/skills` |
+| **Skill** | skill dari GitHub dipasang ke `~/.tgagent/skills/<nama>/SKILL.md` (dengan persetujuanmu) dan dibaca saat tugasnya cocok; bot tidak menulis skill sendiri | `/skills` |
 | **Routine** | "rangkum berita AI tiap hari jam 07:00" jadi tugas terjadwal yang jalan sendiri dan mengirim hasilnya | `/routines`, `/routines hapus <id>` |
 | **Kabar progres** | tugas panjang dapat update singkat (`send_update`, maks 5 per tugas) sebelum jawaban akhir | otomatis |
 | **Berbasis bukti** | rencana di todo, kerjakan, cek, lalu lapor hasil dulu | otomatis |
@@ -143,9 +143,10 @@ kerjakan, verifikasi, lalu lapor.
   pesan dibatasi 10 menit. Selama jalan, bot mengirim kabar berisi langkah yang sedang
   dikerjakan; kalau batas habis, bot melaporkan yang sudah selesai dan "lanjut"
   meneruskannya dari situ.
-- **Pelajaran** (`lessons.md`) hanya ditulis lewat tool `learn` (jebakan atau cara yang
-  terbukti), tidak lagi diekstrak otomatis dari setiap jawaban. `AUTO_LEARN=0` mematikan
-  pemakaiannya.
+- **Tanpa belajar sendiri.** Bot tidak lagi menulis "pelajaran" (`lessons.md`) atau skill
+  buatannya sendiri; keduanya terbukti menyimpan isi karangan. Pengetahuan baru masuk lewat
+  skill asli dari GitHub dan memori yang kamu sampaikan. `AUTO_LEARN` di `.env` lama
+  diabaikan; `lessons.md` lama tidak dibaca lagi dan boleh dihapus.
 
 Format jadwal routine (zona `TIMEZONE`, default Asia/Jakarta):
 
@@ -167,7 +168,7 @@ dilewati, tidak dikirim beruntun.
 | `/start`, `/help` | penjelasan singkat |
 | `/auth <kode>` | verifikasi akses dengan `AUTH_CODE` (sekali per akun) |
 | `/memory` | lihat yang diingat bot; `/memory hapus <id>` |
-| `/skills` | daftar skill yang sudah ditulis bot |
+| `/skills` | daftar skill terpasang |
 | `/routines` | tugas terjadwal; `/routines hapus <id>` |
 | `/mcp` | konektor MCP: `add`, `list`, `test`, `hapus` |
 | `/reset` | hapus riwayat percakapan chat ini (memori & skill tetap) |
@@ -222,9 +223,8 @@ Isi folder `~/.tgagent`:
 ├── .env          setting & secret
 ├── app/          kode (dari installer)
 ├── store.db      riwayat chat (termasuk tool-call), memori, routine
-├── skills/       skill yang ditulis bot
+├── skills/       skill terpasang (dari GitHub)
 ├── mcp.json      server MCP (opsional)
-├── lessons.md    pelajaran lintas sesi
 ├── bot.lock      lock satu-instance polling (409 Conflict)
 └── audit.log     catatan setiap tool-call (chmod 600)
 ```
@@ -380,13 +380,12 @@ Coworker (kirim/terima file, tombol, sub-agent, MCP):
 
 Asisten (v2):
 - `remember` · `forget` · `list_memories` — memori per pengguna
-- `skill_list` · `skill_read` · `skill_write` — skill yang bisa dipakai ulang
+- `skill_list` · `skill_read` · `skill_install` — skill terpasang; pasang dari GitHub dengan persetujuan pemilik
 - `routine_add` · `routine_list` · `routine_delete` — tugas terjadwal
 - `send_update` — kabar progres di tengah tugas panjang
 
 Metakognisi & pertumbuhan:
 - `science_research` — LLM kedua untuk riset sains/teknik mendalam
-- `learn` · `recall_lessons` — memori lintas sesi
 - `add_tool` — tulis tool baru saat jalan (self-growth, diload saat restart);
   hanya di chat langsung dan **wajib disetujui pemilik lewat tombol** — tool dinamis
   berjalan di proses bot (di luar sandbox), jadi tidak boleh bisa dipicu konten web

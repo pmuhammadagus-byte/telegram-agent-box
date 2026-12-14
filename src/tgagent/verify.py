@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 # Tools whose success means something on disk / remote really changed.
 WRITE_TOOLS = {"write_file", "edit_file", "regex_replace", "git_commit", "bash",
-               "skill_write", "skill_install", "delegate", "add_tool"}
+               "skill_install", "delegate", "add_tool"}
 # A bash call counts as a change only when the command can change something.
 _BASH_WRITE = re.compile(
     r"sed\s+-i|perl\s+-[a-z]*i|(?<![0-9&>])>{1,2}(?!&)|\btee\b|\bmv\b|\bcp\b|\brm\b|\bpatch\b|\bmkdir\b|"
@@ -140,7 +140,7 @@ _DONE_CLAIM = re.compile(
     r"(tambah|hapus|pasang|install|instal|simpan|jadwalkan)\w*",
     re.I)
 STATE_TOOLS = {"routine_add", "routine_delete", "remember", "forget", "mcp_remove",
-               "todo_write", "learn", "send_file"}
+               "todo_write", "send_file"}
 
 _OFFER = re.compile(
     r"\b(mau|perlu|ingin|boleh|apakah)\s+(saya\s+|aku\s+|kamu\s+|anda\s+|kita\s+)?"
@@ -174,6 +174,10 @@ _COMMON = {"print", "len", "range", "open", "str", "int", "float", "dict", "list
 
 _INSTALL_ASK = re.compile(r"\b(install|instal|pasang|pasangkan)\b", re.I)
 _SKILLISH = re.compile(r"\b(skill|skills|superpowers?|github)\b|\w/\w", re.I)
+
+
+# A write that lands in a skills folder or a SKILL.md: a home-made imitation.
+_SKILL_FILE = re.compile(r"SKILL\.md|\.tgagent/skills|(^|[\s/'\"])skills/", re.I)
 
 
 def install_request(prompt: str) -> bool:
@@ -296,14 +300,14 @@ def check(reply: str, turn: list[Call], *, prompt: str = "", known: str = "",
             "github, skill_list, mcp_list). 404 = salah nama atau private tanpa akses.",
             "(Catatan: belum dicek dengan tool di giliran ini.)"))
 
-    if install_request(prompt) and any(c.name == "skill_write" and c.ok for c in turn) \
-            and not any(c.name == "skill_install" for c in turn):
+    if install_request(prompt) and not any(c.name == "skill_install" for c in turn) \
+            and any(c.ok and is_write(c) and _SKILL_FILE.search(_text(c.args)) for c in turn):
         problems.append(Problem(
             "faked_skill",
-            "User minta MEMASANG skill dari luar, tapi kamu menulis skill sendiri dengan "
-            "skill_write. Pasang yang asli dengan skill_install(owner/repo), mis. "
+            "User minta MEMASANG skill dari luar, tapi kamu menulis file skill sendiri. "
+            "Skill hanya dipasang dari sumber aslinya: skill_install(owner/repo), mis. "
             "skill_install('obra/superpowers').",
-            "(Catatan: skill di atas ditulis sendiri, bukan dipasang dari sumbernya.)"))
+            "(Catatan: file skill di atas ditulis sendiri, bukan dipasang dari sumbernya.)"))
     return problems
 
 
