@@ -19,7 +19,7 @@ from aiogram.types import (
     Message,
 )
 
-from tgagent import mcp, memory, routines, runtime, skills, store
+from tgagent import mcp, memory, routines, runtime, self_review, skills, store
 from tgagent.agent import _split, run_agent
 from tgagent.config import Settings
 from tgagent.runtime import Turn
@@ -149,6 +149,18 @@ async def _reply(message: Message, text: str) -> None:
             await message.answer(html.unescape(chunk), parse_mode=None)
 
 
+async def _self_review_notify(text: str) -> None:
+    """Kirim laporan self-review ke chat pemilik (bot pribadi: uid = chat id)."""
+    uid = store.get_owner()
+    if not uid:
+        return
+    for chunk in _split(html.escape(_strip_md(text))):
+        try:
+            await bot.send_message(uid, chunk)
+        except Exception:  # noqa: BLE001 - notifikasi tidak boleh mematikan bot
+            return
+
+
 @dp.message(Command("start", "help"))
 async def cmd_start(message: Message) -> None:
     await message.answer(
@@ -247,6 +259,8 @@ async def cmd_skills(message: Message) -> None:
         tip = ("\n\nYang sudah ada tidak diganti; tambah --ganti untuk menimpa."
                if any("sudah ada" in s for _, s in res) else "")
         await _reply(message, html.escape(lines + tip))
+        if any("dipasang" in s for _, s in res):
+            self_review.on_event("skill_added", _self_review_notify)
         return
     if sub in ("hapus", "remove", "rm") and len(parts) == 3:
         try:
@@ -336,6 +350,7 @@ async def cmd_mcp(message: Message) -> None:
         except ValueError as exc:
             await message.answer(html.escape(f"Gagal: {exc}"))
             return
+        self_review.on_event("mcp_changed", _self_review_notify)
         name = status.split()[-1]
         await message.answer(html.escape(f"Konektor {name} disimpan. Tes koneksi..."))
         if auth and not mcp.has_secret(name):
@@ -461,6 +476,8 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
             progress.cancel()
             runtime.current.reset(token)
         store.add(chat_id, "assistant", reply)
+        if reply.startswith(("Maaf, terjadi error", "Belum selesai")):
+            self_review.on_event("error", _self_review_notify)
         await send(reply)
 
 
@@ -655,16 +672,17 @@ async def main() -> None:
     except Exception as e:
         logger.error("Telegram rejected the token (%s): run tgagent doctor", e)
     sched = asyncio.create_task(routines.scheduler(run_routine, _tz(), stop))
+    review = asyncio.create_task(self_review.scheduler(_self_review_notify, stop))
     if webhook_mode:
         from tgagent import webhook
 
         server = asyncio.create_task(webhook.serve(dp, bot, settings, stop))
         await stop.wait()
         logger.info("stop requested, shutting down webhook server")
-        await asyncio.gather(server, sched, return_exceptions=True)
+        await asyncio.gather(server, sched, review, return_exceptions=True)
         return
     poller = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
     await stop.wait()
     logger.info("stop requested, shutting down polling")
     await dp.stop_polling()
-    await asyncio.gather(poller, sched, return_exceptions=True)
+    await asyncio.gather(poller, sched, review, return_exceptions=True)
