@@ -499,3 +499,24 @@ tool-call), `transcript.py` (riwayat lengkap per chat), `tools.py` + `assistant_
 ## Lisensi
 
 MIT
+
+
+### Keamanan dan bukti `github_api`
+
+`github_api(method, path, body)` memanggil REST API GitHub dengan token dari mesin
+(`GITHUB_TOKEN`, lalu `MCP_GITHUB_TOKEN`, lalu `GITHUB_MCP_TOKEN`); `.env` dibaca
+ulang setiap panggilan. Tidak perlu mengirim token lewat chat. Token disensor dari
+hasil, pesan error, permintaan persetujuan, dan audit tool.
+
+- Hanya `https://api.github.com`; redirect tidak diikuti. Path ber-encoding atau
+  segmen `.`/`..` ditolak: gunakan path kanonis, tanpa encoding pada bagian path.
+- DELETE selalu perlu persetujuan tombol. PATCH visibilitas (`private` /
+  `visibility`, termasuk parameter URL dan alias ID repo), ganti nama/arsip repo,
+  dan transfer juga perlu persetujuan. Tanpa chat, ditolak; penolakan/timeout
+  tidak dihitung sebagai perubahan berhasil.
+- Hasil memuat status HTTP dan pesan asli GitHub. HTTP 403 tidak otomatis berarti
+  paket akun salah: izin token dan kebijakan organisasi juga bisa menolak.
+  Masalah paket Pages baru dijelaskan bila pesan GitHub menyebut plan/upgrade.
+- Tes memakai GitHub tiruan; keberhasilan tes bukan bukti Pages akun pemilik
+  sudah aktif. Panggilan GitHub/Telegram/model live harus diperiksa setelah
+  persetujuan deploy. Jangan mengubah repo private menjadi public tanpa izin.

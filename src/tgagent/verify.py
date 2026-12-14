@@ -105,7 +105,8 @@ def is_write(c: Call) -> bool:
     if c.name == "skill_install":
         return "dipasang" in c.output
     if c.name == "github_api":
-        return str(c.args.get("method", "GET")).upper() != "GET"
+        return (str(c.args.get("method", "GET")).upper() != "GET"
+                and bool(re.match(r"status=2\d\d\b", c.output)))
     if c.name == "bash":
         return bool(_BASH_WRITE.search(str(c.args.get("command", ""))))
     return c.name in WRITE_TOOLS or any(f in c.name for f in _MCP_WRITE)

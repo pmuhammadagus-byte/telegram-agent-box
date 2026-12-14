@@ -139,7 +139,7 @@ async def test_errors_carry_status_and_real_reason(gh):
     assert "public" in pages
 
     hooks = await tools.github_api(method="GET", path="/repos/o/r/hooks")
-    assert "403" in hooks and "webhooks=read" in hooks and "tidak punya izin" in hooks
+    assert "403" in hooks and "webhooks=read" in hooks and "akses ditolak" in hooks
 
     who = await tools.github_api(method="GET", path="/user")
     assert "401" in who and "tgagent secret MCP_GITHUB_TOKEN" in who
@@ -165,3 +165,136 @@ def test_audit_outcome_reads_returned_errors():
 
 def test_registered_for_the_agent():
     assert tools.github_api in tools.ALL
+
+
+async def test_error_message_and_headers_do_not_leak_token(gh):
+    gh.routes[("GET", "/user")] = (
+        403, {"message": f"Denied {TOKEN}"}, {
+            "x-oauth-scopes": TOKEN, "x-accepted-github-permissions": TOKEN})
+    out = await tools.github_api(method="GET", path="/user")
+    assert TOKEN not in out
+    assert TOKEN not in policy.AUDIT.read_text()
+
+
+async def test_exception_and_audit_arguments_are_redacted(gh):
+    async def broken_confirm(question):
+        raise RuntimeError(f"confirmation failed {TOKEN}")
+
+    t = runtime.Turn(1, 1, confirm=broken_confirm)
+    tok = runtime.current.set(t)
+    try:
+        out = await tools.github_api(
+            method="PATCH", path="/repos/o/r",
+            body={"private": False, "description": TOKEN})
+    finally:
+        runtime.current.reset(tok)
+    assert out.startswith("ERROR") and TOKEN not in out
+    assert TOKEN not in policy.AUDIT.read_text()
+    assert gh.seen == []
+
+
+@pytest.mark.parametrize("path", [
+    "/repos/o/r/../r", "/repos/o/r/%2e%2e/r", "/repos/o%2fr",
+    "/repos/o/r%3fignored", "/repos/o/r\n",
+])
+async def test_ambiguous_paths_are_refused_before_request(gh, path):
+    out = await tools.github_api(method="PATCH", path=path, body={"private": False})
+    assert out.startswith("ERROR: path harus") and gh.seen == []
+
+
+@pytest.mark.parametrize("path", ["/repositories/123", "/repos/o//r", "/repos/o/r/"])
+async def test_visibility_approval_cannot_be_bypassed_by_alias(gh, path):
+    out = await tools.github_api(method="PATCH", path=path, body={"private": False})
+    assert out.startswith("ERROR") and "persetujuan" in out and gh.seen == []
+
+
+@pytest.mark.parametrize("location", [
+    "https://evil.example/steal", "https://api.github.com/repos/o/r",
+])
+async def test_redirects_are_not_followed_or_counted_as_success(gh, location):
+    gh.routes[("PATCH", "/legacy")] = (307, {}, {"location": location})
+    gh.routes[("PATCH", "/repos/o/r")] = (200, {}, {})
+    out = await tools.github_api(method="PATCH", path="/legacy", body={"description": "d"})
+    assert out.startswith("ERROR") and "307" in out
+    assert len(gh.seen) == 1
+    assert audit_rows()[-1]["outcome"] != "ok"
+
+
+async def test_denied_approval_is_not_a_successful_write(gh):
+    from tgagent import verify
+
+    t, _ = turn_with(False)
+    tok = runtime.current.set(t)
+    try:
+        out = await tools.github_api(method="DELETE", path="/repos/o/r")
+    finally:
+        runtime.current.reset(tok)
+    assert out.startswith("ERROR") and "menolak" in out
+    assert not verify.is_write(verify.Call("github_api", {"method": "DELETE"}, True, out))
+    assert audit_rows()[-1]["outcome"] != "ok"
+
+
+async def test_private_validation_error_does_not_invent_plan_reason(gh):
+    gh.routes[("POST", "/repos/o/r/pages")] = (
+        422, {"message": "Invalid source branch for private repository"}, {})
+    out = await tools.github_api(method="POST", path="/repos/o/r/pages", body={})
+    assert "Invalid source branch" in out and "paket berbayar" not in out
+
+
+async def test_missing_token_and_403_do_not_invent_definitive_diagnosis(gh):
+    gh.routes[("GET", "/user")] = (
+        403, {"message": "Access blocked by organization policy"}, {})
+    out = await tools.github_api(method="GET", path="/user")
+    assert "organization policy" in out and "token tidak punya izin" not in out
+
+
+
+@pytest.mark.parametrize("query", ["private=false", "%70rivate=false", "visibility=public"])
+async def test_visibility_query_parameters_need_approval(gh, query):
+    out = await tools.github_api(method="PATCH", path="/repos/o/r?" + query)
+    assert out.startswith("ERROR") and "persetujuan" in out and gh.seen == []
+
+
+async def test_confirmation_preview_redacts_before_truncation(gh):
+    t, asked = turn_with(False)
+    tok = runtime.current.set(t)
+    try:
+        await tools.github_api(method="PATCH", path="/repos/o/r",
+                               body={"private": False, "description": "x" * 270 + TOKEN})
+    finally:
+        runtime.current.reset(tok)
+    assert TOKEN not in asked[0] and "ghp_testTOKEN" not in asked[0]
+
+
+async def test_network_exception_redacts_token_and_alternative_tokens(gh, monkeypatch):
+    other = "ghp_another_test_secret"
+    monkeypatch.setenv("GITHUB_MCP_TOKEN", other)
+
+    class BrokenClient:
+        async def __aenter__(self):
+            raise httpx.ConnectError(f"failed {TOKEN} / {other}")
+
+        async def __aexit__(self, *args):
+            pass
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: BrokenClient())
+    out = await tools.github_api(method="GET", path="/user")
+    assert out.startswith("ERROR") and TOKEN not in out and other not in out
+    assert TOKEN not in policy.AUDIT.read_text() and other not in policy.AUDIT.read_text()
+
+
+
+
+async def test_json_escaped_error_message_is_redacted_after_decoding(gh, monkeypatch):
+    def handler(req):
+        body = json.dumps({"message": "x" * 5000 + TOKEN})
+        body = body.replace("ghp_", "\\\\u0067hp_")
+        return httpx.Response(403, content=body)
+
+    # Recover a real client's type without issuing a network request.
+    client_type = type(httpx.AsyncClient())
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: client_type(transport=httpx.MockTransport(handler), **kw))
+    out = await tools.github_api(method="GET", path="/user")
+    assert TOKEN not in out and "ghp_testTOKEN" not in out
+    assert TOKEN not in policy.AUDIT.read_text()

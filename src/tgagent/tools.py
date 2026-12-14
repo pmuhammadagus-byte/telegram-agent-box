@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from functools import wraps
 
 import httpx
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from tgagent import policy, runtime
 
@@ -49,21 +49,38 @@ def _logged(name: str):
         @wraps(fn)
         async def wrapper(**kwargs):
             t0 = time.monotonic()
+            # The token is machine-owned, never a tool argument. Redact at the
+            # outer boundary too: callbacks and audit arguments can echo it.
+            secrets = ()
+            if name == "github_api":
+                github_token()  # refresh rotated tokens before taking the snapshot
+                secrets = tuple(os.environ.get(v, "").strip() for v in GITHUB_TOKEN_VARS
+                                if os.environ.get(v, "").strip())
+
+            def safe(value):
+                text = str(value)
+                for secret in secrets:
+                    text = text.replace(secret, "***")
+                return text
+
+            audit_args = {k: safe(v) for k, v in kwargs.items()} if secrets else kwargs
             turn = runtime.current.get()
             if turn is not None:
                 hint = next((str(kwargs[k]) for k in ("path", "pattern", "command", "source",
                                                        "url", "name", "task") if kwargs.get(k)), "")
-                turn.steps.append(f"{name} {hint[:40]}".strip())
+                turn.steps.append(f"{name} {safe(hint)[:40]}".strip())
             try:
                 out = await fn(**kwargs)
-                policy.audit(name, kwargs, _outcome(out), int((time.monotonic() - t0) * 1000))
+                if secrets:
+                    out = safe(out)
+                policy.audit(name, audit_args, _outcome(out), int((time.monotonic() - t0) * 1000))
                 return out
             except policy.PolicyError as e:
-                policy.audit(name, kwargs, f"blocked: {e}", int((time.monotonic() - t0) * 1000))
-                return f"ERROR: {e}"
+                policy.audit(name, audit_args, f"blocked: {safe(e)}", int((time.monotonic() - t0) * 1000))
+                return f"ERROR: {safe(e)}"
             except Exception as e:
-                policy.audit(name, kwargs, f"error: {e}", int((time.monotonic() - t0) * 1000))
-                return f"ERROR: {type(e).__name__}: {e}"
+                policy.audit(name, audit_args, f"error: {safe(e)}", int((time.monotonic() - t0) * 1000))
+                return f"ERROR: {type(e).__name__}: {safe(e)}"
 
         return wrapper
 
@@ -440,11 +457,18 @@ def _gh_risky(method: str, path: str, data) -> str:
     """Why this call needs the owner's yes, or '' when it does not."""
     if method == "DELETE":
         return "menghapus"
+    # Conservatively treat URL parameters like JSON fields. Inspect those
+    # independently of JSON so an alias or encoded key cannot skip approval.
+    params = parse_qs(urlparse(path).query, keep_blank_values=True)
+    if method == "PATCH" and ("private" in params or "visibility" in params):
+        return "mengubah visibilitas repo (parameter URL)"
+    # Visibility changes need approval even via a repository-ID alias.
+    if method == "PATCH" and isinstance(data, dict) and (
+            "private" in data or "visibility" in data):
+        vis = data.get("visibility") or ("private" if data.get("private") else "public")
+        return f"mengubah visibilitas repo menjadi {vis}"
     bare = path.split("?")[0].rstrip("/")
     if method == "PATCH" and re.fullmatch(r"/repos/[^/]+/[^/]+", bare) and isinstance(data, dict):
-        if "private" in data or "visibility" in data:
-            vis = data.get("visibility") or ("private" if data.get("private") else "public")
-            return f"mengubah visibilitas repo menjadi {vis}"
         if "archived" in data or "name" in data:
             return "mengubah nama/arsip repo"
     if method == "POST" and bare.endswith("/transfer"):
@@ -467,11 +491,11 @@ def _gh_hint(status: int, method: str, path: str, body: str, scopes: str,
     if status == 403:
         need = f" Butuh izin: {accepted}." if accepted else ""
         have = f" Izin token sekarang: {scopes}." if scopes else ""
-        return "token tidak punya izin untuk aksi ini." + need + have
+        return "akses ditolak GitHub; periksa izin token dan kebijakan akun/organisasi." + need + have
     if status == 404:
         return ("tidak ditemukan: salah nama/path, atau token tidak punya akses ke repo itu "
                 "(fine-grained token harus mencakup repo tsb).")
-    if status == 422 and "/pages" in path and ("plan" in low or "private" in low or "upgrade" in low):
+    if status == 422 and "/pages" in path and ("plan" in low or "upgrade" in low):
         return ("GitHub Pages untuk repo private butuh paket berbayar (Pro/Team). "
                 "Pilihan: jadikan repo public (minta persetujuan pemilik dulu), lalu aktifkan Pages.")
     if status == 422:
@@ -492,11 +516,13 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
     method = (method or "GET").upper()
     if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         return "ERROR: method harus GET/POST/PUT/PATCH/DELETE"
-    path = (path or "").strip()
+    path = path or ""
     if path.startswith(GITHUB_API):
         path = path[len(GITHUB_API):]
     if not path.startswith("/") or path.startswith("//") or "://" in path \
-            or "@" in path or not _GH_PATH.match(path) \
+            or "@" in path or not _GH_PATH.fullmatch(path) \
+            or "%" in path.split("?")[0] \
+            or any(part in (".", "..") for part in path.split("?")[0].split("/")) \
             or httpx.URL(GITHUB_API + path).host != "api.github.com":
         return "ERROR: path harus path API GitHub, mis. /repos/owner/repo/pages"
     data = None
@@ -517,31 +543,48 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
         if turn is None or turn.confirm is None:
             return (f"ERROR: aksi ini {why}; butuh persetujuan pemilik lewat tombol di chat "
                     "bot, tidak bisa dijalankan dari sini.")
-        preview = json.dumps(data, ensure_ascii=False)[:300] if data is not None else ""
-        if not await turn.confirm(f"GitHub: {method} {path} ({why}). Lanjutkan? {preview}"):
-            return "Pemilik menolak; tidak ada yang diubah di GitHub."
+        preview = json.dumps(data, ensure_ascii=False) if data is not None else ""
+        question = f"GitHub: {method} {path} ({why}). Lanjutkan? {preview}"
+        for secret_var in GITHUB_TOKEN_VARS:
+            secret = os.environ.get(secret_var, "").strip()
+            if secret:
+                question = question.replace(secret, "***")
+        if not await turn.confirm(question[:1000]):
+            return "ERROR: Pemilik menolak atau persetujuan kedaluwarsa; tidak ada yang diubah di GitHub."
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "tgagent",
                "X-GitHub-Api-Version": "2022-11-28", "Authorization": f"Bearer {token}"}
     try:
-        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as c:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=False) as c:
             r = await c.request(method, GITHUB_API + path, headers=headers,
                                 json=data if data is not None else None)
     except Exception as e:
         return f"ERROR: {type(e).__name__}: {str(e).replace(token, '***')}"
-    text = r.text.replace(token, "***")
-    scopes = r.headers.get("x-oauth-scopes", "")
+    def redact(value: str) -> str:
+        for secret_var in GITHUB_TOKEN_VARS:
+            secret = os.environ.get(secret_var, "").strip()
+            if secret:
+                value = value.replace(secret, "***")
+        return value
+
+    text = redact(r.text)
+    scopes = redact(r.headers.get("x-oauth-scopes", ""))
     accepted = (r.headers.get("x-accepted-github-permissions")
                 or r.headers.get("x-accepted-oauth-scopes", ""))
+    accepted = redact(accepted)
     try:
-        msg = (r.json() or {}).get("message", "") if text.strip().startswith("{") else ""
+        msg = (json.loads(text) or {}).get("message", "") if text.strip().startswith("{") else ""
     except ValueError:
         msg = ""
-    head = f"status={r.status_code} {r.reason_phrase}"
+    msg = redact(str(msg))
+    head = f"status={r.status_code} {redact(r.reason_phrase)}"
+    if 300 <= r.status_code < 400:
+        return (f"ERROR: GitHub menjawab {r.status_code}; redirect tidak diikuti "
+                "demi keamanan token dan persetujuan. Periksa path API kanonis.\n" + head)
     if r.status_code >= 400:
         hint = _gh_hint(r.status_code, method, path, text, scopes, accepted)
         reason = f"GitHub: {msg}" if msg else ""
         line = "; ".join(x for x in (reason, f"Artinya: {hint}" if hint else "") if x)
-        return _trim(f"ERROR: GitHub menjawab {r.status_code} {r.reason_phrase}. {line}\n"
+        return _trim(f"ERROR: GitHub menjawab {r.status_code} {redact(r.reason_phrase)}. {line}\n"
                      f"{head}\n{text[:3000]}")
     return _trim(f"{head}\n{text[:4000] or '(kosong)'}")
 
