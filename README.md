@@ -36,6 +36,7 @@ Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti reka
 | 🔌 **Konektor MCP** | `/mcp add <nama> <url> auth` + `tgagent secret`, tool server itu langsung bisa dipakai |
 | 📎 **Kirim & terima file** | baca foto, PDF, DOCX, XLSX; kirim balik laporan, CSV, gambar |
 | 🔘 **Tombol pilihan** | keputusan cukup sekali tap |
+| 🔄 **Self-review** | agent memeriksa kelemahannya sendiri, memperbaiki yang aman, melapor sisanya |
 | 🔒 **Aman** | shell di sandbox bubblewrap, akses dibatasi ke ID-mu |
 | ⚡ **Install 1 baris** | `curl … \| bash`, jawab 5 pertanyaan, selesai |
 
@@ -62,6 +63,7 @@ Bisa pakai OpenAI, Anthropic, atau endpoint OpenAI-compatible apa pun.
 - [Konfigurasi](#konfigurasi)
 - [Konektor MCP](#konektor-mcp--url--token-langsung-jalan)
 - [Tool](#tool)
+- [Self-review](#self-review-agent-memeriksa-dirinya-sendiri)
 - [Keamanan](#keamanan)
 - [Install manual](#install-manual)
 - [Masalah umum](#masalah-umum)
@@ -226,6 +228,8 @@ Disimpan di `~/.tgagent/.env`. Isinya secret: amankan dengan `chmod 600 ~/.tgage
 | `WEB_SEARCH` | `duckduckgo` | `duckduckgo` atau `exa` |
 | `EXA_API_KEY` | — | wajib bila `WEB_SEARCH=exa` |
 | `TGAGENT_ALLOW_PRIVATE_NET` | — | `1` bila tool http/browser memang perlu menjangkau jaringan privat/loopback (default: diblokir, anti SSRF) |
+| `SELF_REVIEW` | `1` | `0` untuk mematikan self-review (agent memeriksa komposisinya sendiri) |
+| `SELF_REVIEW_INTERVAL_H` | `6` | jarak review periodik dalam jam (minimal 1) |
 
 Isi folder `~/.tgagent`:
 
@@ -235,6 +239,7 @@ Isi folder `~/.tgagent`:
 ├── app/          kode (dari installer)
 ├── store.db      riwayat chat (termasuk tool-call), memori, routine
 ├── skills/       skill terpasang (dari GitHub)
+├── tools/        tool dinamis (add_tool) + quarantine/ untuk tool berisiko
 ├── mcp.json      server MCP (opsional)
 ├── bot.lock      lock satu-instance polling (409 Conflict)
 └── audit.log     catatan setiap tool-call (chmod 600)
@@ -341,6 +346,8 @@ Cara kerjanya:
 - URL berakhiran `/sse` memakai transport SSE, lainnya Streamable HTTP.
 - Tool diberi prefix nama konektor (`notion_search`, `github_create_issue`) supaya tidak bentrok.
 - Konektor yang mati atau tokennya salah dilewati; bot tetap menjawab tanpa MCP dan memberi tahu.
+- Konektor yang gagal konek 3x berturut-turut dinonaktifkan otomatis oleh self-review
+  (bisa diaktifkan lagi dengan `/mcp add` setelah token diperbaiki).
 - `mcp.json` memakai format `mcpServers` standar (Claude Desktop / Cursor), jadi entri
   manual termasuk server lokal (`"command": "npx", "args": [...]`) tetap didukung.
   Contoh: [`mcp.json.example`](mcp.json.example).
@@ -411,6 +418,44 @@ Bot:  web_search() + web_fetch() -> ringkasan + link sumber
 Kamu: "kenapa tes di repo saya gagal?"
 Bot:  run_pytest() -> baca error -> edit_file() -> run_pytest() lagi -> lapor
 ```
+
+## Self-review (agent memeriksa dirinya sendiri)
+
+Setiap kali ada "komposisi" baru masuk sistem — tool baru lewat `add_tool`,
+konektor MCP baru (`/mcp add`), skill terpasang (`/skills install`), isi `.env`
+berubah, error yang berulang, atau tiap `SELF_REVIEW_INTERVAL_H` jam — agent
+menjalankan satu siklus: **periksa kelemahan → tingkatkan → daur ulang**.
+
+**Ditingkatkan otomatis** (aman, langsung diterapkan):
+
+- `.env` yang permission-nya longgar diperketat ke `chmod 600`.
+- Tool dinamis berisiko (impor `subprocess`/`socket`/`ctypes`, panggilan
+  `eval`/`exec`, dll.) dikarantina ke `~/.tgagent/tools/quarantine/` — tidak
+  dimuat lagi, bisa dipulihkan manual bila memang aman.
+- Konektor MCP yang gagal konek 3x berturut-turut (mis. token kedaluwarsa)
+  dinonaktifkan otomatis; aktifkan lagi dengan `/mcp add` setelah token diperbaiki.
+- Memori duplikat (teks sama setelah normalisasi) dihapus.
+- `audit.log` yang > 5MB diputar ke `audit.log.1` (daur ulang log).
+
+**Dilaporkan ke pemilik** (butuh keputusanmu, tidak diubah otomatis): config
+akses lemah (`ALLOWED_USER_IDS`/`AUTH_CODE` kosong), `AUTH_CODE` pendek,
+`TGAGENT_ALLOW_PRIVATE_NET` aktif, tool bawaan yang gagal berulang di
+audit.log, konektor tanpa token / pakai `http://`, folder upload lama di
+sandbox (file-mu, dihapus manual bila sudah tidak perlu).
+
+Laporan dikirim ke chat pemilik, maksimal sekali per temuan dalam 24 jam, dan
+setiap aksi self-review ikut tercatat di `audit.log`.
+
+**Gate keamanan** (dijaga kode + test):
+
+- Self-review tidak pernah menyentuh kode paketnya sendiri (`src/tgagent/`).
+- Semua perbaikan hanya boleh menulis di dalam `~/.tgagent` — path lain
+  ditolak gate dan dilaporkan.
+- Tidak ada jalur yang mematikan fitur keamanan yang ada: approval `add_tool`,
+  anti-SSRF, lock single-instance, rate-limit `/auth`, dan audit log tetap
+  berjalan seperti biasa.
+
+Matikan dengan `SELF_REVIEW=0` di `.env` lalu restart bot.
 
 ## Keamanan
 
@@ -494,6 +539,7 @@ Struktur `src/tgagent/`: `bot.py` (handler Telegram + scheduler), `agent.py`
 (inti agent: prompt, konteks, giliran, batas waktu), `verify.py` (cek jawaban terhadap
 tool-call), `transcript.py` (riwayat lengkap per chat), `tools.py` + `assistant_tools.py` + `viktor_tools.py` (tool),
 `memory.py`, `skills.py`, `routines.py`, `store.py` (SQLite), `mcp.py` (konektor MCP),
+`self_review.py` (self-review: periksa kelemahan, tingkatkan aman, daur ulang),
 `setup_wizard.py` (`tgagent setup|service`), `tui.py`.
 
 ## Lisensi
