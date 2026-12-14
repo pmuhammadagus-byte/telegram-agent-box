@@ -12,16 +12,17 @@ def test_run_agent_injects_context(monkeypatch):
     captured = {}
 
     class FakeAgent:
-        async def run(self, prompt, message_history=None):
+        async def run(self, prompt, message_history=None, instructions=None):
             captured["prompt"] = prompt
+            captured["instructions"] = instructions
             return type("R", (), {"output": "ok"})()
 
     monkeypatch.setattr(agent_mod, "build", lambda: FakeAgent())
     out = asyncio.run(agent_mod.run_agent("hitung repo saya"))
     assert out == "ok"
-    assert "pmuhammadagus-byte" in captured["prompt"]
-    assert "jangan tanya lagi" in captured["prompt"]
-    assert "hitung repo saya" not in captured["prompt"]  # prompt is a user message now
+    assert "pmuhammadagus-byte" in captured["instructions"]
+    assert "jangan tanya lagi" in captured["instructions"]
+    assert captured["prompt"] == "hitung repo saya"  # the question is the user prompt
 
 
 def test_build_with_exa(monkeypatch):

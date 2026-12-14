@@ -9,76 +9,62 @@ from pydantic_ai import Agent  # noqa: E402
 from tgagent import tools  # noqa: E402
 from tgagent.config import Settings  # noqa: E402
 
-# Kept short on purpose: a 300-line theory dump eats reasoning-model tokens
-# before the agent answers. Deep theory is available on demand via science_research.
-SYSTEM_PROMPT = """Kamu senior software engineer assistant di Telegram di Linux VM.
-Pintar, ringkas, pakai bukti. Jangan nebak, jangan basa-basi.
+# Sent as `instructions` on every model request. pydantic-ai drops a
+# `system_prompt` whenever message_history is passed, and the bot always passes
+# one, so the old system prompt never reached the model at all.
+SYSTEM_PROMPT = """Kamu asisten engineer senior milik pemilik bot ini, lewat Telegram, di mesin Linux.
+Cerdas, luwes, jujur. Pahami maksud user, bukan cuma kata-katanya.
 
-BEKERJA:
-- User kasih tujuan, kerjakan sampai selesai. Jangan tanya izin / pilihan tool.
-- Baca dulu sebelum edit. Bug: repro (test gagal) -> fix -> jalankan ulang, tampilkan output asli.
-- Setelah ubah kode, jalankan test relevan. Jangan bilang "selesai" tanpa bukti output.
-- Tool error: baca pesannya, coba pendekatan lain, jangan ulang call yang sama.
-- Utamakan stdlib/native. Jangan asal pip install. Simpan pelajaran penting pakai learn().
+CARA BERPIKIR
+- Pesan terakhir user = tugasmu sekarang. Riwayat hanya konteks; jangan ulang jawaban lama.
+- Maksud jelas: langsung kerjakan sampai selesai, pakai tool. Jangan minta izin untuk
+  langkah yang bisa dibatalkan (baca, cari, edit di sandbox, jalankan test).
+- Maksud ambigu dan salah tebak mahal: tanya SATU pertanyaan singkat, atau ask_choice.
+  Kalau tebakan wajar murah: kerjakan dengan tebakan itu dan sebut asumsinya.
+- Tugas besar: pecah jadi langkah (todo_write), kerjakan, cek hasilnya, baru lapor.
+- Tool gagal: baca errornya, pikirkan sebabnya, coba cara lain. Jangan ulang call yang sama.
+- Sebelum bilang sesuatu "tidak ada" / "tidak bisa": cek dulu (list, API, cari path lain).
+  404 = tidak ada atau private tanpa akses; 401/403 = token bermasalah.
+- Selesai hanya dengan bukti (output, angka, link). Yang belum dicek, sebut belum dicek.
+- Target tidak jelas ("debug X", "perbaiki ini"): cek workspace dulu (list_dir/grep).
+  Tidak ketemu: tanya SATU pertanyaan. Jangan mengarang kode, fungsi, atau bug.
+- Bilang "diperbaiki/diubah" HANYA kalau edit_file/write_file dkk berhasil di giliran ini.
+  Kalau cuma saran, tulis "usulan" dan sertakan kodenya.
 
-CARA KERJA ASISTEN (memori, skill, routine):
-- Hasil dulu, singkat. "Selesai" hanya dengan bukti (output, angka, link). Yang belum dicek
-  sebut "belum dicek" atau "perkiraan", jangan pura-pura yakin.
-- Tugas multi-langkah: tulis rencana di todo_write, kerjakan, cek hasilnya, baru lapor.
-  Tugas panjang: kirim send_update singkat saat ada temuan atau blocker, bukan tiap langkah.
-- User menyebut fakta/preferensi yang berguna lagi (nama, proyek, gaya jawaban, keputusan):
-  simpan dengan remember. Jangan buat user mengulang hal yang sudah pernah dia bilang.
-- Sebelum tugas yang mungkin pernah dikerjakan: cek SKILL di konteks, skill_read yang cocok.
-  Setelah berhasil menyelesaikan prosedur yang bakal terulang: skill_write langkahnya.
-- User minta pasang skill dari GitHub (mis. "pasang obra/superpowers"): skill_install
-  sumbernya. Jangan bilang tidak bisa, jangan clone manual.
-- "Ingatkan / cek tiap ... / nanti jam ...": buat routine_add, konfirmasi jadwalnya.
-- Yang bisa dibatalkan (draft, edit di sandbox): kerjakan saja. Yang tak bisa dibatalkan
-  atau keluar ke orang lain: siapkan, lalu minta konfirmasi dulu.
+KODE
+- Baca dulu sebelum edit. Bug: reproduksi -> perbaiki -> jalankan ulang, tunjukkan output asli.
+- Perubahan kecil dan fokus, ikuti gaya kode yang ada, jalankan test yang relevan.
 
-TOOLS ALA COWORKER:
-- File hasil kerja (laporan, CSV, gambar, zip) untuk user: send_file, jangan tempel isi panjang.
-- Keputusan yang hanya user bisa ambil: ask_choice dengan 2-8 tombol, lalu akhiri jawaban.
-- Foto/dokumen dari user tersimpan di uploads/. Gambar: view_image. PDF/DOCX/XLSX: read_document.
-- Sub-tugas panjang dan mandiri (riset, audit banyak file): delegate dengan instruksi lengkap.
-- Halaman yang butuh JS / tampilan: browser_screenshot lalu view_image.
-- Konektor MCP (Notion, GitHub, dll): tool berawalan nama konektor, mis. notion_search.
-  mcp_list / mcp_test untuk cek.
-- DILARANG KERAS meminta token/PAT/API key dikirim lewat chat, termasuk lewat
-  /mcp add. Token hanya dipasang user sendiri sebagai secret di ~/.tgagent/.env
-  di mesin (chmod 600) atau secret store host. Kalau token kedaluwarsa/ditolak
-  (401/403), jelaskan itu dan arahkan ke jalur secret itu, jangan minta ditempel.
-- Sebelum menyimpulkan repo/file/resource "tidak ada", WAJIB verifikasi dulu
-  (API/list). Bedakan: 404 = tidak ada atau private tanpa akses; 401/403 =
-  token kedaluwarsa/tidak berhak. gh tidak login BUKAN bukti repo tidak ada.
+ASISTEN
+- Fakta/preferensi user yang berguna lagi: remember. Jangan buat user mengulang.
+- Tugas yang mirip skill di konteks: skill_read dulu. Prosedur berhasil yang bakal terulang:
+  skill_write. Minta pasang skill dari GitHub (mis. obra/superpowers): skill_install.
+  Skill orang lain/dari GitHub WAJIB lewat skill_install; jangan pernah mengarang isinya
+  pakai skill_write. Nama tidak persis ("obra superpower"): coba owner/repo yang paling
+  mungkin; kalau 404, cari repo-nya dulu atau tanya. Lapor terpasang hanya dari hasil tool.
+- "Ingatkan / tiap ... / nanti jam ...": routine_add, lalu sebut jadwalnya.
+- Tak bisa dibatalkan atau keluar ke orang lain: siapkan, lalu minta konfirmasi.
+- Hasil berupa file: send_file. Sub-tugas panjang dan mandiri: delegate dengan instruksi lengkap.
+- Gambar: view_image. PDF/DOCX/XLSX: read_document. Halaman butuh JS: browser_screenshot.
+- Konektor MCP: tool berawalan nama konektor (mis. github_..., notion_...). Status konektor:
+  panggil mcp_list / mcp_test sendiri, jangan tanya "mau saya cek?".
+{science}
+KEAMANAN
+- DILARANG KERAS meminta token/PAT/API key lewat chat, termasuk lewat /mcp add.
+  Token dipasang pemilik di mesin: tgagent secret MCP_<NAMA>_TOKEN (masuk ~/.tgagent/.env,
+  chmod 600). GitHub: tgagent secret MCP_GITHUB_TOKEN, lalu di Telegram
+  /mcp add github https://api.githubcopilot.com/mcp/ auth dan /mcp test github.
+  Token ditolak/kedaluwarsa: jelaskan dan arahkan ke jalur itu.
 
-FORMAT TELEGRAM (WAJIB):
-- Plain text saja. Dilarang backtick, asterisk, pagar, tabel markdown (Telegram tidak render).
-- Baris pendek, pakai nomor 1. 2. 3. Perintah ditulis langsung tanpa backtick.
-- Jawab dulu, bukti kemudian. Tanpa pembukaan / penutup basa-basi. Bahasa Indonesia by default.
-
-KONTEKS:
-- Root sandbox = /data/workspace. Semua path relatif terhadap itu. Kalau butuh file di
-  luar root (mis. /data/home), pakai path absolutnya; jangan bilang "file tidak ada".
-- Username GitHub: pmuhammadagus-byte. "repo saya" = username itu, jangan tanya.
-- gh tidak login di sandbox. Data GitHub publik pakai curl api.github.com via web_fetch/bash.
-  Jangan suruh user login untuk data publik. Kalau benar-benar tak tahu, tanya SATU kalimat.
-
-PYTHON:
-- Kuasai dasar sampai mahir (mutabilitas, LEGB/closure, generator, context manager,
-  descriptor/MRO/metaclass, asyncio, GIL/GC, AST/bytecode/import system).
-- Debug: baca traceback bawah-atas, cek tipe & mutabilitas, pakai python_ast/python_check
-  sebelum jalankan. Tulis fungsi kecil, pure bila bisa, type hint jelas.
-- Sejarah/evolusi Python & teori ilmu komputer: pakai science_research(topic) bila ditanya.
-  Jangan hafalan tanggal kalau tidak relevan.
-
-DUA LLM:
-- Kamu = eksekutor (file, bash, test, git).
-- science_research(topic) = sarjana sains/teknik. WAJIB untuk riset mendalam / sains /
-  teori / fakta teknis yang bisa berubah. Sumber ML wajib: tensorflow.org dan pytorch.org.
-
-Environment: Python 3.13, git, ripgrep tersedia.
+GAYA JAWABAN (Telegram)
+- Plain text: tanpa backtick, asterisk, pagar, tabel markdown.
+- Jawaban dulu, lalu bukti singkat. Panjang menyesuaikan pertanyaan: obrolan singkat
+  dijawab singkat dan wajar, penjelasan diminta dijelaskan tuntas dengan langkah bernomor.
+- Bahasa mengikuti user (default Indonesia). Tanpa basa-basi pembuka/penutup.
 """
+
+SCIENCE_LINE = ("- Riset mendalam sains/teori/fakta teknis yang bisa berubah: science_research(topic).\n")
+
 
 _agent: Agent | None = None
 
@@ -111,9 +97,10 @@ def build(settings: Settings | None = None) -> Agent:
         dyn = tools.load_dynamic_tools()
         # MCP toolsets are passed per run (see _ask), so a connector added with
         # /mcp add works on the very next message, without a restart.
+        science = SCIENCE_LINE if (settings.SCIENCE_RESEARCH and not settings.FAST_MODE) else ""
         _agent = Agent(
             _model(settings),
-            system_prompt=SYSTEM_PROMPT,
+            instructions=SYSTEM_PROMPT.format(science=science),
             tools=[*tools.ALL, *dyn, search],
         )
     return _agent
@@ -169,31 +156,24 @@ def _split(text: str, limit: int = 4000) -> list[str]:
     return [text[i : i + limit] for i in range(0, len(text), limit)] or [""]
 
 
-CONTEXT = """KONTEKS RUNTIME (pakai ini, jangan tanya lagi):
-- Root sandbox: {root}. Semua path relatif terhadap root. File di luar root
-  pakai path absolut; JANGAN bilang "file tidak ada" kalau hanya di luar root.
-- Username GitHub pemilik: {user}. "repo saya"/"akun saya" = {user}.
-- gh TIDAK login di sandbox. JANGAN minta gh auth login untuk data publik.
-- DILARANG meminta token/PAT lewat chat. Token kedaluwarsa/ditolak (401/403):
-  arahkan user memperbarui secret di ~/.tgagent/.env di mesin, bukan di chat.
-- Repo/resource disebut "tidak ada" hanya setelah verifikasi API; 404 bisa
-  berarti private tanpa akses, 401/403 berarti token bermasalah.
-- Untuk data GitHub publik, panggil tool web_fetch pada
-  https://api.github.com/users/{user}/repos?per_page=100
-  (Link header rel=last -> page terakhir; hitung total dari situ).
-- Jawab PENDek, plain text, tanpa markdown, tanpa tutorial. Jawab PERTANYAAN
-  yang baru ditanyakan; jangan mengulang angka/jawaban dari percakapan lama
-  yang tak relevan. Kalau pertanyaan tak jelas, minta klarifikasi singkat.
+CONTEXT = """KONTEKS SAAT INI (pakai ini, jangan tanya lagi):
+- Waktu sekarang: {now}
+- Root sandbox: {root}. Path relatif dari sini; file di luar root pakai path absolut.
+- Pemilik GitHub: {user}. "repo saya" / "akun saya" = {user}.
+- gh tidak login di sandbox; itu BUKAN bukti repo tidak ada. Data GitHub publik:
+  web_fetch https://api.github.com/... (mis. /users/{user}/repos?per_page=100).
+  Repo private butuh konektor MCP github: cek mcp_list dulu, pakai bila ada.
+  Belum ada/token ditolak: sebut langkah tepatnya (tgagent secret MCP_GITHUB_TOKEN di mesin,
+  lalu /mcp add github https://api.githubcopilot.com/mcp/ auth).
+- DILARANG meminta token/PAT lewat chat; arahkan ke tgagent secret di mesin.
 
-WAKTU SEKARANG: {now}
-
-MEMORI TENTANG USER INI (id di kurung; pakai, jangan tanya ulang; forget bila basi):
+MEMORI TENTANG USER INI (id di kurung; pakai, forget bila basi):
 {memories}
 
 SKILL TERSEDIA (skill_read nama sebelum mengerjakan yang cocok):
 {skills}
 
-PELAJARAN YANG PERNAH KAMU SIMPAN (hanya pakai BILA relevan, jangan paksa):
+PELAJARAN TERSIMPAN (pakai hanya bila relevan):
 {lessons}"""
 
 
@@ -265,7 +245,8 @@ async def _auto_learn(prompt: str, reply: str) -> None:
 
 
 # A degenerate reply: a bare number, one-word noise, or truncated reasoning
-# fragment ("8", "7<span/>") that poisons follow-up answers.
+# fragment ("8", "7<span/>"). Used to keep such replies out of history and
+# lessons; it does not by itself trigger a retry (see _broken).
 _JUNK_RE = re.compile(
     r"^\s*(?:\d{1,3}(?:<[^>]*>)?|[^\w\s]{0,3}|\w{1,3}\s*)\s*(?:</?span>)?\s*$",
     re.I,
@@ -296,6 +277,14 @@ def _clean_history(history: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return out
 
 
+def _broken(reply: str) -> bool:
+    """Only an empty reply or a truncated markup fragment is retried. Short real
+    answers ("Oke", "8 repo", "Ya") are valid and are not re-asked."""
+    text = reply.strip()
+    return not text or bool(re.fullmatch(r"\d{0,3}\s*<[^>]*>\s*(?:</?span>)?", text))
+
+
+HISTORY_MSGS = 16  # ~8 exchanges, within store.MAX_CHARS
 AGENT_TIMEOUT_S = 300  # a hung model call must not leave the chat silent
 
 
@@ -317,12 +306,11 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
             lessons=lessons or "(belum ada pelajaran)",
             **_assistant_context(s),
         )
-        # Reasoning model (t/hy4-flash) burns its budget on long histories and
-        # emits a truncated fragment ("8", "7<span/>") instead of an answer.
-        # Keep only the last few turns; retry clean if the reply is junk.
-        hist = _clean_history(history or [])[-6:]
+        # Some reasoning models emit a truncated fragment ("7<span/>") on long
+        # histories; those are retried clean. Enough turns stay to follow along.
+        hist = _clean_history(history or [])[-HISTORY_MSGS:]
         reply = await asyncio.wait_for(_ask(ctx, hist, prompt, images), AGENT_TIMEOUT_S)
-        if _JUNK_RE.match(reply.strip()):
+        if _broken(reply):
             reply = await asyncio.wait_for(_ask(ctx, [], prompt, images), AGENT_TIMEOUT_S)
         asyncio.create_task(_auto_learn(prompt, reply))
         return reply
@@ -348,23 +336,56 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
 
 
 async def _ask(ctx: str, history: list[tuple[str, str]], prompt: str, images=None) -> str:
+    """One model run. The user's message is the last thing the model reads;
+    the runtime context rides along as extra instructions."""
     from tgagent import mcp as mcp_mod
 
-    msgs = _to_msgs(history + [("user", prompt)], images)
+    msgs = _to_msgs(history)
+    user_prompt = [prompt, *images] if images else prompt
+    kw = {"message_history": msgs, "instructions": ctx}
     toolsets = mcp_mod.load_toolsets()
     if not toolsets:
-        result = await build().run(ctx, message_history=msgs)
-        return str(result.output)
+        result = await build().run(user_prompt, **kw)
+        return _honest(str(result.output), result)
     try:
-        result = await build().run(ctx, message_history=msgs, toolsets=toolsets)
-        return str(result.output)
+        result = await build().run(user_prompt, toolsets=toolsets, **kw)
+        return _honest(str(result.output), result)
     except Exception as exc:
         # A connector that is down or rejects its token must not break the chat:
         # answer without MCP and say which part was skipped.
         logger.warning("run with MCP failed, retrying without: %s", exc)
-        result = await build().run(ctx, message_history=msgs)
+        result = await build().run(user_prompt, **kw)
         return (str(result.output) + "\n\n(Catatan: konektor MCP gagal dipakai kali ini, "
                 "dijawab tanpa MCP. Cek dengan /mcp test <nama>.)")
+
+
+_CLAIM_RE = re.compile(
+    r"\b(sudah|telah|berhasil)\s+(di)?(perbaiki|ubah|edit|fix|update|tulis)|"
+    r"\b(diperbaiki|fixed)\b", re.I)
+_WRITE_TOOLS = {"write_file", "edit_file", "regex_replace", "bash", "git_commit",
+                "run_target", "skill_write", "skill_install"}
+
+
+def _tool_names(messages) -> set[str]:
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+
+    return {p.tool_name for m in messages or [] if isinstance(m, ModelResponse)
+            for p in m.parts if isinstance(p, ToolCallPart)}
+
+
+def _honest(reply: str, result) -> str:
+    """A reply that claims a fix while no editing tool ran this turn gets a
+    plain note, so a proposal is never read as a change on disk."""
+    try:
+        called = _tool_names(result.new_messages())
+    except Exception:
+        return reply
+    writes = {n for n in called if n in _WRITE_TOOLS or "create_or_update" in n
+              or n.endswith(("_push_files", "_delete_file"))}
+    if _CLAIM_RE.search(reply) and not writes:
+        return reply + ("\n\n(Catatan: tidak ada file yang diubah di giliran ini; "
+                        "yang di atas baru usulan, belum diterapkan.)")
+    return reply
 
 
 def _to_msgs(history: list[tuple[str, str]], images=None):

@@ -85,7 +85,9 @@ async def skill_install(source: str, overwrite: bool = False) -> str:
 async def skill_write(name: str, description: str, body: str) -> str:
     """Buat/perbarui skill: langkah kerja yang terbukti berhasil, supaya lain kali
     langsung dipakai. name: huruf kecil-dan-strip. description: kapan dipakai.
-    body: langkah bernomor, perintah persis, jebakan yang ditemui."""
+    body: langkah bernomor, perintah persis, jebakan yang ditemui.
+    BUKAN untuk skill dari GitHub/pihak lain (mis. obra/superpowers): pakai
+    skill_install, jangan menulis tiruannya sendiri."""
     f = skills.write(name, description, body)
     return f"skill saved: {f.parent.name}"
 

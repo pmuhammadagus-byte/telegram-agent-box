@@ -35,7 +35,7 @@ def test_auth_hint_never_asks_token_in_chat():
 
 def test_prompt_forbids_token_in_chat_and_unverified_missing():
     assert "DILARANG KERAS meminta token/PAT" in agent.SYSTEM_PROMPT
-    assert "WAJIB verifikasi" in agent.SYSTEM_PROMPT
+    assert "Sebelum bilang sesuatu \"tidak ada\"" in agent.SYSTEM_PROMPT
     assert "DILARANG meminta token/PAT lewat chat" in agent.CONTEXT
 
 

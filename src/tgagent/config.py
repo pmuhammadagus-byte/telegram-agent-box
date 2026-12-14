@@ -5,6 +5,19 @@ from dotenv import load_dotenv
 
 from tgagent.paths import ENV
 
+
+
+def _harden_env(path: Path = ENV) -> None:
+    """.env holds every key; whoever wrote it (wizard, TUI, an editor) may have
+    left it group/world-readable. Tighten to 600 on every start."""
+    try:
+        if path.exists() and path.stat().st_mode & 0o077:
+            path.chmod(0o600)
+    except OSError:
+        pass  # not our file / read-only fs: doctor reports it
+
+
+_harden_env()
 load_dotenv(ENV)
 
 
@@ -47,6 +60,14 @@ class Settings:
         self.SCIENCE_RESEARCH = os.getenv("SCIENCE_RESEARCH", "1") not in ("0", "false", "no")
         self.FAST_MODE = os.getenv("FAST_MODE", "1") not in ("0", "false", "no")
         self.TIMEZONE = os.getenv("TIMEZONE", "Asia/Jakarta")
+        # Webhook mode (tgagent webhook): Telegram's delivery wakes a paused
+        # InstaBox machine; polling cannot. Empty URL = polling as before.
+        self.WEBHOOK_URL = os.getenv("WEBHOOK_URL", "").strip()
+        self.WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
+        try:
+            self.WEBHOOK_PORT = int(os.getenv("WEBHOOK_PORT", "8080") or 8080)
+        except ValueError:
+            self.WEBHOOK_PORT = 8080
         if validate:
             self.check()
 
@@ -55,6 +76,10 @@ class Settings:
             raise ValueError("TELEGRAM_BOT_TOKEN is required")
         if not (self.OPENAI_API_KEY or self.ANTHROPIC_API_KEY):
             raise ValueError("OPENAI_API_KEY or ANTHROPIC_API_KEY is required")
+        if self.WEBHOOK_URL and not self.WEBHOOK_URL.startswith("https://"):
+            raise ValueError("WEBHOOK_URL must start with https://")
+        if self.WEBHOOK_URL and len(self.WEBHOOK_SECRET) < 16:
+            raise ValueError("WEBHOOK_URL needs WEBHOOK_SECRET: run tgagent webhook")
         if self.WEB_SEARCH not in ("duckduckgo", "exa"):
             raise ValueError("WEB_SEARCH must be duckduckgo or exa")
         if self.WEB_SEARCH == "exa" and not self.EXA_API_KEY:

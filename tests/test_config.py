@@ -60,3 +60,12 @@ def test_bad_search(monkeypatch):
     monkeypatch.setenv("WEB_SEARCH", "google")
     with pytest.raises(ValueError, match="WEB_SEARCH"):
         Settings()
+
+
+def test_harden_env_tightens_world_readable(tmp_path):
+    from tgagent import config
+    f = tmp_path / ".env"
+    f.write_text("X=1\n")
+    f.chmod(0o664)
+    config._harden_env(f)
+    assert f.stat().st_mode & 0o777 == 0o600

@@ -138,12 +138,27 @@ async def telegram_checks(token: str, bot_running: bool, client=None) -> list[Ch
             return [(False, "Token bot", f"tidak bisa menghubungi Telegram: {e}")]
         out.append((True, "Token bot", f"@{me.username}"))
         hook = await bot.get_webhook_info()
-        if hook.url:
+        want = os.getenv("WEBHOOK_URL", "").strip()
+        if want:
+            from tgagent.webhook import full_url
+
+            if not hook.url:
+                out.append((False, "Webhook", "belum terdaftar di Telegram: "
+                                              "systemctl --user restart tgagent-bot"))
+            elif hook.url != full_url(want):
+                out.append((False, "Webhook", f"Telegram mengirim ke {hook.url}, bukan {full_url(want)}: "
+                                              "restart bot, atau matikan aplikasi lain yang memakai token ini"))
+            elif hook.last_error_message:
+                out.append((False, "Webhook", f"error terakhir: {hook.last_error_message} "
+                                              f"({hook.pending_update_count} pesan antre)"))
+            else:
+                out.append((True, "Webhook", f"{hook.url} ({hook.pending_update_count} antre)"))
+        elif hook.url:
             out.append((False, "Webhook", f"terpasang ke {hook.url}: bot menghapusnya saat start, "
                                           "atau matikan aplikasi lain yang memakai token ini"))
         else:
             out.append((True, "Webhook", "tidak ada (polling bisa jalan)"))
-        if not bot_running:
+        if not bot_running and not want:
             try:
                 await bot.get_updates(offset=-1, limit=1, timeout=0)
                 out.append((True, "Bot lain", "tidak ada proses lain yang memakai token ini"))
@@ -229,7 +244,7 @@ def set_secret(name: str, ask=None, out=print) -> int:
     from tgagent import mcp
 
     if not re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", name or ""):
-        out("Nama secret harus HURUF_BESAR, mis. GITHUB_MCP_TOKEN")
+        out("Nama secret harus HURUF_BESAR, mis. MCP_GITHUB_TOKEN")
         return 2
     ask = ask or getpass.getpass
     try:

@@ -119,3 +119,11 @@ async def test_tool_needs_owner_approval(tmp_path):
     out = await at.skill_install(source="obra/superpowers")
     runtime.current.reset(tok)
     assert "brainstorming: dipasang" in out
+
+
+def test_suggest_close_repo_name():
+    names = ["superpowers", "superpowers-marketplace", "other"]
+    assert skills._suggest("superpower", names) == "superpowers"
+    assert skills._suggest("SuperPowers", names) == "superpowers"
+    assert skills._suggest("zzz-unrelated", names) == ""
+    assert skills._suggest("x", []) == ""

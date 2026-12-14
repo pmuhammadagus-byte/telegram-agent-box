@@ -242,6 +242,28 @@ pendukungnya). Skill bernama sama tidak ditimpa kecuali ditambah `--ganti`.
 Bisa juga minta biasa ("pasang skill superpowers"): agent memakai `skill_install`
 dan meminta persetujuanmu lewat tombol dulu. `/skills hapus <nama>` untuk menghapus.
 
+## Mode webhook (InstaBox / mesin yang bisa tidur)
+
+Mesin InstaBox tidur sendiri setelah 30 menit tanpa aktivitas. Bot mode polling
+menunggu pesan tanpa beban CPU, jadi dianggap menganggur: mesin tidur dan bot
+ikut diam sampai ada yang membangunkan. Di mode webhook, Telegram mengirim pesan
+ke port publik mesin, dan permintaan itu membangunkan mesin. Pesan yang datang
+saat mesin bangun atau sedang jeda (cooldown) dikirim ulang oleh Telegram, jadi
+telat, bukan hilang.
+
+```bash
+tgagent webhook                  # publish port 8080 (instabox-port), tulis WEBHOOK_URL + WEBHOOK_SECRET ke .env
+systemctl --user restart tgagent-bot
+tgagent doctor                   # baris "Webhook" harus OK, 0 error terakhir
+```
+
+- Bukan InstaBox: `tgagent webhook https://domain-kamu` (reverse proxy ke port 8080).
+- Kembali ke polling: `tgagent webhook off`, lalu restart.
+- Opsional: `tgagent secret INSTABOX_API_KEY` (scope `machines:write`). Selama bot
+  mengerjakan pesan, ia memegang activity lease supaya mesin tidak tidur saat
+  model lama berpikir. Di paket gratis, satu run tetap maksimal 8 jam.
+- Permintaan tanpa header `X-Telegram-Bot-Api-Secret-Token` yang benar ditolak 401.
+
 ## Konektor MCP — URL + token, langsung jalan
 
 Server **MCP** apa pun (Notion, GitHub, Linear, Supabase, Cloudflare, server buatanmu)
