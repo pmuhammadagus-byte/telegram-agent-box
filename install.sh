@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Install telegram-agent-box in one line:
 #   curl -fsSL https://raw.githubusercontent.com/pmuhammadagus-byte/telegram-agent-box/main/install.sh | bash
-# Re-run to update. Env: TGAGENT_DIR (default ~/.tgagent/app), TGAGENT_REF (default main),
-# TGAGENT_NO_SETUP=1 to skip the questions, TGAGENT_SERVICE=1 to install the service without asking.
+# Re-run to update: the running bot is restarted on the new version. Env: TGAGENT_DIR
+# (default ~/.tgagent/app), TGAGENT_REF (default main), TGAGENT_NO_SETUP=1 to skip the
+# questions, TGAGENT_SERVICE=1 to install the service without asking, TGAGENT_REPO (git URL).
 set -euo pipefail
 
-REPO="https://github.com/pmuhammadagus-byte/telegram-agent-box.git"
+REPO="${TGAGENT_REPO:-https://github.com/pmuhammadagus-byte/telegram-agent-box.git}"
 DIR="${TGAGENT_DIR:-$HOME/.tgagent/app}"
 REF="${TGAGENT_REF:-main}"
 BIN="$HOME/.local/bin"
@@ -13,6 +14,15 @@ BIN="$HOME/.local/bin"
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; exit 1; }
+# retry N cmd...: networks on fresh servers drop; try again before giving up.
+retry() {
+  local n="$1" i=1; shift
+  until "$@"; do
+    [ "$i" -ge "$n" ] && return 1
+    warn "gagal (percobaan $i/$n), coba lagi dalam $((i * 5)) detik..."
+    sleep $((i * 5)); i=$((i + 1))
+  done
+}
 
 command -v git >/dev/null || die "git belum ada. Pasang: sudo apt install git"
 PY="$(command -v python3 || true)"
@@ -27,21 +37,42 @@ if ! command -v bwrap >/dev/null; then
   warn "Pasang: sudo apt install bubblewrap   (Fedora: sudo dnf install bubblewrap)"
 fi
 
+UPDATE=0
 if [ -d "$DIR/.git" ]; then
+  UPDATE=1
   say "update $DIR"
-  git -C "$DIR" fetch -q origin "$REF"
-  git -C "$DIR" checkout -q "$REF"
-  git -C "$DIR" pull -q --ff-only origin "$REF"
+  retry 3 git -C "$DIR" fetch -q origin "$REF" \
+    || die "gagal mengambil update dari GitHub (cek internet server), lalu jalankan ulang perintah install"
+  # Local edits to the app folder used to stop the update (pull --ff-only).
+  # Keep them in a stash, then match the published version exactly.
+  if [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no)" ]; then
+    git -C "$DIR" -c user.name=tgagent -c user.email=tgagent@localhost \
+      stash push -q -m "tgagent update $(date +%Y-%m-%d_%H%M%S)"
+    warn "perubahan lokal di $DIR disimpan: git -C $DIR stash list"
+  fi
+  git -C "$DIR" checkout -q -B "$REF" FETCH_HEAD
 else
+  if [ -e "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
+    BAK="$DIR.bak-$(date +%Y%m%d%H%M%S)"
+    warn "$DIR ada tapi bukan instalasi git; dipindah ke $BAK"
+    mv "$DIR" "$BAK"
+  fi
   say "clone ke $DIR"
   mkdir -p "$(dirname "$DIR")"
-  git clone -q --branch "$REF" "$REPO" "$DIR"
+  rm -rf "$DIR"
+  retry 3 git clone -q --branch "$REF" "$REPO" "$DIR" \
+    || die "gagal clone $REPO (cek internet server / nama branch $REF)"
 fi
 
 say "pasang dependensi (venv di $DIR/.venv)"
-[ -x "$DIR/.venv/bin/python" ] || "$PY" -m venv "$DIR/.venv"
-"$DIR/.venv/bin/pip" install -q --upgrade pip
-"$DIR/.venv/bin/pip" install -q -e "$DIR"
+if [ ! -x "$DIR/.venv/bin/python" ] || ! "$DIR/.venv/bin/python" -c 'import sys' 2>/dev/null; then
+  # Missing, or broken by a system Python upgrade: rebuild it.
+  rm -rf "$DIR/.venv"
+  "$PY" -m venv "$DIR/.venv"
+fi
+retry 3 "$DIR/.venv/bin/pip" install -q --upgrade pip || warn "pip tidak bisa di-upgrade; lanjut"
+retry 3 "$DIR/.venv/bin/pip" install -q -e "$DIR" \
+  || die "gagal memasang dependensi (cek internet / ruang disk: df -h), lalu jalankan ulang perintah install"
 
 mkdir -p "$BIN"
 ln -sf "$DIR/.venv/bin/tgagent" "$BIN/tgagent"
@@ -52,6 +83,12 @@ case ":$PATH:" in
      export PATH="$BIN:$PATH" ;;
 esac
 say "terpasang: $(command -v tgagent)"
+
+if [ "$UPDATE" = "1" ]; then
+  # Without this the old version kept running until the next reboot or crash.
+  say "restart bot ke versi baru"
+  "$DIR/.venv/bin/tgagent" restart || warn "restart gagal; jalankan: tgagent restart"
+fi
 
 # Questions read the terminal, not the piped script.
 if [ "${TGAGENT_NO_SETUP:-0}" != "1" ] && [ -r /dev/tty ]; then

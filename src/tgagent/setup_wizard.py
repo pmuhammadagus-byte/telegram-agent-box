@@ -69,15 +69,21 @@ def wizard(existing: dict[str, str], ask: Ask = _ask, out=print) -> dict[str, st
     return v
 
 
+# Restart=always: any exit (crash, polling that died, a config error being
+# fixed) brings the bot back. StartLimitIntervalSec=0: systemd never gives up
+# after a burst of failures, e.g. while the network is still down at boot.
 UNIT = """[Unit]
 Description=Telegram agent bot (tgagent)
 After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 ExecStart={exe} --bot
-Restart=on-failure
+Restart=always
 RestartSec=5
+TimeoutStopSec=30
 
 [Install]
 WantedBy=default.target
@@ -102,8 +108,11 @@ def install_service(exe: str | None = None, run=subprocess.run, home: Path | Non
     unit = home / ".config/systemd/user/tgagent-bot.service"
     unit.parent.mkdir(parents=True, exist_ok=True)
     unit.write_text(unit_text(exe))
+    # restart, not just enable --now: a bot already running from before an
+    # update would otherwise keep running the old code.
     for cmd in (["systemctl", "--user", "daemon-reload"],
-                ["systemctl", "--user", "enable", "--now", "tgagent-bot.service"]):
+                ["systemctl", "--user", "enable", "tgagent-bot.service"],
+                ["systemctl", "--user", "restart", "tgagent-bot.service"]):
         try:
             r = run(cmd, capture_output=True, text=True)
         except FileNotFoundError:

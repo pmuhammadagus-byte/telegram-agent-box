@@ -50,7 +50,9 @@ def test_install_service_writes_unit_and_enables(tmp_path):
     msg = sw.install_service(exe="/opt/tg/bin/tgagent", run=run, home=tmp_path)
     unit = tmp_path / ".config/systemd/user/tgagent-bot.service"
     assert "ExecStart=/opt/tg/bin/tgagent --bot" in unit.read_text()
-    assert calls[-2][-2:] == ["--now", "tgagent-bot.service"]
+    # restart (not enable --now): an update must replace the running old version
+    assert ["systemctl", "--user", "enable", "tgagent-bot.service"] in calls
+    assert calls[-2] == ["systemctl", "--user", "restart", "tgagent-bot.service"]
     assert "service aktif" in msg
 
 

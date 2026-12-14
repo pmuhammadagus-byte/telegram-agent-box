@@ -123,7 +123,7 @@ async def _keep_typing(chat_id: int) -> None:
         try:
             await bot.send_chat_action(chat_id, ChatAction.TYPING)
         except Exception:
-            return
+            pass  # a network blip must not end the indicator for the whole turn
         await asyncio.sleep(4)
 
 
@@ -138,15 +138,66 @@ def _strip_md(text: str) -> str:
     return text
 
 
+# Telegram send failures that pass by waiting: flood control (429 with
+# retry_after), network drops and 5xx. Anything else gets one plain-text try.
+SEND_ATTEMPTS = 4
+SEND_BACKOFF_S = (1, 3, 8)
+MAX_FLOOD_WAIT_S = 60
+
+
+async def _deliver(send, chunk: str) -> bool:
+    """Send one HTML chunk with `send(text, **kw)`; True once Telegram has it.
+    Flood control waits as long as Telegram asks (capped), network and server
+    errors back off, a rejected message (bad markup) goes again as plain text.
+    Never raises: a reply that cannot be delivered is logged, not a crash."""
+    from aiogram.exceptions import (TelegramEntityTooLarge, TelegramForbiddenError,
+                                    TelegramNetworkError, TelegramRetryAfter,
+                                    TelegramServerError, TelegramUnauthorizedError)
+
+    kw: dict = {}
+    for attempt in range(SEND_ATTEMPTS):
+        try:
+            await send(chunk, **kw)
+            return True
+        except TelegramRetryAfter as e:
+            wait = min(float(e.retry_after), MAX_FLOOD_WAIT_S)
+            logger.warning("Telegram flood control: waiting %.0fs", wait)
+            await asyncio.sleep(wait)
+        except (TelegramForbiddenError, TelegramUnauthorizedError, TelegramEntityTooLarge) as e:
+            logger.error("reply not deliverable: %s", e)
+            return False
+        except (TelegramNetworkError, TelegramServerError) as e:
+            wait = SEND_BACKOFF_S[min(attempt, len(SEND_BACKOFF_S) - 1)]
+            logger.warning("Telegram send failed (%s), retry in %ss", e, wait)
+            await asyncio.sleep(wait)
+        except Exception as e:
+            if kw:
+                logger.error("reply rejected even as plain text: %s", e)
+                return False
+            # Last resort: unescape and send as raw text with no parse mode.
+            chunk, kw = html.unescape(chunk), {"parse_mode": None}
+    logger.error("reply lost after %d attempts", SEND_ATTEMPTS)
+    return False
+
+
+async def _send_text(send, text: str) -> bool:
+    """Strip markdown, escape and split a reply, then deliver every part."""
+    ok = True
+    for chunk in _split(html.escape(_strip_md(text))):
+        ok = await _deliver(send, chunk) and ok
+    return ok
+
+
 async def _reply(message: Message, text: str) -> None:
     # Strip markdown first, then escape & split so Telegram never sees tags.
-    text = _strip_md(text)
-    for chunk in _split(html.escape(text)):
-        try:
-            await message.answer(chunk)
-        except Exception:
-            # Last resort: unescape and send as raw text with no parse mode.
-            await message.answer(html.unescape(chunk), parse_mode=None)
+    await _send_text(message.answer, text)
+
+
+def _chat_sender(chat_id: int):
+    async def send(text: str) -> None:
+        await _send_text(lambda chunk, **kw: bot.send_message(chat_id, chunk, **kw), text)
+
+    return send
 
 
 @dp.message(Command("start", "help"))
@@ -424,9 +475,7 @@ def _turn(chat_id: int, user_id: int, send) -> Turn:
 async def run_routine(r: "routines.Routine") -> None:
     """Run one due routine as if its owner asked, then post the result."""
 
-    async def send(text: str) -> None:
-        for chunk in _split(html.escape(_strip_md(text))):
-            await bot.send_message(r.chat_id, chunk)
+    send = _chat_sender(r.chat_id)
 
     async with _chat_lock(r.chat_id):
         prompt = f"[ROUTINE #{r.id}, dijalankan otomatis sesuai jadwal] {r.prompt}"
@@ -442,26 +491,50 @@ async def run_routine(r: "routines.Routine") -> None:
 
 
 async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> None:
-    """Run one user turn: history, agent, store, reply. Shared by text, files and buttons."""
-    async with _chat_lock(chat_id):
-        # History is the chat's transcript (tool calls and results included),
-        # loaded inside run_agent; the text log stays for /reset and the TUI.
-        store.add(chat_id, "user", text)
-        token = runtime.current.set(_turn(chat_id, user_id, send))
-        typing = asyncio.create_task(_keep_typing(chat_id))
-        # created after the turn is set, so the task sees the turn's steps
-        progress = asyncio.create_task(_progress_after(chat_id, send))
-        try:
-            from tgagent.webhook import keep_awake
+    """Run one user turn: history, agent, store, reply. Shared by text, files and buttons.
 
-            async with keep_awake():  # waiting on a model looks idle to InstaBox
-                reply = await run_agent(text, images=images, chat_id=chat_id)
-        finally:
-            typing.cancel()
-            progress.cancel()
-            runtime.current.reset(token)
-        store.add(chat_id, "assistant", reply)
-        await send(reply)
+    The turn is marked in-flight until its reply is out, so a crash or restart
+    in the middle is reported to the chat on the next start instead of the
+    message vanishing. Any error becomes a short reply, never silence."""
+    async with _chat_lock(chat_id):
+        try:
+            store.inflight_begin(chat_id, text)
+            await _run_turn(chat_id, user_id, text, send, images)
+        except asyncio.CancelledError:
+            raise  # shutdown: the marker stays, the next start tells the chat
+        except Exception as exc:
+            logger.exception("turn failed")
+            try:
+                await send(f"Maaf, ada error saat memproses pesan ini ({type(exc).__name__}). "
+                           "Bot tetap jalan; kirim ulang pesannya. Kalau berulang: tgagent doctor")
+            except Exception:
+                logger.exception("could not report the error to the chat")
+        try:
+            store.inflight_end(chat_id)
+        except Exception:
+            logger.exception("could not clear in-flight marker")
+
+
+async def _run_turn(chat_id: int, user_id: int, text: str, send, images=None) -> None:
+    """History, agent, store, reply: the body of one turn (see _process)."""
+    # History is the chat's transcript (tool calls and results included),
+    # loaded inside run_agent; the text log stays for /reset and the TUI.
+    store.add(chat_id, "user", text)
+    token = runtime.current.set(_turn(chat_id, user_id, send))
+    typing = asyncio.create_task(_keep_typing(chat_id))
+    # created after the turn is set, so the task sees the turn's steps
+    progress = asyncio.create_task(_progress_after(chat_id, send))
+    try:
+        from tgagent.webhook import keep_awake
+
+        async with keep_awake():  # waiting on a model looks idle to InstaBox
+            reply = await run_agent(text, images=images, chat_id=chat_id)
+    finally:
+        typing.cancel()
+        progress.cancel()
+        runtime.current.reset(token)
+    store.add(chat_id, "assistant", reply)
+    await send(reply)
 
 
 UPLOAD_MAX_BYTES = 20 * 1024 * 1024  # Bot API getFile limit
@@ -558,11 +631,7 @@ async def handle_choice(cb: CallbackQuery) -> None:
     except Exception:
         pass
 
-    async def send(text: str) -> None:
-        for chunk in _split(html.escape(_strip_md(text))):
-            await bot.send_message(chat_id, chunk)
-
-    await _process(chat_id, cb.from_user.id, label, send)
+    await _process(chat_id, cb.from_user.id, label, _chat_sender(chat_id))
 
 
 @dp.callback_query(lambda c: (c.data or "").startswith("cf:"))
@@ -584,6 +653,23 @@ async def handle_confirm(cb: CallbackQuery) -> None:
     except Exception:
         pass
     await cb.answer("Disetujui." if ans == "y" else "Ditolak.")
+
+
+async def notify_interrupted() -> int:
+    """Turns cut off by a crash, restart or update: tell each chat once, so the
+    owner knows to resend instead of waiting for a reply that will never come."""
+    try:
+        rows = store.inflight_all()
+    except Exception:
+        logger.exception("reading in-flight turns failed")
+        return 0
+    for chat_id, text in rows:
+        short = text if len(text) <= 120 else text[:117] + "..."
+        await _chat_sender(chat_id)(
+            "Bot sempat restart saat mengerjakan pesanmu: \"" + short + "\". "
+            "Hasilnya tidak sempat terkirim; kirim ulang pesannya (atau 'lanjut').")
+        store.inflight_end(chat_id)
+    return len(rows)
 
 
 def _acquire_instance_lock():
@@ -649,11 +735,19 @@ async def main() -> None:
             await bot.delete_webhook(drop_pending_updates=False)
         except Exception:
             logger.warning("delete_webhook failed; if the bot stays silent run: tgagent doctor")
+    from aiogram.exceptions import TelegramUnauthorizedError
+
     try:
         me = await bot.get_me()
         logger.info("connected as @%s, waiting for messages", me.username)
+    except TelegramUnauthorizedError as e:
+        # Polling would retry a revoked token forever while looking alive.
+        raise SystemExit(f"Telegram menolak TELEGRAM_BOT_TOKEN ({e}). Ganti token: "
+                         "tgagent setup, lalu tgagent doctor.")
     except Exception as e:
-        logger.error("Telegram rejected the token (%s): run tgagent doctor", e)
+        logger.warning("Telegram belum bisa dihubungi (%s); polling terus mencoba. "
+                       "Kalau lama: cek internet server / tgagent doctor", e)
+    await notify_interrupted()
     sched = asyncio.create_task(routines.scheduler(run_routine, _tz(), stop))
     if webhook_mode:
         from tgagent import webhook
@@ -664,7 +758,16 @@ async def main() -> None:
         await asyncio.gather(server, sched, return_exceptions=True)
         return
     poller = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
-    await stop.wait()
+    stopping = asyncio.create_task(stop.wait())
+    await asyncio.wait({poller, stopping}, return_when=asyncio.FIRST_COMPLETED)
+    if not stop.is_set():
+        # Polling ended on its own: the bot would look alive but hear nothing.
+        # Exit non-zero so systemd (Restart=always) starts a fresh process.
+        err = poller.exception() if not poller.cancelled() else None
+        logger.error("polling stopped unexpectedly (%r); exiting for a restart", err)
+        stop.set()
+        await asyncio.gather(sched, return_exceptions=True)
+        raise SystemExit(1)
     logger.info("stop requested, shutting down polling")
     await dp.stop_polling()
     await asyncio.gather(poller, sched, return_exceptions=True)

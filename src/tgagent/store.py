@@ -162,3 +162,33 @@ def set_authed(uid: int) -> None:
     with _conn() as c:
         c.execute("CREATE TABLE IF NOT EXISTS authed(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP)")
         c.execute("INSERT OR IGNORE INTO authed(id) VALUES(?)", (uid,))
+
+
+# Turns being worked on (chat -> user text). Set when a message arrives,
+# cleared once its reply is out; what remains at startup was cut off by a
+# crash or restart and is reported to the chat (bot.notify_interrupted).
+def _inflight_table(c: sqlite3.Connection) -> None:
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS inflight("
+        " chat_id INTEGER PRIMARY KEY, text TEXT NOT NULL,"
+        " ts TEXT DEFAULT CURRENT_TIMESTAMP)"
+    )
+
+
+def inflight_begin(chat_id: int, text: str) -> None:
+    with _conn() as c:
+        _inflight_table(c)
+        c.execute("INSERT OR REPLACE INTO inflight(chat_id, text) VALUES(?,?)",
+                  (chat_id, text[:2000]))
+
+
+def inflight_end(chat_id: int) -> None:
+    with _conn() as c:
+        _inflight_table(c)
+        c.execute("DELETE FROM inflight WHERE chat_id=?", (chat_id,))
+
+
+def inflight_all() -> list[tuple[int, str]]:
+    with _conn() as c:
+        _inflight_table(c)
+        return c.execute("SELECT chat_id, text FROM inflight ORDER BY ts").fetchall()
