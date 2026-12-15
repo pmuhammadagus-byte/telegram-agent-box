@@ -67,3 +67,17 @@ async def test_shortcuts_switch_tabs_and_edit(tmp_path, monkeypatch):
         assert app.values["TELEGRAM_BOT_TOKEN"] == "x" and not ed.display
         await pilot.press("s")
     assert tui.load_env()["TELEGRAM_BOT_TOKEN"] == "x"
+
+
+def test_save_env_is_owner_only_and_atomic(tmp_path, monkeypatch):
+    """.env holds the bot token and API keys: the plain write_text left it at
+    the umask default (0644), readable by every other local user."""
+    monkeypatch.setattr(tui, "ENV", tmp_path / ".env")
+    (tmp_path / ".env").write_text("OLD=1\n")
+    (tmp_path / ".env").chmod(0o644)
+
+    tui.save_env({"TELEGRAM_BOT_TOKEN": "1:x"}, {})
+
+    assert (tmp_path / ".env").stat().st_mode & 0o777 == 0o600
+    assert not (tmp_path / ".env.tmp").exists(), "the temp file must be replaced, not left"
+    assert tui.load_env()["TELEGRAM_BOT_TOKEN"] == "1:x"

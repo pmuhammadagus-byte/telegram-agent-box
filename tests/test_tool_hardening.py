@@ -83,3 +83,113 @@ async def test_add_tool_approved_invalidates_agent_cache(monkeypatch, tmp_path):
     assert calls and "fresh" in calls[0]
     assert (tmp_path / "fresh.py").exists()
     assert agent._agent is None, "agent singleton must be invalidated"
+
+
+class _HangingProc:
+    """A child that never finishes on its own (what a hung command looks like)."""
+
+    def __init__(self) -> None:
+        self.pid = 999_999
+        self.returncode = None
+        self.killed = False
+        self.waited = False
+
+    async def communicate(self):
+        import asyncio
+
+        await asyncio.sleep(3600)
+
+    def kill(self) -> None:
+        self.killed = True
+
+    async def wait(self):
+        self.waited = True
+        self.returncode = -9
+
+
+def _fake_child(monkeypatch, proc):
+    import asyncio
+
+    async def fake_exec(*a, **kw):
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+
+
+@pytest.mark.asyncio
+async def test_bash_timeout_kills_the_whole_tree(monkeypatch):
+    """A timed-out command must not keep running after the tool returns.
+
+    On Python 3.10 `asyncio.wait_for` raises `asyncio.TimeoutError`, which is not
+    `builtins.TimeoutError`: the old `except TimeoutError` missed it, so the tool
+    reported a bare "TimeoutError" and killed nothing at all. bwrap also puts the
+    payload in its own session, so the process group alone is not enough.
+    """
+    import os as _os
+
+    killed, group_kills = [], []
+    proc = _HangingProc()
+    monkeypatch.setattr(tools.policy, "have_bwrap", lambda: True)
+    monkeypatch.setattr(tools, "BASH_TIMEOUT", 0.05)
+    monkeypatch.setattr(tools, "_pids_under", lambda pid: [4242, 4243])
+    monkeypatch.setattr(_os, "kill", lambda pid, sig: killed.append(pid))
+    monkeypatch.setattr(_os, "killpg", lambda pgid, sig: group_kills.append(pgid))
+    monkeypatch.setattr(_os, "getpgid", lambda pid: pid)
+    _fake_child(monkeypatch, proc)
+
+    out = await tools.bash(command="sleep 999")
+
+    assert out.startswith("ERROR: timed out after"), out
+    assert killed == [4242, 4243], "every descendant of the sandbox must be killed"
+    assert group_kills == [999_999]
+    assert proc.killed and proc.waited, "the direct child must be killed and reaped"
+
+
+@pytest.mark.asyncio
+async def test_grep_timeout_does_not_touch_our_own_process_group(monkeypatch):
+    """grep runs without start_new_session: killing its group would kill the bot."""
+    import asyncio
+    import os as _os
+
+    async def no_wait(coro, *a, **kw):
+        coro.close()
+        raise asyncio.TimeoutError
+
+    group_kills = []
+    proc = _HangingProc()
+    monkeypatch.setattr(asyncio, "wait_for", no_wait)
+    monkeypatch.setattr(_os, "killpg", lambda pgid, sig: group_kills.append(pgid))
+    _fake_child(monkeypatch, proc)
+
+    out = await tools.grep(pattern="x")
+
+    assert "timed out" in out
+    assert group_kills == []
+    assert proc.killed and proc.waited
+
+
+@pytest.mark.asyncio
+async def test_shell_tools_quote_the_sandbox_path(monkeypatch, tmp_path):
+    """A folder with a space used to split the command ('git -C /tmp/my project')."""
+    import shlex
+
+    from tgagent import policy
+
+    monkeypatch.setattr(policy, "ROOT", tmp_path.resolve())
+    (tmp_path / "my project").mkdir()
+    seen = []
+
+    async def fake_bash(command, cwd="."):
+        seen.append(command)
+        return "ok"
+
+    monkeypatch.setattr(tools, "bash", fake_bash)
+
+    await tools.git_diff(path="my project")
+    await tools.git_commit(message="m", path="my project")
+    await tools.run_pytest(path="my project")
+    await tools.run_target(target="my project")
+
+    quoted = shlex.quote(str(tmp_path.resolve() / "my project"))
+    assert len(seen) == 4
+    assert all(quoted in cmd for cmd in seen), seen

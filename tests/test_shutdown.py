@@ -42,3 +42,25 @@ async def test_main_stops_on_signal(monkeypatch):
     handlers[2]()  # SIGINT
     await asyncio.wait_for(task, timeout=2)
     assert fake.stopped
+    assert task.result() == 0, "a requested shutdown is a clean exit"
+
+
+class _DyingDP:
+    """A poller that dies at once: revoked token, 409 Conflict, dead network."""
+
+    async def start_polling(self, bot, handle_signals=False):
+        raise RuntimeError("Telegram: Unauthorized")
+
+    async def stop_polling(self):
+        pass
+
+
+async def test_main_exits_when_poller_dies(monkeypatch):
+    """A dead poller used to leave the process running with no bot behind it:
+    systemd said "active", the owner saw silence, nothing restarted it."""
+    monkeypatch.setattr(tgbot, "dp", _DyingDP())
+    monkeypatch.setattr(tgbot, "setup", lambda: None)
+    monkeypatch.setattr(tgbot, "bot", object())
+    monkeypatch.setattr(tgbot, "settings", type("S", (), {"SANDBOX_ROOT": "/tmp"})())
+
+    assert await asyncio.wait_for(tgbot.main(), timeout=5) == 1

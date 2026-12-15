@@ -41,8 +41,20 @@ class Settings:
     TIMEZONE: str
 
     @staticmethod
-    def _int_set(raw: str) -> set[int]:
-        return {int(x) for x in raw.replace(" ", "").split(",") if x}
+    def _int_set(raw: str) -> tuple[set[int], list[str]]:
+        """(ids, tokens that are not numbers). Parsing never raises: a typo here
+        used to kill every entry point with a bare ValueError at import time,
+        including `tgagent doctor`, the command that would explain it."""
+        ids: set[int] = set()
+        bad: list[str] = []
+        for tok in raw.replace(" ", "").split(","):
+            if not tok:
+                continue
+            if tok.isdigit():
+                ids.add(int(tok))
+            else:
+                bad.append(tok)
+        return ids, bad
 
     def __init__(self, validate: bool = True) -> None:
         self.TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -55,7 +67,15 @@ class Settings:
             Path(os.getenv("SANDBOX_ROOT", "~/tgagent-workspace")).expanduser().resolve()
         )
         self.OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "")
-        self.ALLOWED_USER_IDS = self._int_set(os.getenv("ALLOWED_USER_IDS", ""))
+        self.ALLOWED_USER_IDS, self._bad_user_ids = self._int_set(
+            os.getenv("ALLOWED_USER_IDS", ""))
+        if self._bad_user_ids:
+            import logging
+
+            logging.getLogger("tgagent.config").warning(
+                "ALLOWED_USER_IDS berisi nilai yang bukan angka ID Telegram: %s. "
+                "Yang tidak terbaca diabaikan; perbaiki di ~/.tgagent/.env.",
+                ", ".join(self._bad_user_ids))
         self.AUTH_CODE = os.getenv("AUTH_CODE", "")
         self.GITHUB_USER = os.getenv("GITHUB_USER", "pmuhammadagus-byte")
         # Retired: the bot no longer learns by itself (no lessons, no self-made
@@ -87,6 +107,13 @@ class Settings:
             raise ValueError("TELEGRAM_BOT_TOKEN is required")
         if not (self.OPENAI_API_KEY or self.ANTHROPIC_API_KEY):
             raise ValueError("OPENAI_API_KEY or ANTHROPIC_API_KEY is required")
+        # Fail closed with an explanation: an allowlist the bot cannot read
+        # would leave it open to the first person who messages it.
+        if self._bad_user_ids:
+            raise ValueError(
+                "ALLOWED_USER_IDS harus angka ID Telegram dipisah koma; tidak terbaca: "
+                + ", ".join(self._bad_user_ids)
+                + ". Perbaiki di ~/.tgagent/.env (ID-mu: @userinfobot).")
         if self.WEBHOOK_URL and not self.WEBHOOK_URL.startswith("https://"):
             raise ValueError("WEBHOOK_URL must start with https://")
         if self.WEBHOOK_URL and len(self.WEBHOOK_SECRET) < 16:
