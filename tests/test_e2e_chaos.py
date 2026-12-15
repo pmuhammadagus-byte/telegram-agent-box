@@ -184,7 +184,10 @@ async def test_rate_limited_model_flooded_telegram_and_long_reply(world):
     assert world.model["m"].requests == 5
 
 
-async def test_killed_mid_turn_then_restarted(world):
+async def test_killed_mid_turn_then_restarted(world, monkeypatch):
+    # A real restart is a new process, so the single-instance flock is free
+    # again; here both lifetimes share one process, so the lock is bypassed.
+    monkeypatch.setattr(bot_mod, "_acquire_instance_lock", lambda: None)
     world.model["m"] = FakeModel("", hang=True)
     world.tg.push("deploy toko-online ke Pages")
     first = asyncio.create_task(bot_mod.main())
