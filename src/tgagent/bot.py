@@ -361,7 +361,11 @@ async def cmd_mcp(message: Message) -> None:
         await message.answer(html.escape(await mcp.test(name)))
         return
     if sub in ("hapus", "remove", "del", "rm") and len(parts) == 3:
-        ok = mcp.remove(parts[2])
+        try:
+            ok = mcp.remove(parts[2])
+        except ValueError as exc:  # mcp.json rusak: jangan diam-diam
+            await message.answer(html.escape(f"Gagal: {exc}"))
+            return
         await message.answer("Konektor dihapus." if ok else "Konektor tidak ditemukan.")
         return
     if sub == "test" and len(parts) == 3:
@@ -451,8 +455,8 @@ async def run_routine(r: "routines.Routine") -> None:
             reply = await run_agent(prompt, chat_id=r.chat_id, use_history=False)
         finally:
             runtime.current.reset(token)
-        store.add(r.chat_id, "user", prompt)
-        store.add(r.chat_id, "assistant", reply)
+        await store.call(store.add, r.chat_id, "user", prompt)
+        await store.call(store.add, r.chat_id, "assistant", reply)
         await send(f"⏰ Routine #{r.id}\n{reply}")
 
 
@@ -461,7 +465,7 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
     async with _chat_lock(chat_id):
         # History is the chat's transcript (tool calls and results included),
         # loaded inside run_agent; the text log stays for /reset and the TUI.
-        store.add(chat_id, "user", text)
+        await store.call(store.add, chat_id, "user", text)
         token = runtime.current.set(_turn(chat_id, user_id, send))
         typing = asyncio.create_task(_keep_typing(chat_id))
         # created after the turn is set, so the task sees the turn's steps
@@ -475,7 +479,7 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
             typing.cancel()
             progress.cancel()
             runtime.current.reset(token)
-        store.add(chat_id, "assistant", reply)
+        await store.call(store.add, chat_id, "assistant", reply)
         if reply.startswith(("Maaf, terjadi error", "Belum selesai")):
             self_review.on_event("error", _self_review_notify)
         await send(reply)
