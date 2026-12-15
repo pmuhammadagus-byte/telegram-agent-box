@@ -124,17 +124,18 @@ async def serve(dp, bot, settings, stop: asyncio.Event) -> None:
     setup_application(app, dp, bot=bot)
     runner = web.AppRunner(app)
     await runner.setup()
-    site = web.TCPSite(runner, "0.0.0.0", settings.WEBHOOK_PORT)
-    await site.start()
-    await bot.set_webhook(url, secret_token=settings.WEBHOOK_SECRET,
-                          allowed_updates=dp.resolve_used_update_types(),
-                          drop_pending_updates=False)
-    logger.info("webhook mode: %s -> port %s", url, settings.WEBHOOK_PORT)
     try:
+        site = web.TCPSite(runner, "0.0.0.0", settings.WEBHOOK_PORT)
+        await site.start()
+        await bot.set_webhook(url, secret_token=settings.WEBHOOK_SECRET,
+                              allowed_updates=dp.resolve_used_update_types(),
+                              drop_pending_updates=False)
+        logger.info("webhook mode: %s -> port %s", url, settings.WEBHOOK_PORT)
         await stop.wait()
     finally:
         # Keep the webhook registered: while the bot restarts Telegram queues
-        # and retries, so no message is lost.
+        # and retries, so no message is lost. The runner is always cleaned up,
+        # so a failure above does not leave the port bound.
         await runner.cleanup()
 
 
