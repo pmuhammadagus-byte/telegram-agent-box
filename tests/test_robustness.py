@@ -308,12 +308,9 @@ def test_dead_polling_exits_for_a_restart(monkeypatch):
         set_my_commands=AsyncMock(), delete_webhook=AsyncMock(), send_message=AsyncMock()))
     monkeypatch.setattr(bot_mod, "settings", SimpleNamespace(SANDBOX_ROOT="/tmp", TIMEZONE="UTC"))
     monkeypatch.setattr(bot_mod, "_acquire_instance_lock", lambda: None)
-    # Sync, not awaited in the test loop: SystemExit raised inside a task is
-    # re-raised by asyncio out of the loop, so it must be caught around the
-    # whole run rather than around an await inside a shared loop.
-    with pytest.raises(SystemExit) as e:
-        asyncio.run(bot_mod.main())
-    assert e.value.code == 1
+    # main() returns the code and run_bot() turns it into SystemExit(code), so
+    # the process exits non-zero and systemd (Restart=always) starts it again.
+    assert asyncio.run(bot_mod.main()) == 1
 
 
 def test_revoked_token_exits_with_the_fix(monkeypatch):
@@ -330,11 +327,11 @@ def test_revoked_token_exits_with_the_fix(monkeypatch):
     assert "TELEGRAM_BOT_TOKEN" in str(e.value.code) and "tgagent setup" in str(e.value.code)
 
 
-def test_service_always_restarts_and_never_gives_up():
+def test_service_always_restarts_and_waits_for_the_network():
     from tgagent.setup_wizard import unit_text
 
     unit = unit_text("/x/tgagent")
-    assert "Restart=always" in unit and "StartLimitIntervalSec=0" in unit
+    assert "Restart=always" in unit and "Wants=network-online.target" in unit
 
 
 def test_restart_command_refreshes_unit_and_restarts_service(tmp_path, monkeypatch):
