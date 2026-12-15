@@ -53,6 +53,24 @@ case ":$PATH:" in
 esac
 say "terpasang: $(command -v tgagent)"
 
+# Unit systemd yang sudah terpasang tidak ikut berubah saat kode di-update:
+# systemd tetap memakai ExecStart lama sampai filenya ditulis ulang. Tulis ulang
+# dengan versi baru (ExecStart ter-quote + hardening), lalu restart supaya
+# setting barunya benar-benar dipakai.
+UNIT="$HOME/.config/systemd/user/tgagent-bot.service"
+if [ -f "$UNIT" ]; then
+  say "perbarui unit systemd ($UNIT)"
+  if tgagent service >/dev/null; then
+    if systemctl --user is-active --quiet tgagent-bot.service; then
+      systemctl --user restart tgagent-bot.service \
+        && say "bot di-restart dengan unit baru" \
+        || warn "unit sudah diperbarui; restart manual: systemctl --user restart tgagent-bot"
+    fi
+  else
+    warn "unit tidak diperbarui; jalankan manual: tgagent service"
+  fi
+fi
+
 # Questions read the terminal, not the piped script.
 if [ "${TGAGENT_NO_SETUP:-0}" != "1" ] && [ -r /dev/tty ]; then
   tgagent setup < /dev/tty
