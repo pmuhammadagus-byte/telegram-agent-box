@@ -1,5 +1,7 @@
 """Per-chat conversation history in SQLite."""
 
+import asyncio
+import contextlib
 import sqlite3
 
 from tgagent import paths
@@ -21,8 +23,33 @@ def _conn() -> sqlite3.Connection:
     return c
 
 
+@contextlib.contextmanager
+def _db():
+    """Connection for one unit of work, always closed afterwards.
+
+    `with sqlite3.connect(...) as c` only wraps a transaction; it does not close
+    the connection, so every call used to leave a file handle open until GC.
+    """
+    c = _conn()
+    try:
+        with c:
+            yield c
+    finally:
+        c.close()
+
+
+async def call(fn, *args, **kwargs):
+    """Run a blocking SQLite call in a worker thread.
+
+    sqlite3 is synchronous: called straight from a coroutine it holds the event
+    loop (no polling, no other chat) for the whole read/write, and in webhook
+    mode several updates at once can collide into "database is locked".
+    """
+    return await asyncio.to_thread(fn, *args, **kwargs)
+
+
 def add(chat_id: int, role: str, content: str) -> None:
-    with _conn() as c:
+    with _db() as c:
         c.execute(
             "INSERT INTO messages(chat_id, role, content) VALUES(?,?,?)",
             (chat_id, role, content[:20000]),
@@ -31,7 +58,7 @@ def add(chat_id: int, role: str, content: str) -> None:
 
 def history(chat_id: int) -> list[tuple[str, str]]:
     """Newest-first trimmed to budget, returned oldest-first as (role, content)."""
-    with _conn() as c:
+    with _db() as c:
         rows = c.execute(
             "SELECT role, content FROM messages WHERE chat_id=? "
             "ORDER BY id DESC LIMIT ?",
@@ -47,7 +74,7 @@ def history(chat_id: int) -> list[tuple[str, str]]:
 
 
 def clear(chat_id: int) -> None:
-    with _conn() as c:
+    with _db() as c:
         c.execute("DELETE FROM messages WHERE chat_id=?", (chat_id,))
         _turns_table(c)
         c.execute("DELETE FROM turns WHERE chat_id=?", (chat_id,))
@@ -68,7 +95,7 @@ def _turns_table(c: sqlite3.Connection) -> None:
 
 
 def add_turn(chat_id: int, messages_json: str) -> None:
-    with _conn() as c:
+    with _db() as c:
         _turns_table(c)
         c.execute("INSERT INTO turns(chat_id, messages) VALUES(?,?)", (chat_id, messages_json))
         c.execute(
@@ -79,7 +106,7 @@ def add_turn(chat_id: int, messages_json: str) -> None:
 
 def turns(chat_id: int, limit: int) -> list[str]:
     """Stored turns, newest first."""
-    with _conn() as c:
+    with _db() as c:
         _turns_table(c)
         rows = c.execute(
             "SELECT messages FROM turns WHERE chat_id=? ORDER BY id DESC LIMIT ?",
@@ -106,7 +133,7 @@ def _owner_table(c: sqlite3.Connection) -> None:
 
 
 def get_owner() -> int | None:
-    with _conn() as c:
+    with _db() as c:
         _owner_table(c)
         row = c.execute("SELECT uid FROM owner2 WHERE slot=1").fetchone()
     return row[0] if row else None
@@ -114,7 +141,7 @@ def get_owner() -> int | None:
 
 def set_owner(uid: int, username: str) -> None:
     """First claim wins — later callers are ignored."""
-    with _conn() as c:
+    with _db() as c:
         _owner_table(c)
         c.execute(
             "INSERT OR IGNORE INTO owner2(slot,uid,username) VALUES(1,?,?)",
@@ -131,14 +158,14 @@ def _auth_fails_table(c: sqlite3.Connection) -> None:
 
 def record_auth_fail(uid: int, now: float, window_s: float) -> None:
     """One failed /auth attempt; rows outside the rate-limit window are pruned."""
-    with _conn() as c:
+    with _db() as c:
         _auth_fails_table(c)
         c.execute("DELETE FROM auth_fails WHERE ts < ?", (now - window_s,))
         c.execute("INSERT INTO auth_fails(uid, ts) VALUES(?,?)", (uid, now))
 
 
 def count_auth_fails(uid: int, window_s: float, now: float) -> int:
-    with _conn() as c:
+    with _db() as c:
         _auth_fails_table(c)
         c.execute("DELETE FROM auth_fails WHERE ts < ?", (now - window_s,))
         row = c.execute("SELECT COUNT(*) FROM auth_fails WHERE uid=?", (uid,)).fetchone()
@@ -146,19 +173,19 @@ def count_auth_fails(uid: int, window_s: float, now: float) -> int:
 
 
 def clear_auth_fails(uid: int) -> None:
-    with _conn() as c:
+    with _db() as c:
         _auth_fails_table(c)
         c.execute("DELETE FROM auth_fails WHERE uid=?", (uid,))
 
 
 def is_authed(uid: int) -> bool:
-    with _conn() as c:
+    with _db() as c:
         c.execute("CREATE TABLE IF NOT EXISTS authed(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP)")
         row = c.execute("SELECT 1 FROM authed WHERE id=?", (uid,)).fetchone()
     return row is not None
 
 
 def set_authed(uid: int) -> None:
-    with _conn() as c:
+    with _db() as c:
         c.execute("CREATE TABLE IF NOT EXISTS authed(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP)")
         c.execute("INSERT OR IGNORE INTO authed(id) VALUES(?)", (uid,))
