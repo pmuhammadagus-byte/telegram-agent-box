@@ -69,3 +69,28 @@ def test_harden_env_tightens_world_readable(tmp_path):
     f.chmod(0o664)
     config._harden_env(f)
     assert f.stat().st_mode & 0o777 == 0o600
+
+
+def test_bad_allowed_ids_does_not_break_import(monkeypatch):
+    """A typo in ALLOWED_USER_IDS used to raise at import time, so even
+    `tgagent doctor` died with a bare ValueError before it could say why."""
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("ALLOWED_USER_IDS", "12345, abc")
+    s = Settings(validate=False)
+    assert s.ALLOWED_USER_IDS == {12345}
+
+
+def test_bad_allowed_ids_refuses_to_start_with_a_clear_error(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("ALLOWED_USER_IDS", "12345, abc")
+    with pytest.raises(ValueError, match="ALLOWED_USER_IDS.*abc"):
+        Settings()
+
+
+def test_allowed_ids_spaces_and_trailing_comma(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("ALLOWED_USER_IDS", " 111, 222 ,")
+    assert Settings().ALLOWED_USER_IDS == {111, 222}
