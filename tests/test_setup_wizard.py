@@ -49,9 +49,39 @@ def test_install_service_writes_unit_and_enables(tmp_path):
     run = lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(returncode=0, stderr="")
     msg = sw.install_service(exe="/opt/tg/bin/tgagent", run=run, home=tmp_path)
     unit = tmp_path / ".config/systemd/user/tgagent-bot.service"
-    assert "ExecStart=/opt/tg/bin/tgagent --bot" in unit.read_text()
+    assert 'ExecStart="/opt/tg/bin/tgagent" --bot' in unit.read_text()
     assert calls[-2][-2:] == ["--now", "tgagent-bot.service"]
     assert "service aktif" in msg
+
+
+def test_unit_quotes_execstart_so_paths_with_spaces_work(tmp_path):
+    # systemd memecah ExecStart yang tidak di-quote: path ber-spasi bikin
+    # service gagal start dengan "command not found".
+    text = sw.unit_text("/opt/my apps/tgagent")
+    assert 'ExecStart="/opt/my apps/tgagent" --bot' in text
+
+
+def test_unit_hardened_against_crash_loop_and_privilege_escalation():
+    text = sw.unit_text("/x/tgagent")
+    for line in ("StartLimitIntervalSec=60", "StartLimitBurst=5",
+                 "Restart=on-failure", "RestartSec=5",
+                 "NoNewPrivileges=true", "PrivateTmp=true"):
+        assert line in text
+    # batas restart hidup di [Unit], bukan [Service]
+    unit_section = text.split("[Service]")[0]
+    assert "StartLimitBurst=5" in unit_section
+
+
+def test_install_service_overwrites_an_old_unit(tmp_path):
+    # Instalasi ulang harus memperbarui unit yang sudah terpasang; kalau tidak,
+    # systemd terus memakai ExecStart lama tanpa hardening.
+    unit = tmp_path / ".config/systemd/user/tgagent-bot.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("[Service]\nExecStart=/x/tgagent --bot\nRestart=on-failure\n")
+    run = lambda cmd, **kw: SimpleNamespace(returncode=0, stderr="")
+    sw.install_service(exe="/x/tgagent", run=run, home=tmp_path)
+    text = unit.read_text()
+    assert 'ExecStart="/x/tgagent" --bot' in text and "NoNewPrivileges=true" in text
 
 
 def test_install_service_reports_missing_systemd(tmp_path):
