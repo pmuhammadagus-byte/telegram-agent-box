@@ -15,7 +15,7 @@ from functools import wraps
 import httpx
 from urllib.parse import parse_qs, urlparse
 
-from tgagent import policy, runtime
+from tgagent import config, policy, runtime
 
 BASH_TIMEOUT = 120
 OUT_MAX = 8000
@@ -83,6 +83,30 @@ def _trim(s: str, limit: int = OUT_MAX) -> str:
     return f"{head}\n...<{len(s) - limit} chars trimmed>...\n{tail}"
 
 
+def _human_bytes(n: int) -> str:
+    size = float(n)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{n} B"
+
+
+async def _read_capped(resp, limit: int) -> tuple[bytes, bool]:
+    """Body bytes up to `limit`, plus whether the response had more.
+
+    Read in chunks and stop at the cap: `resp.read()` (and `resp.text`) built
+    the whole body in memory first, so one huge page could exhaust RAM on a
+    small VPS.
+    """
+    buf = bytearray()
+    async for chunk in resp.aiter_bytes(65536):
+        buf += chunk
+        if len(buf) > limit:
+            return bytes(buf[:limit]), True
+    return bytes(buf), False
+
+
 _STATUS = re.compile(r"^(?:ERROR: [^\n]*\n)?status=(\d{3})\b")
 
 
@@ -148,11 +172,21 @@ def _logged(name: str):
 async def read_file(path: str, start: int = 1, end: int = 0) -> str:
     """Read a text file inside the sandbox. start/end are 1-based lines; end=0 means to EOF."""
     p = policy.resolve(path)
-    lines = p.read_text(errors="replace").splitlines()
+    # Baca sampai batas byte saja: satu file log 500 MB dulu masuk RAM utuh dan
+    # bisa mematikan bot. Batasnya diatur MAX_READ_BYTES.
+    limit = config.bytes_setting("MAX_READ_BYTES", config.DEFAULT_MAX_READ_BYTES)
+    with p.open("rb") as f:
+        data = f.read(limit + 1)  # +1 byte: cukup untuk tahu masih ada sisanya
+    cut = len(data) > limit
+    lines = data[:limit].decode("utf-8", errors="replace").splitlines()
     end = end or len(lines)
     chunk = lines[max(start - 1, 0) : end]
     numbered = "\n".join(f"{i + start:>5}\t{ln}" for i, ln in enumerate(chunk))
-    return _trim(numbered) or "(empty file)"
+    out = _trim(numbered) or "(empty file)"
+    if cut:
+        out += (f"\n...<file lebih besar dari MAX_READ_BYTES ({_human_bytes(limit)}): "
+                f"hanya bagian itu yang dibaca, sisanya tidak ditampilkan>")
+    return out
 
 
 @_logged("write_file")
@@ -262,21 +296,34 @@ async def web_fetch(url: str) -> str:
     if not url.startswith(("http://", "https://")):
         return "ERROR: url must start with http:// or https://"
     policy.check_url(url)
+    limit = config.bytes_setting("MAX_FETCH_BYTES", config.DEFAULT_MAX_FETCH_BYTES)
+    status, encoding, body, cut = 0, "utf-8", b"", False
     async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
         # follow redirects by hand so every hop is re-checked
         for _ in range(5):
-            r = await c.get(url, headers={"User-Agent": "Mozilla/5.0 telegram-agent"})
-            if r.is_redirect and r.headers.get("location"):
-                url = str(httpx.URL(url).join(r.headers["location"]))
-                policy.check_url(url)
-                continue
+            async with c.stream("GET", url,
+                                headers={"User-Agent": "Mozilla/5.0 telegram-agent"}) as r:
+                if r.is_redirect and r.headers.get("location"):
+                    url = str(httpx.URL(url).join(r.headers["location"]))
+                    policy.check_url(url)
+                    continue
+                status = r.status_code
+                encoding = getattr(r, "charset_encoding", None) or "utf-8"
+                body, cut = await _read_capped(r, limit)
             break
-    text = r.text
+    try:
+        text = body.decode(encoding, errors="replace")
+    except LookupError:  # charset ngawur dari server
+        text = body.decode("utf-8", errors="replace")
     if "<html" in text[:500].lower():
         text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", text, flags=re.S | re.I)
         text = re.sub(r"<[^>]+>", " ", text)
         text = re.sub(r"\s+", " ", text)
-    return _trim(f"status={r.status_code}\n{text.strip()}")
+    out = f"status={status}\n{text.strip()}"
+    if cut:
+        out += (f"\n...<halaman lebih besar dari MAX_FETCH_BYTES ({_human_bytes(limit)}): "
+                f"hanya bagian itu yang dibaca>")
+    return _trim(out)
 
 
 @_logged("python_ast")

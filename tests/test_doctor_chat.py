@@ -159,3 +159,29 @@ async def test_tui_chat_tab_typing_does_not_trigger_shortcuts(tmp_path, monkeypa
         assert app.query_one(TabbedContent).active == "chat" and app.is_running
         await pilot.press("escape", "1")
         assert app.query_one(TabbedContent).active == "overview"
+
+
+def test_unit_check_flags_old_unit(tmp_path):
+    from tgagent import doctor
+
+    unit = tmp_path / ".config/systemd/user/tgagent-bot.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("[Service]\nExecStart=/x/tgagent --bot\nRestart=on-failure\nRestartSec=5\n")
+    ok, label, detail = doctor.unit_check(tmp_path)
+    assert not ok and label == "Unit systemd"
+    assert "NoNewPrivileges" in detail and "tgagent service" in detail
+
+
+def test_unit_check_accepts_fresh_unit(tmp_path):
+    from tgagent import doctor, setup_wizard as sw
+
+    unit = tmp_path / ".config/systemd/user/tgagent-bot.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text(sw.unit_text("/x/tgagent"))
+    assert doctor.unit_check(tmp_path)[0]
+
+
+def test_unit_check_without_service(tmp_path):
+    from tgagent import doctor
+
+    assert doctor.unit_check(tmp_path)[0]

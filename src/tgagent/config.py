@@ -20,6 +20,24 @@ def _harden_env(path: Path = ENV) -> None:
 _harden_env()
 load_dotenv(ENV)
 
+# Batas baca tool. web_fetch dan read_file dulu membaca seluruh halaman/file ke
+# memori: satu halaman 200 MB sudah cukup untuk mematikan bot di VPS 1 GB.
+# Default 2 MiB: jauh di atas halaman HTML biasa, jauh di bawah RAM yang bikin
+# OOM.
+DEFAULT_MAX_FETCH_BYTES = 2 * 1024 * 1024
+DEFAULT_MAX_READ_BYTES = 2 * 1024 * 1024
+
+
+def bytes_setting(name: str, default: int, minimum: int = 4096) -> int:
+    """Byte limit from the environment. A value that is not a number, or is
+    absurdly small (a limit under one page of text), falls back to the default
+    instead of making the tool useless."""
+    try:
+        n = int(os.getenv(name, "").strip())
+    except ValueError:
+        return default
+    return n if n >= minimum else default
+
 
 class Settings:
     TELEGRAM_BOT_TOKEN: str
@@ -39,6 +57,8 @@ class Settings:
     SELF_REVIEW: bool
     SELF_REVIEW_INTERVAL_H: int
     TIMEZONE: str
+    MAX_FETCH_BYTES: int
+    MAX_READ_BYTES: int
 
     @staticmethod
     def _int_set(raw: str) -> tuple[set[int], list[str]]:
@@ -91,6 +111,8 @@ class Settings:
         except ValueError:
             self.SELF_REVIEW_INTERVAL_H = 6
         self.TIMEZONE = os.getenv("TIMEZONE", "Asia/Jakarta")
+        self.MAX_FETCH_BYTES = bytes_setting("MAX_FETCH_BYTES", DEFAULT_MAX_FETCH_BYTES)
+        self.MAX_READ_BYTES = bytes_setting("MAX_READ_BYTES", DEFAULT_MAX_READ_BYTES)
         # Webhook mode (tgagent webhook): Telegram's delivery wakes a paused
         # InstaBox machine; polling cannot. Empty URL = polling as before.
         self.WEBHOOK_URL = os.getenv("WEBHOOK_URL", "").strip()
