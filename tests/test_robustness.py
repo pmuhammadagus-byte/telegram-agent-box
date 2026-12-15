@@ -39,8 +39,9 @@ def no_wait(monkeypatch):
     return waits
 
 
-def _http(status, body=None):
-    return ModelHTTPError(status_code=status, model_name="test-model", body=body)
+def _http(status, body=None, headers=None):
+    return ModelHTTPError(status_code=status, model_name="test-model", body=body,
+                          headers=headers)
 
 
 # ---- model API failures -------------------------------------------------------
@@ -80,9 +81,9 @@ async def test_retry_after_from_provider_is_honoured(scripted, no_wait):
     def model(messages, info):
         calls.append(1)
         if len(calls) == 1:
-            e = _http(429)
-            e.retry_after = 12.0
-            raise e
+            # retry_after is a read-only property in pydantic-ai: it is parsed
+            # from the Retry-After header, so the error carries the header.
+            raise _http(429, headers={"retry-after": "12"})
         return ModelResponse(parts=[TextPart("ok")])
 
     scripted(model)
@@ -298,7 +299,7 @@ class _DyingDP:
         pass
 
 
-async def test_dead_polling_exits_for_a_restart(monkeypatch):
+def test_dead_polling_exits_for_a_restart(monkeypatch):
     """Before: the process stayed up with no poller, a bot that never answers."""
     monkeypatch.setattr(bot_mod, "dp", _DyingDP())
     monkeypatch.setattr(bot_mod, "setup", lambda: None)
@@ -307,20 +308,25 @@ async def test_dead_polling_exits_for_a_restart(monkeypatch):
         set_my_commands=AsyncMock(), delete_webhook=AsyncMock(), send_message=AsyncMock()))
     monkeypatch.setattr(bot_mod, "settings", SimpleNamespace(SANDBOX_ROOT="/tmp", TIMEZONE="UTC"))
     monkeypatch.setattr(bot_mod, "_acquire_instance_lock", lambda: None)
+    # Sync, not awaited in the test loop: SystemExit raised inside a task is
+    # re-raised by asyncio out of the loop, so it must be caught around the
+    # whole run rather than around an await inside a shared loop.
     with pytest.raises(SystemExit) as e:
-        await asyncio.wait_for(bot_mod.main(), 5)
+        asyncio.run(bot_mod.main())
     assert e.value.code == 1
 
 
-async def test_revoked_token_exits_with_the_fix(monkeypatch):
+def test_revoked_token_exits_with_the_fix(monkeypatch):
     monkeypatch.setattr(bot_mod, "setup", lambda: None)
     monkeypatch.setattr(bot_mod, "bot", SimpleNamespace(
         get_me=AsyncMock(side_effect=TelegramUnauthorizedError(GetMe(), "Unauthorized")),
         set_my_commands=AsyncMock(), delete_webhook=AsyncMock()))
     monkeypatch.setattr(bot_mod, "settings", SimpleNamespace(SANDBOX_ROOT="/tmp", TIMEZONE="UTC"))
     monkeypatch.setattr(bot_mod, "_acquire_instance_lock", lambda: None)
+    # See test_dead_polling_exits_for_a_restart: SystemExit has to be caught
+    # around a whole run, not around an await in the test's own loop.
     with pytest.raises(SystemExit) as e:
-        await asyncio.wait_for(bot_mod.main(), 5)
+        asyncio.run(bot_mod.main())
     assert "TELEGRAM_BOT_TOKEN" in str(e.value.code) and "tgagent setup" in str(e.value.code)
 
 
