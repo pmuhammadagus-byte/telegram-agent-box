@@ -525,23 +525,37 @@ async def http_request(url: str, method: str = "GET", body: str = "") -> str:
     method = method.upper()
     if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         return "ERROR: unsupported method"
+    # Batas yang sama dengan web_fetch: r.text dulu membangun seluruh body di
+    # memori, jadi satu respons besar (atau endpoint yang mengirim terus) cukup
+    # untuk mematikan bot di VPS kecil.
+    limit = config.bytes_setting("MAX_FETCH_BYTES", config.DEFAULT_MAX_FETCH_BYTES)
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
-            r = await c.request(
+            async with c.stream(
                 method, url,
                 content=body or None,
                 headers={"User-Agent": "Mozilla/5.0 telegram-agent",
                          "Content-Type": "application/json"},
-            )
+            ) as r:
+                status, reason = r.status_code, r.reason_phrase
+                encoding = getattr(r, "charset_encoding", None) or "utf-8"
+                raw, cut = await _read_capped(r, limit)
     except Exception as e:
         return f"ERROR: {type(e).__name__}: {e}"
-    out = f"status={r.status_code}\n{r.text[:4000]}"
-    if r.status_code >= 400:
-        note = f"ERROR: HTTP {r.status_code} {r.reason_phrase}: permintaan GAGAL."
+    try:
+        text = raw.decode(encoding, errors="replace")
+    except LookupError:  # charset ngawur dari server
+        text = raw.decode("utf-8", errors="replace")
+    out = f"status={status}\n{text[:4000]}"
+    if status >= 400:
+        note = f"ERROR: HTTP {status} {reason}: permintaan GAGAL."
         if (urlparse(url).hostname or "").lower() == "api.github.com":
             note += (" http_request tidak mengirim token, jadi repo private terlihat 404."
                      " Untuk GitHub pakai github_api (memakai token GitHub pemilik).")
         out = note + "\n" + out
+    if cut:
+        out += (f"\n...<respons lebih besar dari MAX_FETCH_BYTES ({_human_bytes(limit)}): "
+                f"hanya bagian itu yang dibaca>")
     return _trim(out)
 
 
