@@ -411,6 +411,9 @@ def collect() -> list[Finding]:
 
 # ---- siklus utama --------------------------------------------------------------
 
+# 0.0 = belum pernah jalan. Jangan pakai time.monotonic() sebagai nilai awal:
+# di mesin yang baru boot, monotonic() bisa < MIN_GAP_S sehingga event
+# pertama (tool/MCP/skill baru) ikut tertahan throttle.
 _last_run = 0.0
 
 
@@ -433,7 +436,8 @@ async def run_review(trigger: str = "periodic", notify=None) -> str | None:
     global _last_run
     if not enabled():
         return None
-    if trigger in EVENT_KINDS and time.monotonic() - _last_run < MIN_GAP_S:
+    if (trigger in EVENT_KINDS and _last_run > 0
+            and time.monotonic() - _last_run < MIN_GAP_S):
         return None
     _last_run = time.monotonic()
     t0 = time.monotonic()
