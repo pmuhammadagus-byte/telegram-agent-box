@@ -118,8 +118,9 @@ Installer akan:
   jalan), `NoNewPrivileges=true`, `PrivateTmp=true`, dan batas restart
   5 kali per 60 detik supaya config rusak tidak jadi crash-loop terus-menerus.
 
-Selesai. Kirim pesan ke bot-mu di Telegram. **Update** = jalankan perintah yang sama lagi;
-unit systemd yang sudah terpasang ikut ditulis ulang dan bot di-restart dengan unit baru.
+Selesai. Kirim pesan ke bot-mu di Telegram. **Update** = jalankan perintah yang sama lagi:
+unit systemd yang sudah terpasang ikut ditulis ulang, bot yang sedang jalan di-restart ke
+versi baru, dan perubahan lokal di `~/.tgagent/app` disimpan di `git stash`.
 
 | Perintah | Fungsi |
 |---|---|
@@ -127,6 +128,7 @@ unit systemd yang sudah terpasang ikut ditulis ulang dan bot di-restart dengan u
 | `tgagent service` | pasang/aktifkan systemd user service |
 | `tgagent` | TUI lengkap: setting, katalog tool, MCP, dan **chat langsung** |
 | `tgagent doctor` | cek kenapa bot diam: token, webhook, bot lain, model, log |
+| `tgagent restart` | restart bot (service atau background) ke kode terpasang |
 | `tgagent chat` | chat dengan agent di terminal (ringan, cocok di HP/SSH) |
 | `tgagent --bot` | jalankan bot langsung (tanpa service) |
 | `systemctl --user status tgagent-bot` | cek status service |
@@ -244,7 +246,8 @@ Disimpan di `~/.tgagent/.env`. Isinya secret: amankan dengan `chmod 600 ~/.tgage
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | — | wajib |
 | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | — | minimal satu |
-| `MODEL` | `openai:gpt-4o` | format `provider:model`, mis. `anthropic:claude-sonnet-5-5` |
+| `MODEL` | `openai:gpt-4o` | format `provider:model`, mis. `anthropic:claude-sonnet-5-5`; key provider-nya dicek saat start |
+| `FALLBACK_MODEL` | — | opsional, model cadangan saat `MODEL` kena limit/down/kuota habis, mis. `openai:gpt-4o-mini` |
 | `OPENAI_BASE_URL` | — | endpoint OpenAI-compatible (mis. `https://api.tokenobral.my.id/v1`); pakai `MODEL=openai:<nama>` |
 | `ALLOWED_USER_IDS` | — | ID Telegram yang diizinkan, pisah koma |
 | `AUTH_CODE` | — | kode akses; user kirim `/auth <kode>` sekali lalu diingat |
@@ -551,6 +554,8 @@ Atau langsung dari repo: `pip install "git+https://github.com/pmuhammadagus-byte
 | Tidak ada systemd (root via SSH, Termux, container) | `tgagent service` langsung menjalankan bot di background (log: `~/.tgagent/bot.log`) |
 | Token dipakai aplikasi lain (OpenClaw, bot lama) | matikan aplikasi itu atau buat token baru di @BotFather; `tgagent doctor` mendeteksinya |
 | Bot membalas "Maaf, model tidak menjawab" / "terjadi error: ..." | API key, `MODEL` atau base URL salah; `tgagent doctor` mengetes model langsung |
+| Bot membalas "Model sedang sibuk" / "Kuota/saldo habis" | limit atau gangguan di provider: bot sudah mencoba ulang sendiri. Tunggu, isi saldo, atau isi `FALLBACK_MODEL` |
+| Bot bilang "sempat restart saat mengerjakan pesanmu" | bot mati/di-update di tengah tugas; kirim ulang pesannya |
 | Bot membalas "Akses ditolak" | ID-mu belum di `ALLOWED_USER_IDS`, atau kirim `/auth <kode>` |
 | Tool `bash` tidak tersedia | pasang bubblewrap lalu restart bot |
 | Tool `grep`/`symbols` membalas `ripgrep (rg) belum terpasang` | `sudo apt install ripgrep` (Fedora: `sudo dnf install ripgrep`); `tgagent doctor` menampilkan baris `ripgrep` |

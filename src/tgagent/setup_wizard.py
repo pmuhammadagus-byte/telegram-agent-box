@@ -69,9 +69,15 @@ def wizard(existing: dict[str, str], ask: Ask = _ask, out=print) -> dict[str, st
     return v
 
 
+# Restart=always: any exit (crash, polling that died, a config error being
+# fixed) brings the bot back. Wants=network-online.target: at boot the bot waits
+# for the network instead of crash-looping before it is up. The restart burst is
+# still bounded, so a broken config shows up as a failed service instead of a
+# crash-loop every 5 seconds.
 UNIT = """[Unit]
 Description=Telegram agent bot (tgagent)
 After=network-online.target
+Wants=network-online.target
 # Config rusak tidak boleh jadi crash-loop tiap 5 detik: setelah 5 kegagalan
 # dalam 60 detik systemd berhenti me-restart dan menandai service failed.
 StartLimitIntervalSec=60
@@ -80,8 +86,9 @@ StartLimitBurst=5
 [Service]
 Type=simple
 ExecStart={exe} --bot
-Restart=on-failure
+Restart=always
 RestartSec=5
+TimeoutStopSec=30
 # Bot tidak pernah butuh naik hak akses atau /tmp bersama proses lain.
 NoNewPrivileges=true
 PrivateTmp=true
@@ -115,8 +122,11 @@ def install_service(exe: str | None = None, run=subprocess.run, home: Path | Non
     unit = home / ".config/systemd/user/tgagent-bot.service"
     unit.parent.mkdir(parents=True, exist_ok=True)
     unit.write_text(unit_text(exe))
+    # restart, not just enable --now: a bot already running from before an
+    # update would otherwise keep running the old code.
     for cmd in (["systemctl", "--user", "daemon-reload"],
-                ["systemctl", "--user", "enable", "--now", "tgagent-bot.service"]):
+                ["systemctl", "--user", "enable", "tgagent-bot.service"],
+                ["systemctl", "--user", "restart", "tgagent-bot.service"]):
         try:
             r = run(cmd, capture_output=True, text=True)
         except FileNotFoundError:

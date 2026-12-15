@@ -94,6 +94,38 @@ def start_background(popen=subprocess.Popen) -> str:
     return f"bot jalan di background, log: {LOG_FILE}"
 
 
+def restart_bot(run=subprocess.run, popen=subprocess.Popen, kill=os.kill,
+                home: Path | None = None, wait_s: float = 30) -> str:
+    """Make a running bot run the code just installed (install.sh calls this on
+    update). The systemd unit is rewritten first so old installs get the
+    current restart policy; a background bot is stopped and started again."""
+    import signal
+    import time
+
+    unit = unit_path(home)
+    if unit.exists():
+        from tgagent.setup_wizard import unit_text
+
+        unit.write_text(unit_text(_exe()))
+        try:
+            ok = all(run(cmd, capture_output=True, text=True).returncode == 0 for cmd in (
+                ["systemctl", "--user", "daemon-reload"],
+                ["systemctl", "--user", "restart", UNIT_NAME]))
+        except FileNotFoundError:
+            ok = False
+        if ok:
+            return "service di-restart: versi baru sudah jalan"
+    pid = background_pid()
+    if pid:
+        kill(pid, signal.SIGTERM)
+        end = time.monotonic() + wait_s
+        while _pid_alive(pid) and time.monotonic() < end:
+            time.sleep(0.2)
+        PID_FILE.unlink(missing_ok=True)
+        return "bot di-restart: " + start_background(popen)
+    return "bot tidak sedang jalan; mulai dengan: tgagent service (atau tgagent --bot)"
+
+
 def stop_background() -> str:
     pid = background_pid()
     if not pid:

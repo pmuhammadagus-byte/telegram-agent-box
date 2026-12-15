@@ -124,18 +124,36 @@ MAX_VERIFY_RETRIES = 2
 _agent: Agent | None = None
 
 
-def _model(settings: Settings):
+def _one_model(settings: Settings, name: str):
     """MODEL is '<provider>:<name>' from the owner's config. OPENAI_BASE_URL points
     the openai provider at any OpenAI-compatible endpoint."""
-    if settings.MODEL.startswith("openai:") and settings.OPENAI_BASE_URL:
+    if name.startswith("openai:") and settings.OPENAI_BASE_URL:
         from pydantic_ai.models.openai import OpenAIChatModel
         from pydantic_ai.providers.openai import OpenAIProvider
 
         provider = OpenAIProvider(
             base_url=settings.OPENAI_BASE_URL, api_key=settings.OPENAI_API_KEY
         )
-        return OpenAIChatModel(settings.MODEL.split(":", 1)[1], provider=provider)
-    return settings.MODEL
+        return OpenAIChatModel(name.split(":", 1)[1], provider=provider)
+    return name
+
+
+def _model(settings: Settings):
+    """The configured model; with FALLBACK_MODEL set, a model API failure of
+    the main one (rate limit, outage, quota) is answered by the fallback."""
+    main = _one_model(settings, settings.MODEL)
+    fallback = getattr(settings, "FALLBACK_MODEL", "")
+    if not fallback or fallback == settings.MODEL:
+        return main
+    from pydantic_ai.models.fallback import FallbackModel
+
+    try:
+        return FallbackModel(main, _one_model(settings, fallback))
+    except Exception as exc:
+        # A typo in the optional fallback must not take the main model down.
+        logger.warning("FALLBACK_MODEL '%s' tidak bisa dipakai (%s); jalan tanpa fallback",
+                       fallback, exc)
+        return main
 
 
 def _search_tool(settings: Settings) -> list:
@@ -224,8 +242,43 @@ def build_science(settings: Settings | None = None):
     return _science_agent
 
 
+def _units(text: str) -> int:
+    """Length as Telegram counts it: UTF-16 code units (an emoji counts 2)."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _fit(text: str, limit: int) -> int:
+    """How many characters of `text` fit in `limit` UTF-16 units."""
+    if _units(text) <= limit:
+        return len(text)
+    used = 0
+    for i, ch in enumerate(text):
+        used += 2 if ord(ch) > 0xFFFF else 1
+        if used > limit:
+            return i
+    return len(text)
+
+
 def _split(text: str, limit: int = 4000) -> list[str]:
-    return [text[i : i + limit] for i in range(0, len(text), limit)] or [""]
+    """Cut a reply into Telegram messages (4096 UTF-16 units each). Cuts at a
+    paragraph, line or word end when one is near, never inside an HTML entity
+    like &amp; (the text is escaped before it gets here), and the pieces join
+    back to the exact original text."""
+    chunks = []
+    while text:
+        cut = _fit(text, limit)
+        if cut < len(text):
+            for sep in ("\n\n", "\n", " "):
+                i = text.rfind(sep, 0, cut)
+                if i >= cut // 2:
+                    cut = i + len(sep)
+                    break
+            amp = text.rfind("&", 0, cut)
+            if amp > 0 and ";" not in text[amp:cut] and cut - amp <= 10:
+                cut = amp
+        chunks.append(text[:cut])
+        text = text[cut:]
+    return chunks or [""]
 
 
 # ---- context of this turn ------------------------------------------------
@@ -403,8 +456,8 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
             result = await asyncio.wait_for(
                 _drive(user_prompt, msgs, ctx, toolsets, holder), budget_s)
         except Exception as exc:
-            if _is_timeout(exc) or not toolsets:
-                raise
+            if _is_timeout(exc) or not toolsets or _is_model_error(exc):
+                raise  # a model API error is retried by _attempt_retrying
             # A connector that is down or rejects its token must not break
             # the chat: answer without MCP and say which part was skipped.
             logger.warning("run with MCP failed, retrying without: %s", exc)
@@ -417,12 +470,146 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
         new = list(result.new_messages())
         return _Outcome(str(result.output) + note, new, verify.ledger(new))
     except Exception as exc:
-        if not _is_timeout(exc):
-            raise
         new = _partial(holder, len(msgs))
+        if not _is_timeout(exc):
+            calls = verify.ledger(new)
+            if calls:
+                raise _TurnFailed(exc, calls) from exc
+            raise
         return _Outcome("", new, verify.ledger(new), timed_out=True)
     finally:
         _check.reset(token)
+
+
+# Model API failures that go away by waiting: rate limit, overload, 5xx and
+# network errors. The provider SDK already retries a couple of times within
+# seconds; this covers the longer outages (a 429 for 30 s, a 503 for a minute).
+MODEL_RETRIES = 3
+RETRY_BACKOFF_S = (5, 15, 40)
+MAX_RETRY_WAIT_S = 60
+
+
+def _is_model_error(exc: BaseException) -> bool:
+    """Raised by the model provider, not by a tool or an MCP connector."""
+    from pydantic_ai import exceptions as E
+
+    kinds = tuple(c for c in (getattr(E, "ModelAPIError", None), getattr(E, "ModelHTTPError", None),
+                              getattr(E, "FallbackExceptionGroup", None)) if c)
+    return isinstance(exc, kinds)
+
+
+def _error_kind(exc: BaseException) -> str:
+    """'transient', 'context', 'auth', 'quota', 'notfound' or '' (unknown).
+    Reads pydantic-ai's error categories when the installed version has them,
+    else the HTTP status, else the message text."""
+    from pydantic_ai import exceptions as E
+
+    subs = getattr(exc, "exceptions", None)  # FallbackExceptionGroup: every model failed
+    if isinstance(subs, (list, tuple)) and subs:
+        kinds = [_error_kind(e) for e in subs]
+        return "transient" if "transient" in kinds else kinds[-1]
+
+    def isa(*names: str) -> bool:
+        return any(isinstance(exc, c) for n in names if (c := getattr(E, n, None)))
+
+    status = getattr(exc, "status_code", None)
+    text = f"{exc} {getattr(exc, 'body', '')}".lower()
+    if isa("ModelQuotaExceededError") or "insufficient_quota" in text or status == 402:
+        return "quota"
+    if isa("ModelAuthenticationError") or status in (401, 403):
+        return "auth"
+    if isa("ModelContextWindowExceededError") or "context_length" in text \
+            or "context window" in text or "maximum context" in text:
+        return "context"
+    if isa("ModelNotFoundError") or status == 404:
+        return "notfound"
+    if isa("ModelRateLimitError", "ModelUnavailableError", "ModelServerError",
+           "ModelConnectionError") or status in (408, 409, 425, 429) \
+            or (isinstance(status, int) and status >= 500):
+        return "transient"
+    import httpx
+
+    if isinstance(exc, (httpx.TransportError, ConnectionError)):
+        return "transient"
+    return ""
+
+
+def _error_reply(exc: BaseException, calls=None) -> str:
+    """What the owner reads when the model API fails: the cause in plain words
+    and the one thing to do about it, plus anything that did get done."""
+    kind = _error_kind(exc)
+    status = getattr(exc, "status_code", None)
+    code = f" ({status})" if status else ""
+    model = Settings(validate=False).MODEL
+    if kind == "auth":
+        msg = (f"Model menolak API key{code}. Ganti key di mesin bot: tgagent setup "
+               "(atau tgagent secret OPENAI_API_KEY / ANTHROPIC_API_KEY), lalu tgagent doctor.")
+    elif kind == "quota":
+        msg = (f"Kuota/saldo akun model habis{code}. Isi saldo di provider atau ganti MODEL "
+               "(atau isi FALLBACK_MODEL) di ~/.tgagent/.env. Bot tetap hidup.")
+    elif kind == "notfound":
+        msg = (f"Model '{model}' tidak dikenal oleh provider{code}. Cek nilai MODEL (dan "
+               "OPENAI_BASE_URL) di ~/.tgagent/.env, lalu tgagent doctor.")
+    elif kind == "context":
+        msg = ("Percakapan ini terlalu panjang untuk model, juga setelah riwayat dipendekkan. "
+               "Kirim /reset lalu ulangi permintaannya.")
+    elif kind == "transient":
+        msg = (f"Model sedang sibuk atau bermasalah{code} dan masih gagal setelah "
+               f"{MODEL_RETRIES + 1} percobaan. Bot tetap hidup; kirim ulang pesannya "
+               "beberapa menit lagi.")
+    else:
+        msg = (f"Maaf, terjadi error: {type(exc).__name__}. Kalau berulang, cek API key / "
+               "MODEL / base URL dengan: tgagent doctor")
+    if calls:
+        msg += f"\nYang sudah dikerjakan sebelum gagal: {verify.summary(calls)}."
+    return msg
+
+
+class _TurnFailed(Exception):
+    """A model error after tools already ran: not retried (the tools would run
+    twice); the reply names what was done."""
+
+    def __init__(self, cause: BaseException, calls: list):
+        super().__init__(str(cause))
+        self.cause, self.calls = cause, calls
+
+
+async def _attempt_retrying(user_prompt, msgs, ctx, prompt, budget_s: float) -> "_Outcome":
+    """_attempt, retried while the model API fails for a reason that passes
+    (honouring the provider's Retry-After) and nothing has been done yet. A
+    history too long for the model is retried once with the last turns only."""
+    from tgagent import runtime
+
+    deadline = time.monotonic() + budget_s
+    shortened = False
+    for attempt in range(MODEL_RETRIES + 1):
+        try:
+            return await _attempt(user_prompt, msgs, ctx, prompt,
+                                  max(0.1, deadline - time.monotonic()))
+        except _TurnFailed:
+            raise
+        except Exception as exc:
+            kind = _error_kind(exc)
+            if kind == "context" and msgs and not shortened:
+                logger.warning("history too long for the model, retrying with the last turns")
+                msgs, shortened = msgs[-4:], True
+                continue
+            wait = getattr(exc, "retry_after", None) or RETRY_BACKOFF_S[
+                min(attempt, len(RETRY_BACKOFF_S) - 1)]
+            wait = min(float(wait), MAX_RETRY_WAIT_S)
+            if kind != "transient" or attempt == MODEL_RETRIES \
+                    or time.monotonic() + wait + 5 > deadline:
+                raise
+            logger.warning("model API failed (%s: %s), retry %d in %.0fs",
+                           type(exc).__name__, exc, attempt + 1, wait)
+            turn = runtime.current.get()
+            if wait >= 10 and turn is not None and turn.send is not None and attempt == 0:
+                try:
+                    await turn.send(f"Model sedang sibuk/limit, saya coba lagi dalam {wait:.0f} detik.")
+                except Exception:
+                    pass
+            await asyncio.sleep(wait)
+    raise AssertionError("unreachable")
 
 
 def _broken(reply: str) -> bool:
@@ -463,12 +650,12 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
             msgs = _to_msgs((history or [])[-HISTORY_MSGS:])
         user_prompt = [prompt, *images] if images else prompt
 
-        out = await _attempt(user_prompt, msgs, ctx, prompt, AGENT_TIMEOUT_S)
+        out = await _attempt_retrying(user_prompt, msgs, ctx, prompt, AGENT_TIMEOUT_S)
         if out.timed_out and not out.calls:
             # Nothing happened: usually a long history makes the model hang.
             logger.warning("model hung for %ss, retrying with short history", AGENT_TIMEOUT_S)
-            out = await _attempt(user_prompt, msgs[-4:] if msgs else [], ctx, prompt,
-                                 RETRY_TIMEOUT_S)
+            out = await _attempt_retrying(user_prompt, msgs[-4:] if msgs else [], ctx,
+                                          prompt, RETRY_TIMEOUT_S)
         if out.timed_out:
             reply = _timeout_reply(out.calls)
         else:
@@ -480,10 +667,12 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
         if chat_id is not None:
             await store.call(transcript.save, chat_id, out.messages, reply)
         return reply
+    except _TurnFailed as e:
+        logger.error("agent run failed after tools ran: %r", e.cause)
+        return _error_reply(e.cause, e.calls)
     except Exception as e:
         logger.exception("agent run failed")
-        return (f"Maaf, terjadi error: {type(e).__name__}. Kalau berulang, cek API key / "
-                "MODEL / base URL dengan: tgagent doctor")
+        return _error_reply(e)
 
 
 def _to_msgs(history: list[tuple[str, str]]):

@@ -61,19 +61,21 @@ class Settings:
     MAX_READ_BYTES: int
 
     @staticmethod
-    def _int_set(raw: str) -> tuple[set[int], list[str]]:
-        """(ids, tokens that are not numbers). Parsing never raises: a typo here
-        used to kill every entry point with a bare ValueError at import time,
-        including `tgagent doctor`, the command that would explain it."""
-        ids: set[int] = set()
-        bad: list[str] = []
-        for tok in raw.replace(" ", "").split(","):
-            if not tok:
+    def _ids(raw: str) -> tuple[set[int], list[str]]:
+        """Telegram user IDs from 'a, b; c' (spaces, ';' and quotes tolerated);
+        returns the IDs and whatever was not a number. Parsing never raises: a
+        typo here used to kill every entry point with a bare ValueError at
+        import time, including `tgagent doctor`, the command that would
+        explain it."""
+        ids, bad = set(), []
+        for x in raw.replace(";", ",").split(","):
+            x = x.strip().strip("'\"")
+            if not x:
                 continue
-            if tok.isdigit():
-                ids.add(int(tok))
+            if x.lstrip("-").isdigit():
+                ids.add(int(x))
             else:
-                bad.append(tok)
+                bad.append(x)
         return ids, bad
 
     def __init__(self, validate: bool = True) -> None:
@@ -81,21 +83,22 @@ class Settings:
         self.OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
         self.ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
         self.EXA_API_KEY = os.getenv("EXA_API_KEY", "")
-        self.MODEL = os.getenv("MODEL", "openai:gpt-4o")
+        self.MODEL = os.getenv("MODEL", "openai:gpt-4o").strip() or "openai:gpt-4o"
         self.WEB_SEARCH = os.getenv("WEB_SEARCH", "duckduckgo").lower()
         self.SANDBOX_ROOT = str(
             Path(os.getenv("SANDBOX_ROOT", "~/tgagent-workspace")).expanduser().resolve()
         )
         self.OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "")
-        self.ALLOWED_USER_IDS, self._bad_user_ids = self._int_set(
-            os.getenv("ALLOWED_USER_IDS", ""))
-        if self._bad_user_ids:
+        # A typo here used to crash every start with a bare int() traceback.
+        self.ALLOWED_USER_IDS, self._bad_ids = self._ids(os.getenv("ALLOWED_USER_IDS", ""))
+        if self._bad_ids:
             import logging
 
             logging.getLogger("tgagent.config").warning(
                 "ALLOWED_USER_IDS berisi nilai yang bukan angka ID Telegram: %s. "
                 "Yang tidak terbaca diabaikan; perbaiki di ~/.tgagent/.env.",
-                ", ".join(self._bad_user_ids))
+                ", ".join(self._bad_ids))
+        self.FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "").strip()
         self.AUTH_CODE = os.getenv("AUTH_CODE", "")
         self.GITHUB_USER = os.getenv("GITHUB_USER", "pmuhammadagus-byte")
         # Retired: the bot no longer learns by itself (no lessons, no self-made
@@ -129,13 +132,15 @@ class Settings:
             raise ValueError("TELEGRAM_BOT_TOKEN is required")
         if not (self.OPENAI_API_KEY or self.ANTHROPIC_API_KEY):
             raise ValueError("OPENAI_API_KEY or ANTHROPIC_API_KEY is required")
-        # Fail closed with an explanation: an allowlist the bot cannot read
-        # would leave it open to the first person who messages it.
-        if self._bad_user_ids:
+        if self._bad_ids:
+            # Refuse rather than drop them: an empty allowlist opens the bot
+            # to whoever messages it first.
             raise ValueError(
-                "ALLOWED_USER_IDS harus angka ID Telegram dipisah koma; tidak terbaca: "
-                + ", ".join(self._bad_user_ids)
-                + ". Perbaiki di ~/.tgagent/.env (ID-mu: @userinfobot).")
+                f"ALLOWED_USER_IDS berisi yang bukan ID angka: {', '.join(self._bad_ids)}. "
+                "Isi angka ID Telegram dipisah koma (cek di @userinfobot), mis. 6206096363. "
+                "Perbaiki di ~/.tgagent/.env")
+        for name in filter(None, (self.MODEL, self.FALLBACK_MODEL)):
+            self._check_model(name)
         if self.WEBHOOK_URL and not self.WEBHOOK_URL.startswith("https://"):
             raise ValueError("WEBHOOK_URL must start with https://")
         if self.WEBHOOK_URL and len(self.WEBHOOK_SECRET) < 16:
@@ -167,3 +172,16 @@ class Settings:
                 "jalan. Perbaiki nilainya di ~/.tgagent/.env.", self.TIMEZONE)
             self.TIMEZONE = "Asia/Jakarta"
         return self
+
+    def _check_model(self, name: str) -> None:
+        """'provider:name' with the provider's key present: otherwise every
+        message would fail with an error the owner cannot place."""
+        var = "FALLBACK_MODEL" if name == self.FALLBACK_MODEL and name != self.MODEL else "MODEL"
+        provider, sep, model = name.partition(":")
+        if not sep or not provider or not model:
+            raise ValueError(f"{var}='{name}' harus berformat provider:nama, mis. "
+                             "openai:gpt-4o atau anthropic:claude-sonnet-4-5")
+        if provider == "anthropic" and not self.ANTHROPIC_API_KEY:
+            raise ValueError(f"{var}={name} butuh ANTHROPIC_API_KEY (jalankan: tgagent setup)")
+        if provider == "openai" and not (self.OPENAI_API_KEY or self.OPENAI_BASE_URL):
+            raise ValueError(f"{var}={name} butuh OPENAI_API_KEY (jalankan: tgagent setup)")
