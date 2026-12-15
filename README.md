@@ -85,11 +85,31 @@ Lalu di server/PC Linux:
 curl -fsSL https://raw.githubusercontent.com/pmuhammadagus-byte/telegram-agent-box/main/install.sh | bash
 ```
 
+Script itu memasang kode dari repo ini, jadi baca dulu kalau kamu mau aman:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/pmuhammadagus-byte/telegram-agent-box/main/install.sh
+less install.sh
+bash install.sh
+```
+
+Mau kode yang persis sama dengan yang kamu periksa, bukan ujung branch yang bisa
+berubah? Pakai commit SHA (diverifikasi setelah checkout, salah commit = berhenti
+sebelum memasang apa pun):
+
+```bash
+TGAGENT_COMMIT=<sha-40-karakter> bash install.sh
+```
+
+Setiap push dan pull request diuji otomatis (GitHub Actions, `.github/workflows/tests.yml`):
+test suite di Python 3.10 dan 3.12, `compileall`, dan `bash -n install.sh`.
+
 Installer akan:
 
 - mengecek `git`, Python 3.10+, `venv` dan bubblewrap (tiap yang kurang
   disertai perintah pemasangannya),
 - memasang app di `~/.tgagent/app` dan perintah `tgagent` di `~/.local/bin`,
+  lalu menampilkan commit yang terpasang (`TGAGENT_COMMIT` = pin ke satu commit),
 - bertanya 5 hal: token bot, model, API key, ID Telegram, zona waktu
   (secret tidak tampil saat diketik; kode `/auth` dibuat otomatis),
 - menawarkan menjalankan bot sebagai **service** (hidup terus, auto-restart),
@@ -234,7 +254,7 @@ Disimpan di `~/.tgagent/.env`. Isinya secret: amankan dengan `chmod 600 ~/.tgage
 | `TGAGENT_ALLOW_PRIVATE_NET` | — | `1` bila tool http/browser memang perlu menjangkau jaringan privat/loopback (default: diblokir, anti SSRF) |
 | `SELF_REVIEW` | `1` | `0` untuk mematikan self-review (agent memeriksa komposisinya sendiri) |
 | `SELF_REVIEW_INTERVAL_H` | `6` | jarak review periodik dalam jam (minimal 1) |
-| `MAX_FETCH_BYTES` | `2097152` (2 MiB) | batas byte yang dibaca `web_fetch` dari satu halaman; sisanya dilaporkan terpotong |
+| `MAX_FETCH_BYTES` | `2097152` (2 MiB) | batas byte yang dibaca `web_fetch` dan `http_request` dari satu respons; sisanya dilaporkan terpotong |
 | `MAX_READ_BYTES` | `2097152` (2 MiB) | batas byte yang dibaca `read_file` dari satu file; sisanya dilaporkan terpotong |
 
 Isi folder `~/.tgagent`:
@@ -383,9 +403,9 @@ Web & data:
 - `github_api` — GitHub REST dengan token pemilik; aksi tak bisa dibatalkan minta persetujuan
 - `json_query` · `code_stats`
 
-`read_file` dan `web_fetch` berhenti membaca di `MAX_READ_BYTES` / `MAX_FETCH_BYTES`
-(default 2 MiB) supaya satu file atau halaman besar tidak menghabiskan RAM VPS;
-hasil yang terpotong menyebut batasnya.
+`read_file`, `web_fetch`, dan `http_request` berhenti membaca di `MAX_READ_BYTES` /
+`MAX_FETCH_BYTES` (default 2 MiB) supaya satu file, halaman, atau respons besar tidak
+menghabiskan RAM VPS; hasil yang terpotong menyebut batasnya.
 
 Python (semua AST / compile, tidak pernah mengeksekusi):
 - `python_ast` — kelas/fungsi/import/call/top-level

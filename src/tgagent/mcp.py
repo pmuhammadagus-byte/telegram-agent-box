@@ -12,6 +12,7 @@ Use: from tgagent import mcp; mcp.add("notion", url, auth=True); mcp.load_toolse
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -29,6 +30,16 @@ _VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 TEST_TIMEOUT_S = 20
 
 
+class McpConfigError(ValueError):
+    """mcp.json tidak bisa dibaca atau isinya bukan bentuk yang benar.
+
+    Sengaja keras, bukan diam-diam dianggap kosong: config rusak yang terbaca
+    sebagai kosong membuat semua konektor hilang tanpa jejak, dan `add`
+    berikutnya menimpa isi file itu. ValueError supaya pemanggil yang sudah
+    menangani input salah (mis. /mcp add di chat) ikut menampilkannya.
+    """
+
+
 def config_path() -> Path:
     return MCP_CONFIG
 
@@ -38,27 +49,84 @@ def token_var(name: str) -> str:
 
 
 def _read() -> dict:
+    """The config, or an empty one when the file does not exist yet.
+
+    A file that exists but cannot be read or parsed raises McpConfigError: it
+    used to read as empty, which hid every connector and let the next write
+    replace the whole file."""
     try:
-        data = json.loads(MCP_CONFIG.read_text())
-    except (OSError, ValueError):
+        raw = MCP_CONFIG.read_text()
+    except FileNotFoundError:
         return {"mcpServers": {}}
+    except OSError as exc:
+        raise McpConfigError(
+            f"tidak bisa membaca {MCP_CONFIG}: {exc.strerror or exc}. "
+            "Perbaiki izin filenya (chmod 600) lalu coba lagi; file tidak diubah."
+        ) from exc
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise McpConfigError(
+            f"{MCP_CONFIG} bukan JSON yang sah ({exc}). File itu TIDAK diubah dan "
+            "konektor tidak dimuat; perbaiki isinya atau hapus filenya lalu /mcp add lagi."
+        ) from exc
     if not isinstance(data, dict) or not isinstance(data.get("mcpServers"), dict):
-        return {"mcpServers": {}}
+        raise McpConfigError(
+            f"{MCP_CONFIG} harus objek JSON dengan kunci \"mcpServers\" berisi objek. "
+            "File itu TIDAK diubah; perbaiki isinya dulu."
+        )
     return data
 
 
 def _write(data: dict) -> None:
+    """Atomically replace mcp.json, like the .env writer.
+
+    A plain write_text truncated the file first: a crash (or a full disk) in
+    between left an empty config, which read as "no connectors" and lost every
+    entry. Write a temp file, fsync it, then rename over the real one."""
     MCP_CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    MCP_CONFIG.write_text(json.dumps(data, indent=2) + "\n")
+    tmp = MCP_CONFIG.with_name(MCP_CONFIG.name + ".tmp")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, (json.dumps(data, indent=2) + "\n").encode())
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, MCP_CONFIG)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()  # jangan tinggalkan file sementara
+        raise
+    try:
+        os.chmod(MCP_CONFIG, 0o600)
+    except OSError:
+        pass
+
+
+_warned: str = ""
+
+
+def _warn_once(message: str) -> None:
+    """Log a broken config loudly, but not on every single turn."""
+    global _warned
+    if message != _warned:
+        _warned = message
+        logger.error("MCP config rusak: %s", message)
 
 
 def servers() -> dict[str, dict]:
+    """Configured servers. Raises McpConfigError when the file is unreadable."""
     return dict(_read()["mcpServers"])
 
 
 def available() -> bool:
     """True when the config has at least one server entry."""
-    return bool(servers())
+    try:
+        return bool(servers())
+    except McpConfigError as exc:
+        _warn_once(str(exc))
+        return False
 
 
 # ---- .env handling (tokens) -------------------------------------------------
@@ -225,10 +293,18 @@ def auth_hint(message: str) -> str:
 
 
 def load_toolsets() -> list:
-    """One prefixed toolset per healthy-looking entry; broken entries are skipped."""
+    """One prefixed toolset per healthy-looking entry; broken entries are skipped.
+
+    A broken mcp.json is logged as an error (never silently treated as "no
+    connectors"), but it still must not take the bot down."""
     load_env_file()
     out = []
-    for name, entry in servers().items():
+    try:
+        entries = servers()
+    except McpConfigError as exc:
+        _warn_once(str(exc))
+        return []
+    for name, entry in entries.items():
         if not isinstance(entry, dict) or entry.get("disabled"):
             continue
         try:
@@ -244,7 +320,11 @@ def _mask_url(url: str) -> str:
 
 def describe() -> str:
     rows = []
-    for name, entry in servers().items():
+    try:
+        entries = servers()
+    except McpConfigError as exc:
+        return f"ERROR: {exc}"
+    for name, entry in entries.items():
         target = entry.get("url") or f"command: {entry.get('command')}"
         auth = "token" if entry.get("headers") or entry.get("env") else "tanpa token"
         rows.append(f"{name}: {_mask_url(str(target))} ({auth})")
@@ -270,7 +350,10 @@ async def _test(name: str) -> str:
     import asyncio
 
     load_env_file()
-    entry = servers().get(name)
+    try:
+        entry = servers().get(name)
+    except McpConfigError as exc:
+        return f"ERROR: {exc}"
     if entry is None:
         return f"ERROR: server {name} tidak ada"
     try:
@@ -325,7 +408,11 @@ async def check_all(timeout_s: float = TEST_TIMEOUT_S) -> list[tuple[bool, str, 
     import asyncio
 
     out: list[tuple[bool, str, str]] = []
-    for name, entry in servers().items():
+    try:
+        entries = servers()
+    except McpConfigError as exc:
+        return [(False, "MCP config", f"ERROR: {exc}")]
+    for name, entry in entries.items():
         if not isinstance(entry, dict) or entry.get("disabled"):
             continue
         try:

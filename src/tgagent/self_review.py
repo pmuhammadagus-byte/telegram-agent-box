@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import ast
+import contextlib
 import hashlib
 import json
 import logging
@@ -92,14 +93,25 @@ def _conn() -> sqlite3.Connection:
     return c
 
 
+@contextlib.contextmanager
+def _db():
+    """Koneksi yang selalu ditutup: `with _conn()` hanya mengurus transaksi."""
+    c = _conn()
+    try:
+        with c:
+            yield c
+    finally:
+        c.close()
+
+
 def _record(kind: str, severity: str, detail: str, action: str = "") -> None:
-    with _conn() as c:
+    with _db() as c:
         c.execute("INSERT INTO self_review VALUES (?,?,?,?,?)",
                   (time.time(), kind, severity, detail[:500], action[:500]))
 
 
 def _last_env_hash() -> str:
-    with _conn() as c:
+    with _db() as c:
         row = c.execute(
             "SELECT detail FROM self_review WHERE kind='env_hash' "
             "ORDER BY ts DESC LIMIT 1").fetchone()
@@ -108,7 +120,7 @@ def _last_env_hash() -> str:
 
 def _notified_before(key: str) -> bool:
     """True kalau temuan dengan kunci yang sama sudah dilaporkan dalam 24 jam."""
-    with _conn() as c:
+    with _db() as c:
         row = c.execute(
             "SELECT 1 FROM self_review WHERE severity IN ('warn','critical') "
             "AND detail LIKE ? AND ts >= ? LIMIT 1",
@@ -117,7 +129,7 @@ def _notified_before(key: str) -> bool:
 
 
 def _mcp_streak(name: str) -> int:
-    with _conn() as c:
+    with _db() as c:
         row = c.execute(
             "SELECT COUNT(*) FROM mcp_fails WHERE name=? AND ts >= ?",
             (name, time.time() - 7 * 24 * 3600)).fetchone()
@@ -129,7 +141,7 @@ def note_mcp_test(name: str, ok: bool) -> None:
     if not enabled():
         return
     try:
-        with _conn() as c:
+        with _db() as c:
             if ok:
                 c.execute("DELETE FROM mcp_fails WHERE name=?", (name,))
             else:
@@ -355,7 +367,14 @@ def collect() -> list[Finding]:
                        "perbaiki penyebabnya."))
 
     # konektor MCP
-    for name, entry in mcp.servers().items():
+    try:
+        mcp_entries = mcp.servers()
+    except Exception as exc:  # config rusak: laporkan, jangan gagalkan review
+        mcp_entries = {}
+        out.append(Finding(
+            "mcp_config", "warn", key="mcp_config",
+            detail=f"mcp.json tidak bisa dibaca: {str(exc)[:200]}"))
+    for name, entry in mcp_entries.items():
         if not isinstance(entry, dict) or entry.get("disabled"):
             continue
         needs = bool(entry.get("headers") or entry.get("env"))
