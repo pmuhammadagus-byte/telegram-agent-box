@@ -205,6 +205,7 @@ async def run_checks(values: dict[str, str], with_model: bool = True) -> list[Ch
         return checks
     checks.append(env_perm_check())
     checks.append(unit_check())
+    checks.append(ripgrep_check())
     running, detail = bot_status()
     checks.append((running, "Proses bot", detail))
     checks += await telegram_checks(values["TELEGRAM_BOT_TOKEN"], running)
@@ -234,6 +235,18 @@ def unit_check(home: Path | None = None) -> Check:
             "versi lama, tanpa " + ", ".join(missing)
             + ": jalankan `tgagent service` untuk memperbarui")
     return True, "Unit systemd", "ExecStart ter-quote + hardening aktif"
+
+
+def ripgrep_check(which=None) -> Check:
+    """Tool grep dan symbols memanggil `rg`. Tanpa ripgrep keduanya gagal, dan
+    tidak ada yang memberi tahu kenapa: tampilkan di sini, lengkap dengan
+    perintah pemasangannya."""
+    found = (which or shutil.which)("rg")
+    if found:
+        return True, "ripgrep", found
+    return False, "ripgrep", (
+        "tidak ada: tool grep & symbols tidak jalan. Pasang: sudo apt install ripgrep "
+        "(Fedora: sudo dnf install ripgrep, macOS: brew install ripgrep)")
 
 
 def env_perm_check() -> Check:

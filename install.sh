@@ -29,6 +29,13 @@ if ! command -v bwrap >/dev/null; then
   warn "Pasang: sudo apt install bubblewrap   (Fedora: sudo dnf install bubblewrap)"
 fi
 
+# Tool grep dan symbols memanggil ripgrep; tanpa rg keduanya tidak jalan sama
+# sekali. Sama seperti bubblewrap: peringatan, bukan alasan membatalkan install.
+if ! command -v rg >/dev/null; then
+  warn "ripgrep (rg) belum terpasang: tool grep dan symbols tidak akan jalan."
+  warn "Pasang: sudo apt install ripgrep   (Fedora: sudo dnf install ripgrep; macOS: brew install ripgrep)"
+fi
+
 if [ -d "$DIR/.git" ]; then
   say "update $DIR"
   git -C "$DIR" fetch -q origin "$REF"

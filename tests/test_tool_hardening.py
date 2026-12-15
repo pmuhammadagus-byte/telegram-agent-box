@@ -193,3 +193,19 @@ async def test_shell_tools_quote_the_sandbox_path(monkeypatch, tmp_path):
     quoted = shlex.quote(str(tmp_path.resolve() / "my project"))
     assert len(seen) == 4
     assert all(quoted in cmd for cmd in seen), seen
+
+
+@pytest.mark.asyncio
+async def test_grep_without_ripgrep_says_how_to_install_it(monkeypatch, tmp_path):
+    """No rg used to surface as a bare FileNotFoundError inside the tool result."""
+    from tgagent import policy
+
+    monkeypatch.setattr(policy, "ROOT", tmp_path.resolve())
+
+    async def no_rg(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "rg")
+
+    monkeypatch.setattr(tools.asyncio, "create_subprocess_exec", no_rg)
+    for out in (await tools.grep(pattern="x"), await tools.symbols()):
+        assert out.startswith("ERROR: ripgrep")
+        assert "apt install ripgrep" in out and "tgagent doctor" in out
