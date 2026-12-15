@@ -92,9 +92,13 @@ Installer akan:
 - memasang app di `~/.tgagent/app` dan perintah `tgagent` di `~/.local/bin`,
 - bertanya 5 hal: token bot, model, API key, ID Telegram, zona waktu
   (secret tidak tampil saat diketik; kode `/auth` dibuat otomatis),
-- menawarkan menjalankan bot sebagai **service** (hidup terus, auto-restart).
+- menawarkan menjalankan bot sebagai **service** (hidup terus, auto-restart),
+  dengan unit systemd yang `ExecStart`-nya ter-quote (folder ber-spasi tetap
+  jalan), `NoNewPrivileges=true`, `PrivateTmp=true`, dan batas restart
+  5 kali per 60 detik supaya config rusak tidak jadi crash-loop terus-menerus.
 
-Selesai. Kirim pesan ke bot-mu di Telegram. **Update** = jalankan perintah yang sama lagi.
+Selesai. Kirim pesan ke bot-mu di Telegram. **Update** = jalankan perintah yang sama lagi;
+unit systemd yang sudah terpasang ikut ditulis ulang dan bot di-restart dengan unit baru.
 
 | Perintah | Fungsi |
 |---|---|
@@ -230,6 +234,8 @@ Disimpan di `~/.tgagent/.env`. Isinya secret: amankan dengan `chmod 600 ~/.tgage
 | `TGAGENT_ALLOW_PRIVATE_NET` | — | `1` bila tool http/browser memang perlu menjangkau jaringan privat/loopback (default: diblokir, anti SSRF) |
 | `SELF_REVIEW` | `1` | `0` untuk mematikan self-review (agent memeriksa komposisinya sendiri) |
 | `SELF_REVIEW_INTERVAL_H` | `6` | jarak review periodik dalam jam (minimal 1) |
+| `MAX_FETCH_BYTES` | `2097152` (2 MiB) | batas byte yang dibaca `web_fetch` dari satu halaman; sisanya dilaporkan terpotong |
+| `MAX_READ_BYTES` | `2097152` (2 MiB) | batas byte yang dibaca `read_file` dari satu file; sisanya dilaporkan terpotong |
 
 Isi folder `~/.tgagent`:
 
@@ -376,6 +382,10 @@ Web & data:
 - `web_fetch` · `web_search` · `http_request` (tanpa token)
 - `github_api` — GitHub REST dengan token pemilik; aksi tak bisa dibatalkan minta persetujuan
 - `json_query` · `code_stats`
+
+`read_file` dan `web_fetch` berhenti membaca di `MAX_READ_BYTES` / `MAX_FETCH_BYTES`
+(default 2 MiB) supaya satu file atau halaman besar tidak menghabiskan RAM VPS;
+hasil yang terpotong menyebut batasnya.
 
 Python (semua AST / compile, tidak pernah mengeksekusi):
 - `python_ast` — kelas/fungsi/import/call/top-level
