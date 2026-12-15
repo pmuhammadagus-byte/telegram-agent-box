@@ -603,6 +603,32 @@ async def handle_confirm(cb: CallbackQuery) -> None:
     await cb.answer("Disetujui." if ans == "y" else "Ditolak.")
 
 
+async def _supervise(worker: "asyncio.Task", stop: asyncio.Event, what: str):
+    """Wait for a shutdown request or for the worker to end on its own.
+
+    A poller or webhook server that dies by itself (revoked token, 409 Conflict
+    from another process, port already in use, Telegram rejecting the webhook)
+    used to leave the process running with no bot behind it: systemd saw
+    "active", the owner saw silence, and nothing ever restarted it. Returning
+    the failure lets main() exit non-zero so Restart=on-failure brings it back.
+    """
+    stop_wait = asyncio.ensure_future(stop.wait())
+    try:
+        done, _ = await asyncio.wait({worker, stop_wait},
+                                     return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        if not stop_wait.done():
+            stop_wait.cancel()
+    if worker not in done:
+        return None
+    err = None if worker.cancelled() else worker.exception()
+    logger.error("%s berhenti sendiri (%s): bot tidak lagi melayani pesan. Keluar supaya "
+                 "service me-restart-nya. Cek: tgagent doctor", what,
+                 err or "selesai tanpa error")
+    stop.set()  # release the schedulers, so shutdown is not blocked by a dead worker
+    return err or RuntimeError(f"{what} berhenti tanpa error")
+
+
 def _acquire_instance_lock():
     """One poller per bot token. Two pollers (service + TUI/manual start) make
     every getUpdates fail with 409 Conflict and the bot goes silent. Hold an
@@ -624,7 +650,10 @@ def _acquire_instance_lock():
     return f
 
 
-async def main() -> None:
+async def main() -> int:
+    """Run the bot until it stops. Returns 0 for a requested shutdown and 1 when
+    the poller or webhook server died on its own, so the caller can exit non-zero
+    and let Restart=on-failure bring the bot back."""
     import asyncio
     import signal
 
@@ -677,12 +706,13 @@ async def main() -> None:
         from tgagent import webhook
 
         server = asyncio.create_task(webhook.serve(dp, bot, settings, stop))
-        await stop.wait()
+        failed = await _supervise(server, stop, "webhook server")
         logger.info("stop requested, shutting down webhook server")
         await asyncio.gather(server, sched, review, return_exceptions=True)
-        return
+        return 1 if failed is not None else 0
     poller = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
-    await stop.wait()
+    failed = await _supervise(poller, stop, "poller")
     logger.info("stop requested, shutting down polling")
     await dp.stop_polling()
     await asyncio.gather(poller, sched, review, return_exceptions=True)
+    return 1 if failed is not None else 0
