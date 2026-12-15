@@ -72,20 +72,33 @@ def wizard(existing: dict[str, str], ask: Ask = _ask, out=print) -> dict[str, st
 UNIT = """[Unit]
 Description=Telegram agent bot (tgagent)
 After=network-online.target
+# Config rusak tidak boleh jadi crash-loop tiap 5 detik: setelah 5 kegagalan
+# dalam 60 detik systemd berhenti me-restart dan menandai service failed.
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple
 ExecStart={exe} --bot
 Restart=on-failure
 RestartSec=5
+# Bot tidak pernah butuh naik hak akses atau /tmp bersama proses lain.
+NoNewPrivileges=true
+PrivateTmp=true
 
 [Install]
 WantedBy=default.target
 """
 
 
+def _unit_exe(exe: str) -> str:
+    """ExecStart ter-quote: path dengan spasi (TGAGENT_DIR="~/my apps/tgagent")
+    dulu dipecah systemd jadi dua argumen dan service-nya gagal start."""
+    return '"' + exe.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def unit_text(exe: str) -> str:
-    return UNIT.format(exe=exe)
+    return UNIT.format(exe=_unit_exe(exe))
 
 
 def _start_background(exe: str) -> str:
