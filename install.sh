@@ -2,12 +2,14 @@
 # Install telegram-agent-box in one line:
 #   curl -fsSL https://raw.githubusercontent.com/pmuhammadagus-byte/telegram-agent-box/main/install.sh | bash
 # Re-run to update. Env: TGAGENT_DIR (default ~/.tgagent/app), TGAGENT_REF (default main),
+# TGAGENT_COMMIT (pin ke satu commit SHA; diverifikasi setelah checkout),
 # TGAGENT_NO_SETUP=1 to skip the questions, TGAGENT_SERVICE=1 to install the service without asking.
 set -euo pipefail
 
 REPO="https://github.com/pmuhammadagus-byte/telegram-agent-box.git"
 DIR="${TGAGENT_DIR:-$HOME/.tgagent/app}"
 REF="${TGAGENT_REF:-main}"
+COMMIT="${TGAGENT_COMMIT:-}"
 BIN="$HOME/.local/bin"
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -37,6 +39,20 @@ else
   mkdir -p "$(dirname "$DIR")"
   git clone -q --branch "$REF" "$REPO" "$DIR"
 fi
+
+# TGAGENT_COMMIT memaku kode ke satu commit yang sudah kamu tentukan sendiri,
+# bukan ke ujung branch yang bisa berubah kapan saja. Setelah checkout, HEAD
+# diperiksa: kalau bukan commit itu, install berhenti sebelum memasang apa pun.
+if [ -n "$COMMIT" ]; then
+  say "pin ke commit $COMMIT"
+  git -C "$DIR" fetch -q origin "$COMMIT" \
+    || die "commit $COMMIT tidak ada di $REPO"
+  git -C "$DIR" checkout -q --detach "$COMMIT"
+  HEAD_SHA="$(git -C "$DIR" rev-parse HEAD)"
+  [ "$HEAD_SHA" = "$COMMIT" ] \
+    || die "checkout tidak sesuai: minta $COMMIT, dapat $HEAD_SHA"
+fi
+say "kode terpasang: $(git -C "$DIR" rev-parse --short HEAD) (ref $REF)"
 
 say "pasang dependensi (venv di $DIR/.venv)"
 [ -x "$DIR/.venv/bin/python" ] || "$PY" -m venv "$DIR/.venv"
