@@ -234,8 +234,8 @@ def _mcp_rows() -> list[tuple[str, str]]:
             target = mcp._mask_url(str(entry.get("url") or f"command: {entry.get('command')}"))
             out.append((name, target + ("  · token" if entry.get("headers") or entry.get("env") else "")))
         return out
-    except Exception:
-        return []
+    except Exception as exc:  # tampilkan, jangan sembunyikan config rusak
+        return [("mcp.json", f"ERROR: {str(exc)[:80]}")]
 
 
 def _skill_count() -> int:
