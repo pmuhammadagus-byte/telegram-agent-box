@@ -203,7 +203,11 @@ async def mcp_test(name: str) -> str:
 @_logged("mcp_remove")
 async def mcp_remove(name: str) -> str:
     """Hapus konektor MCP beserta tokennya. Hanya bila user memintanya."""
-    return f"removed {name}" if mcp.remove(name) else f"ERROR: server {name} tidak ada"
+    try:
+        removed = mcp.remove(name)
+    except ValueError as exc:  # mcp.json rusak / tidak terbaca
+        return f"ERROR: {exc}"
+    return f"removed {name}" if removed else f"ERROR: server {name} tidak ada"
 
 
 ALL = [
