@@ -4,6 +4,8 @@ Everything is Textual + stdlib. Secrets are masked in the display but stored
 verbatim on save. Saving preserves every known key so nothing silently resets.
 """
 
+import contextlib
+import os
 import sys
 from pathlib import Path
 
@@ -128,7 +130,27 @@ def save_env(values: dict[str, str], existing: dict[str, str]) -> None:
         k: v for k, v in {**existing, **values}.items()
         if (k in FIELD_KEYS or (k.startswith("MCP_") and k.endswith("_TOKEN"))) and v
     }
-    ENV.write_text("".join(f"{k}={v}\n" for k, v in filtered.items()))
+    write_private(ENV, "".join(f"{k}={v}\n" for k, v in filtered.items()))
+
+
+def write_private(path: Path, text: str) -> None:
+    """.env holds every secret the bot has: write it owner-only and atomically.
+
+    A plain write_text left it at the umask default (0644), so any other local
+    user could read the bot token and API keys, and a crash mid-write could
+    truncate the file and lose them.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, text.encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+    with contextlib.suppress(OSError):
+        path.chmod(0o600)
 
 
 def _mask(value: str) -> str:
@@ -620,9 +642,14 @@ def run_bot(values: dict[str, str]) -> None:
 
     doctor.write_pid()
     try:
-        asyncio.run(main())
+        code = asyncio.run(main())
     except KeyboardInterrupt:
-        pass
+        return
+    if code:
+        # The poller/webhook died on its own: exit non-zero so systemd
+        # (Restart=on-failure) starts the bot again instead of leaving a
+        # process that looks alive but answers nothing.
+        raise SystemExit(code)
 
 
 def main() -> None:
