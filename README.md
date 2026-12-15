@@ -106,8 +106,9 @@ test suite di Python 3.10 dan 3.12, `compileall`, dan `bash -n install.sh`.
 
 Installer akan:
 
-- mengecek `git`, Python 3.10+, `venv` dan bubblewrap (tiap yang kurang
-  disertai perintah pemasangannya),
+- mengecek `git`, Python 3.10+, `venv`, bubblewrap dan ripgrep (tiap yang
+  kurang disertai perintah pemasangannya; bubblewrap dan ripgrep hanya
+  peringatan, install tetap jalan),
 - memasang app di `~/.tgagent/app` dan perintah `tgagent` di `~/.local/bin`,
   lalu menampilkan commit yang terpasang (`TGAGENT_COMMIT` = pin ke satu commit),
 - bertanya 5 hal: token bot, model, API key, ID Telegram, zona waktu
@@ -520,11 +521,13 @@ Bot ini menjalankan perintah shell atas nama kamu. Pahami batasnya:
 
 ## Install manual
 
-Kalau tidak mau pakai installer. Butuh Python 3.10+ dan **bubblewrap**
-(sandbox untuk `bash`; tanpa ini tool `bash` mati, tool lain tetap jalan):
+Kalau tidak mau pakai installer. Butuh Python 3.10+, **bubblewrap** (sandbox
+untuk `bash`) dan **ripgrep** (tool `grep` dan `symbols`). Tanpa bubblewrap
+tool `bash` mati; tanpa ripgrep tool `grep` dan `symbols` mati; tool lain tetap
+jalan, dan `tgagent doctor` menyebut mana yang kurang:
 
 ```bash
-sudo apt install bubblewrap        # Fedora: sudo dnf install bubblewrap
+sudo apt install bubblewrap ripgrep   # Fedora: sudo dnf install bubblewrap ripgrep
 
 git clone https://github.com/pmuhammadagus-byte/telegram-agent-box.git
 cd telegram-agent-box
@@ -550,6 +553,7 @@ Atau langsung dari repo: `pip install "git+https://github.com/pmuhammadagus-byte
 | Bot membalas "Maaf, model tidak menjawab" / "terjadi error: ..." | API key, `MODEL` atau base URL salah; `tgagent doctor` mengetes model langsung |
 | Bot membalas "Akses ditolak" | ID-mu belum di `ALLOWED_USER_IDS`, atau kirim `/auth <kode>` |
 | Tool `bash` tidak tersedia | pasang bubblewrap lalu restart bot |
+| Tool `grep`/`symbols` membalas `ripgrep (rg) belum terpasang` | `sudo apt install ripgrep` (Fedora: `sudo dnf install ripgrep`); `tgagent doctor` menampilkan baris `ripgrep` |
 | Routine tidak jalan tepat waktu | cek `TIMEZONE` (nilai tidak dikenal di-fallback ke Asia/Jakarta, ada peringatan di log); scheduler mengecek tiap 30 detik |
 | `SystemExit: instansi lain sudah jalan` | memang benar: hanya satu bot boleh polling per token (lock `~/.tgagent/bot.lock`). Matikan yang lama — mis. `systemctl --user stop tgagent-bot` atau `x` di TUI — sebelum menyalakan yang lain |
 
