@@ -113,7 +113,10 @@ async def serve(dp, bot, settings, stop: asyncio.Event) -> None:
 
     url = full_url(settings.WEBHOOK_URL)
     app = web.Application()
-    app.router.add_get("/", lambda _r: web.Response(text="tgagent ok"))
+    async def health(_r):
+        return web.Response(text="tgagent ok")
+
+    app.router.add_get("/", health)
     # handle_in_background: answer Telegram at once, run the agent after, so a
     # long turn is never re-delivered as a duplicate by Telegram's retry.
     SimpleRequestHandler(dispatcher=dp, bot=bot, secret_token=settings.WEBHOOK_SECRET,
