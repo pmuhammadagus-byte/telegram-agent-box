@@ -2,9 +2,12 @@
 
 import asyncio
 import ast
+import contextlib
 import json
 import os
 import re
+import shlex
+import signal
 import time
 from collections.abc import Awaitable, Callable
 from functools import wraps
@@ -16,6 +19,60 @@ from tgagent import policy, runtime
 
 BASH_TIMEOUT = 120
 OUT_MAX = 8000
+
+
+def _pids_under(pid: int) -> list[int]:
+    """Every live descendant of `pid`, from /proc (Linux).
+
+    bwrap starts the payload in its own session (`--new-session`), so bash and
+    whatever it spawned sit in a different process group than bwrap itself: a
+    single process-group kill cannot reach them.
+    """
+    children: dict[int, list[int]] = {}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat", "rb") as f:
+                stat = f.read()
+        except OSError:
+            continue
+        # Field 4 is ppid; comm (field 2) may contain spaces and parentheses.
+        rest = stat[stat.rfind(b")") + 2:].split()
+        if len(rest) < 2:
+            continue
+        children.setdefault(int(rest[1]), []).append(int(entry))
+    out: list[int] = []
+    stack = [pid]
+    while stack:
+        for child in children.get(stack.pop(), []):
+            out.append(child)
+            stack.append(child)
+    return out
+
+
+async def _kill_tree(proc, group: bool = False) -> None:
+    """Stop a child that blew its deadline, and reap it.
+
+    `group=True` takes down the whole tree. bash runs as `bwrap ... bash -c`,
+    and bwrap puts that payload in a new session, so killing only the direct
+    child left the real command (and its children) running after the tool had
+    already returned: a timed-out test run kept burning CPU forever.
+    """
+    if group:
+        for victim in _pids_under(proc.pid):
+            with contextlib.suppress(ProcessLookupError, OSError):
+                os.kill(victim, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    with contextlib.suppress(ProcessLookupError, OSError):
+        proc.kill()
+    with contextlib.suppress(Exception):
+        await proc.wait()
 
 
 def _trim(s: str, limit: int = OUT_MAX) -> str:
@@ -148,8 +205,8 @@ async def grep(pattern: str, path: str = ".", glob_filter: str = "") -> str:
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), 30)
-    except TimeoutError:
-        proc.kill()
+    except (asyncio.TimeoutError, TimeoutError):
+        await _kill_tree(proc)
         return "ERROR: grep timed out after 30s"
     body = (out + err).decode(errors="replace").replace(str(policy.ROOT) + "/", "")
     return _trim(body.strip()) or "(no matches)"
@@ -165,8 +222,8 @@ async def symbols(path: str = ".") -> str:
     )
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), 30)
-    except TimeoutError:
-        proc.kill()
+    except (asyncio.TimeoutError, TimeoutError):
+        await _kill_tree(proc)
         return "ERROR: symbols timed out after 30s"
     body = out.decode(errors="replace").replace(str(policy.ROOT) + "/", "")
     return _trim(body.strip()[:OUT_MAX * 2]) or "(no definitions)"
@@ -191,8 +248,10 @@ async def bash(command: str, cwd: str = ".") -> str:
     )
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), BASH_TIMEOUT)
-    except TimeoutError:
-        proc.kill()
+    except (asyncio.TimeoutError, TimeoutError):
+        # bwrap, bash and everything bash started: a plain proc.kill() left the
+        # real command running (see _kill_tree).
+        await _kill_tree(proc, group=True)
         return f"ERROR: timed out after {BASH_TIMEOUT}s"
     return _trim(f"exit={proc.returncode}\n{out.decode(errors='replace')}")
 
@@ -946,8 +1005,10 @@ async def git_diff(path: str = ".") -> str:
     """Short git status + stat of uncommitted changes in a repo."""
     p = policy.resolve(path)
     # bwrap always --chdir ROOT, so pass an explicit -C instead of relying on cwd.
+    # Quoted: a folder with a space ('my project') used to split the command.
+    q = shlex.quote(str(p))
     return await bash(
-        command=f"git -C {p} status --short && echo '---' && git -C {p} diff --stat",
+        command=f"git -C {q} status --short && echo '---' && git -C {q} diff --stat",
         cwd=".",
     )
 
@@ -960,7 +1021,8 @@ async def run_pytest(path: str = ".", args: str = "-q") -> str:
         return "ERROR: args contain shell metacharacters"
     p = policy.resolve(path)
     return await bash(
-        command=f"cd {p} && .venv/bin/python -m pytest {args} 2>&1 | tail -40", cwd="."
+        command=f"cd {shlex.quote(str(p))} && .venv/bin/python -m pytest {args} 2>&1 | tail -40",
+        cwd=".",
     )
 
 
@@ -992,11 +1054,12 @@ async def git_commit(message: str, path: str = ".") -> str:
     if any(c in message for c in ";&|$`\n"):
         return "ERROR: message contains shell metacharacters"
     p = policy.resolve(path)
+    q = shlex.quote(str(p))
     return await bash(
         command=(
-            f"git -C {p} add -A && "
-            f"git -C {p} diff --cached --quiet || "
-            f"git -C {p} commit -m {json.dumps(message)}"
+            f"git -C {q} add -A && "
+            f"git -C {q} diff --cached --quiet || "
+            f"git -C {q} commit -m {json.dumps(message)}"
         ),
         cwd=".",
     )
@@ -1036,10 +1099,13 @@ async def run_target(target: str, args: str = "") -> str:
     p = policy.resolve(target)
     if p.suffix == ".py":
         return await bash(
-            command=f"cd {p.parent} && .venv/bin/python {p.name} {args} 2>&1 | tail -40", cwd="."
+            command=(f"cd {shlex.quote(str(p.parent))} && "
+                     f".venv/bin/python {shlex.quote(p.name)} {args} 2>&1 | tail -40"),
+            cwd=".",
         )
     return await bash(
-        command=f"cd {p} && .venv/bin/python -m pytest {args} 2>&1 | tail -40", cwd="."
+        command=f"cd {shlex.quote(str(p))} && .venv/bin/python -m pytest {args} 2>&1 | tail -40",
+        cwd=".",
     )
 
 
