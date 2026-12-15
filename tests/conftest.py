@@ -9,6 +9,7 @@ def _isolated_state(monkeypatch, tmp_path):
 
     monkeypatch.setattr(store, "DB", str(tmp_path / "store.db"))
     monkeypatch.setattr(policy, "AUDIT", tmp_path / "audit.log")
+    monkeypatch.setattr(paths, "HOME", tmp_path)  # gate self-review: hanya dalam HOME sementara
     monkeypatch.setattr(paths, "TOOLS_DIR", tmp_path / "tools")
     (tmp_path / "tools").mkdir()
     monkeypatch.setattr(paths, "SKILLS_DIR", tmp_path / "skills")
@@ -18,6 +19,11 @@ def _isolated_state(monkeypatch, tmp_path):
 
     monkeypatch.setattr(mcp, "MCP_CONFIG", tmp_path / "mcp.json")
     monkeypatch.setattr(paths, "ENV", tmp_path / ".env")
+
+    from tgagent import self_review
+
+    monkeypatch.setattr(self_review, "DB", str(tmp_path / "selfreview.db"))
+    monkeypatch.setattr(self_review, "_last_run", 0.0)
 
 
 @pytest.fixture

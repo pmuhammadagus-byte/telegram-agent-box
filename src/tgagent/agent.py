@@ -156,14 +156,27 @@ def _model(settings: Settings):
         return main
 
 
-def _search_tool(settings: Settings):
-    if settings.WEB_SEARCH == "exa":
-        from pydantic_ai.common_tools.exa import exa_search_tool
+def _search_tool(settings: Settings) -> list:
+    """Tool-style web search, for the backends pydantic-ai still ships as a tool.
 
-        return exa_search_tool(api_key=settings.EXA_API_KEY, num_results=5)
+    Exa is a capability now (`_search_capabilities`): pydantic-ai deprecated
+    `exa_search_tool` in favour of `ExaSearch` from pydantic-ai-harness.
+    """
+    if settings.WEB_SEARCH == "exa":
+        return []
     from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
 
-    return duckduckgo_search_tool(max_results=5)
+    return [duckduckgo_search_tool(max_results=5)]
+
+
+def _search_capabilities(settings: Settings) -> list:
+    """Exa web search as a capability: `web_search` + `get_page` over the same
+    five results and the same EXA_API_KEY (Settings exports it to the env)."""
+    if settings.WEB_SEARCH != "exa":
+        return []
+    from pydantic_ai_harness.exa import ExaSearch
+
+    return [ExaSearch(num_results=5)]
 
 
 def build(settings: Settings | None = None, model=None) -> Agent:
@@ -177,7 +190,8 @@ def build(settings: Settings | None = None, model=None) -> Agent:
         agent = Agent(
             model or _model(settings),
             instructions=SYSTEM_PROMPT.format(science=science),
-            tools=[*tools.ALL, *tools.load_dynamic_tools(), _search_tool(settings)],
+            tools=[*tools.ALL, *tools.load_dynamic_tools(), *_search_tool(settings)],
+            capabilities=_search_capabilities(settings),
             retries={"output": MAX_VERIFY_RETRIES + 1, "tools": 2},
         )
         agent.output_validator(_verify_reply)
@@ -220,7 +234,10 @@ def build_science(settings: Settings | None = None):
     if _science_agent is None:
         settings = settings or Settings(validate=False)
         _science_agent = Agent(
-            _model(settings), system_prompt=SCIENCE_SYSTEM, tools=[_search_tool(settings)]
+            _model(settings),
+            system_prompt=SCIENCE_SYSTEM,
+            tools=[*_search_tool(settings)],
+            capabilities=_search_capabilities(settings),
         )
     return _science_agent
 
