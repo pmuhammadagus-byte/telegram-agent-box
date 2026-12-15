@@ -85,16 +85,42 @@ Lalu di server/PC Linux:
 curl -fsSL https://raw.githubusercontent.com/pmuhammadagus-byte/telegram-agent-box/main/install.sh | bash
 ```
 
+Script itu memasang kode dari repo ini, jadi baca dulu kalau kamu mau aman:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/pmuhammadagus-byte/telegram-agent-box/main/install.sh
+less install.sh
+bash install.sh
+```
+
+Mau kode yang persis sama dengan yang kamu periksa, bukan ujung branch yang bisa
+berubah? Pakai commit SHA (diverifikasi setelah checkout, salah commit = berhenti
+sebelum memasang apa pun):
+
+```bash
+TGAGENT_COMMIT=<sha-40-karakter> bash install.sh
+```
+
+Setiap push dan pull request diuji otomatis (GitHub Actions, `.github/workflows/tests.yml`):
+test suite di Python 3.10 dan 3.12, `compileall`, dan `bash -n install.sh`.
+
 Installer akan:
 
-- mengecek `git`, Python 3.10+, `venv` dan bubblewrap (tiap yang kurang
-  disertai perintah pemasangannya),
+- mengecek `git`, Python 3.10+, `venv`, bubblewrap dan ripgrep (tiap yang
+  kurang disertai perintah pemasangannya; bubblewrap dan ripgrep hanya
+  peringatan, install tetap jalan),
 - memasang app di `~/.tgagent/app` dan perintah `tgagent` di `~/.local/bin`,
+  lalu menampilkan commit yang terpasang (`TGAGENT_COMMIT` = pin ke satu commit),
 - bertanya 5 hal: token bot, model, API key, ID Telegram, zona waktu
   (secret tidak tampil saat diketik; kode `/auth` dibuat otomatis),
-- menawarkan menjalankan bot sebagai **service** (hidup terus, auto-restart).
+- menawarkan menjalankan bot sebagai **service** (hidup terus, auto-restart),
+  dengan unit systemd yang `ExecStart`-nya ter-quote (folder ber-spasi tetap
+  jalan), `NoNewPrivileges=true`, `PrivateTmp=true`, dan batas restart
+  5 kali per 60 detik supaya config rusak tidak jadi crash-loop terus-menerus.
 
-Selesai. Kirim pesan ke bot-mu di Telegram. **Update** = jalankan perintah yang sama lagi: bot yang sedang jalan otomatis di-restart ke versi baru, perubahan lokal di `~/.tgagent/app` disimpan di `git stash`.
+Selesai. Kirim pesan ke bot-mu di Telegram. **Update** = jalankan perintah yang sama lagi:
+unit systemd yang sudah terpasang ikut ditulis ulang, bot yang sedang jalan di-restart ke
+versi baru, dan perubahan lokal di `~/.tgagent/app` disimpan di `git stash`.
 
 | Perintah | Fungsi |
 |---|---|
@@ -232,6 +258,8 @@ Disimpan di `~/.tgagent/.env`. Isinya secret: amankan dengan `chmod 600 ~/.tgage
 | `TGAGENT_ALLOW_PRIVATE_NET` | — | `1` bila tool http/browser memang perlu menjangkau jaringan privat/loopback (default: diblokir, anti SSRF) |
 | `SELF_REVIEW` | `1` | `0` untuk mematikan self-review (agent memeriksa komposisinya sendiri) |
 | `SELF_REVIEW_INTERVAL_H` | `6` | jarak review periodik dalam jam (minimal 1) |
+| `MAX_FETCH_BYTES` | `2097152` (2 MiB) | batas byte yang dibaca `web_fetch` dan `http_request` dari satu respons; sisanya dilaporkan terpotong |
+| `MAX_READ_BYTES` | `2097152` (2 MiB) | batas byte yang dibaca `read_file` dari satu file; sisanya dilaporkan terpotong |
 
 Isi folder `~/.tgagent`:
 
@@ -379,6 +407,10 @@ Web & data:
 - `github_api` — GitHub REST dengan token pemilik; aksi tak bisa dibatalkan minta persetujuan
 - `json_query` · `code_stats`
 
+`read_file`, `web_fetch`, dan `http_request` berhenti membaca di `MAX_READ_BYTES` /
+`MAX_FETCH_BYTES` (default 2 MiB) supaya satu file, halaman, atau respons besar tidak
+menghabiskan RAM VPS; hasil yang terpotong menyebut batasnya.
+
 Python (semua AST / compile, tidak pernah mengeksekusi):
 - `python_ast` — kelas/fungsi/import/call/top-level
 - `python_check` — syntax-check
@@ -492,11 +524,13 @@ Bot ini menjalankan perintah shell atas nama kamu. Pahami batasnya:
 
 ## Install manual
 
-Kalau tidak mau pakai installer. Butuh Python 3.10+ dan **bubblewrap**
-(sandbox untuk `bash`; tanpa ini tool `bash` mati, tool lain tetap jalan):
+Kalau tidak mau pakai installer. Butuh Python 3.10+, **bubblewrap** (sandbox
+untuk `bash`) dan **ripgrep** (tool `grep` dan `symbols`). Tanpa bubblewrap
+tool `bash` mati; tanpa ripgrep tool `grep` dan `symbols` mati; tool lain tetap
+jalan, dan `tgagent doctor` menyebut mana yang kurang:
 
 ```bash
-sudo apt install bubblewrap        # Fedora: sudo dnf install bubblewrap
+sudo apt install bubblewrap ripgrep   # Fedora: sudo dnf install bubblewrap ripgrep
 
 git clone https://github.com/pmuhammadagus-byte/telegram-agent-box.git
 cd telegram-agent-box
@@ -524,6 +558,7 @@ Atau langsung dari repo: `pip install "git+https://github.com/pmuhammadagus-byte
 | Bot bilang "sempat restart saat mengerjakan pesanmu" | bot mati/di-update di tengah tugas; kirim ulang pesannya |
 | Bot membalas "Akses ditolak" | ID-mu belum di `ALLOWED_USER_IDS`, atau kirim `/auth <kode>` |
 | Tool `bash` tidak tersedia | pasang bubblewrap lalu restart bot |
+| Tool `grep`/`symbols` membalas `ripgrep (rg) belum terpasang` | `sudo apt install ripgrep` (Fedora: `sudo dnf install ripgrep`); `tgagent doctor` menampilkan baris `ripgrep` |
 | Routine tidak jalan tepat waktu | cek `TIMEZONE` (nilai tidak dikenal di-fallback ke Asia/Jakarta, ada peringatan di log); scheduler mengecek tiap 30 detik |
 | `SystemExit: instansi lain sudah jalan` | memang benar: hanya satu bot boleh polling per token (lock `~/.tgagent/bot.lock`). Matikan yang lama — mis. `systemctl --user stop tgagent-bot` atau `x` di TUI — sebelum menyalakan yang lain |
 

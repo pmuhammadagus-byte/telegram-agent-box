@@ -70,13 +70,18 @@ def wizard(existing: dict[str, str], ask: Ask = _ask, out=print) -> dict[str, st
 
 
 # Restart=always: any exit (crash, polling that died, a config error being
-# fixed) brings the bot back. StartLimitIntervalSec=0: systemd never gives up
-# after a burst of failures, e.g. while the network is still down at boot.
+# fixed) brings the bot back. Wants=network-online.target: at boot the bot waits
+# for the network instead of crash-looping before it is up. The restart burst is
+# still bounded, so a broken config shows up as a failed service instead of a
+# crash-loop every 5 seconds.
 UNIT = """[Unit]
 Description=Telegram agent bot (tgagent)
 After=network-online.target
 Wants=network-online.target
-StartLimitIntervalSec=0
+# Config rusak tidak boleh jadi crash-loop tiap 5 detik: setelah 5 kegagalan
+# dalam 60 detik systemd berhenti me-restart dan menandai service failed.
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -84,14 +89,23 @@ ExecStart={exe} --bot
 Restart=always
 RestartSec=5
 TimeoutStopSec=30
+# Bot tidak pernah butuh naik hak akses atau /tmp bersama proses lain.
+NoNewPrivileges=true
+PrivateTmp=true
 
 [Install]
 WantedBy=default.target
 """
 
 
+def _unit_exe(exe: str) -> str:
+    """ExecStart ter-quote: path dengan spasi (TGAGENT_DIR="~/my apps/tgagent")
+    dulu dipecah systemd jadi dua argumen dan service-nya gagal start."""
+    return '"' + exe.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def unit_text(exe: str) -> str:
-    return UNIT.format(exe=exe)
+    return UNIT.format(exe=_unit_exe(exe))
 
 
 def _start_background(exe: str) -> str:

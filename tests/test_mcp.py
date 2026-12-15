@@ -1,5 +1,12 @@
-"""MCP loading: opt-in, token-safe, never crashes the agent."""
+"""MCP loading: opt-in, token-safe, never crashes the agent.
+
+A config that exists but cannot be read must be loud: reading it as empty hid
+every connector and let the next write replace the file.
+"""
 import json
+import logging
+
+import pytest
 
 import tgagent.mcp as mod
 
@@ -45,3 +52,83 @@ def test_server_loads_with_token(tmp_path, monkeypatch):
     sets = mod.load_toolsets()
     assert len(sets) == 1
     assert getattr(sets[0], "prefix", None) == "github"
+
+
+@pytest.fixture(autouse=True)
+def _fresh_warning(monkeypatch):
+    monkeypatch.setattr(mod, "_warned", "")
+
+
+def _broken(tmp_path, monkeypatch, text="{not json"):
+    cfg = tmp_path / "mcp.json"
+    cfg.write_text(text)
+    monkeypatch.setattr(mod, "MCP_CONFIG", cfg)
+    return cfg
+
+
+def test_corrupt_config_raises_instead_of_reading_as_empty(tmp_path, monkeypatch):
+    _broken(tmp_path, monkeypatch)
+    with pytest.raises(mod.McpConfigError):
+        mod.servers()
+
+
+def test_bad_shape_raises(tmp_path, monkeypatch):
+    _broken(tmp_path, monkeypatch, json.dumps({"mcpServers": ["bukan", "objek"]}))
+    with pytest.raises(mod.McpConfigError):
+        mod.servers()
+
+
+def test_corrupt_config_is_logged_loudly_but_never_crashes(tmp_path, monkeypatch, caplog):
+    _broken(tmp_path, monkeypatch)
+    with caplog.at_level(logging.ERROR, logger="tgagent.mcp"):
+        assert mod.load_toolsets() == []
+        assert mod.available() is False
+    assert any("mcp.json" in r.getMessage() for r in caplog.records)
+
+
+def test_corrupt_config_is_not_overwritten_by_add(tmp_path, monkeypatch):
+    cfg = _broken(tmp_path, monkeypatch)
+    with pytest.raises(ValueError):
+        mod.add("notion", "https://example.com/mcp")
+    assert cfg.read_text() == "{not json"      # isi lama tidak ditimpa
+
+
+def test_unreadable_config_raises(tmp_path, monkeypatch):
+    cfg = tmp_path / "mcp.json"
+    cfg.mkdir()                                 # direktori, bukan file: read gagal
+    monkeypatch.setattr(mod, "MCP_CONFIG", cfg)
+    with pytest.raises(mod.McpConfigError):
+        mod.servers()
+
+
+async def test_describe_and_check_all_report_the_broken_config(tmp_path, monkeypatch):
+    _broken(tmp_path, monkeypatch)
+    assert mod.describe().startswith("ERROR:")
+    rows = await mod.check_all()
+    assert len(rows) == 1
+    ok, label, detail = rows[0]
+    assert ok is False and label == "MCP config" and "mcp.json" in detail
+
+
+def test_write_is_atomic_when_it_fails(tmp_path, monkeypatch):
+    cfg = tmp_path / "mcp.json"
+    cfg.write_text(json.dumps({"mcpServers": {"github": {"url": "https://x.example/mcp"}}}))
+    monkeypatch.setattr(mod, "MCP_CONFIG", cfg)
+
+    def full_disk(fd):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(mod.os, "fsync", full_disk)
+    with pytest.raises(OSError):
+        mod.add("notion", "https://example.com/mcp")
+    assert list(json.loads(cfg.read_text())["mcpServers"]) == ["github"]   # file lama utuh
+    assert not (tmp_path / "mcp.json.tmp").exists()
+
+
+def test_write_replaces_the_file(tmp_path, monkeypatch):
+    cfg = tmp_path / "mcp.json"
+    cfg.write_text(json.dumps({"mcpServers": {}}))
+    monkeypatch.setattr(mod, "MCP_CONFIG", cfg)
+    assert mod.add("notion", "https://example.com/mcp").startswith("added notion")
+    assert "notion" in json.loads(cfg.read_text())["mcpServers"]
+    assert not (tmp_path / "mcp.json.tmp").exists()

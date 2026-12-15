@@ -1,3 +1,6 @@
+import sqlite3
+import threading
+
 import pytest
 
 from tgagent import store
@@ -34,3 +37,38 @@ def test_owner_first_claim_wins():
     store.set_owner(2, "bob")  # must be ignored
     assert store.get_owner() == 1
     assert store._conn().execute("SELECT uid FROM owner2").fetchall() == [(1,)]
+
+
+def test_every_connection_is_closed(monkeypatch):
+    """`with sqlite3.connect(...)` hanya transaksi: koneksinya dulu tidak
+    pernah ditutup, jadi tiap panggilan meninggalkan file handle terbuka."""
+    made = []
+    real = store._conn
+
+    def tracked():
+        c = real()
+        made.append(c)
+        return c
+
+    monkeypatch.setattr(store, "_conn", tracked)
+    store.add(1, "user", "x")
+    store.history(1)
+    store.set_owner(1, "alice")
+    store.get_owner()
+    assert len(made) >= 4
+    for c in made:
+        with pytest.raises(sqlite3.ProgrammingError):
+            c.execute("SELECT 1")
+
+
+async def test_call_runs_the_blocking_query_in_a_thread():
+    """sqlite3 itu blocking: dari coroutine ia menahan event loop."""
+    main = threading.get_ident()
+    seen = {}
+
+    def work():
+        seen["thread"] = threading.get_ident()
+        return store.history(1)
+
+    assert await store.call(work) == []
+    assert seen["thread"] != main

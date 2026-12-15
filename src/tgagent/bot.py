@@ -412,7 +412,11 @@ async def cmd_mcp(message: Message) -> None:
         await message.answer(html.escape(await mcp.test(name)))
         return
     if sub in ("hapus", "remove", "del", "rm") and len(parts) == 3:
-        ok = mcp.remove(parts[2])
+        try:
+            ok = mcp.remove(parts[2])
+        except ValueError as exc:  # mcp.json rusak: jangan diam-diam
+            await message.answer(html.escape(f"Gagal: {exc}"))
+            return
         await message.answer("Konektor dihapus." if ok else "Konektor tidak ditemukan.")
         return
     if sub == "test" and len(parts) == 3:
@@ -500,8 +504,8 @@ async def run_routine(r: "routines.Routine") -> None:
             reply = await run_agent(prompt, chat_id=r.chat_id, use_history=False)
         finally:
             runtime.current.reset(token)
-        store.add(r.chat_id, "user", prompt)
-        store.add(r.chat_id, "assistant", reply)
+        await store.call(store.add, r.chat_id, "user", prompt)
+        await store.call(store.add, r.chat_id, "assistant", reply)
         await send(f"⏰ Routine #{r.id}\n{reply}")
 
 
@@ -535,7 +539,7 @@ async def _run_turn(chat_id: int, user_id: int, text: str, send, images=None) ->
     """History, agent, store, reply: the body of one turn (see _process)."""
     # History is the chat's transcript (tool calls and results included),
     # loaded inside run_agent; the text log stays for /reset and the TUI.
-    store.add(chat_id, "user", text)
+    await store.call(store.add, chat_id, "user", text)
     token = runtime.current.set(_turn(chat_id, user_id, send))
     typing = asyncio.create_task(_keep_typing(chat_id))
     # created after the turn is set, so the task sees the turn's steps
@@ -549,7 +553,7 @@ async def _run_turn(chat_id: int, user_id: int, text: str, send, images=None) ->
         typing.cancel()
         progress.cancel()
         runtime.current.reset(token)
-    store.add(chat_id, "assistant", reply)
+    await store.call(store.add, chat_id, "assistant", reply)
     if reply.startswith(("Maaf, terjadi error", "Belum selesai")):
         self_review.on_event("error", _self_review_notify)
     await send(reply)
@@ -697,6 +701,33 @@ async def notify_interrupted() -> int:
     return len(rows)
 
 
+async def _supervise(worker: "asyncio.Task", stop: asyncio.Event, what: str):
+    """Wait for a shutdown request or for the worker to end on its own.
+
+    A poller or webhook server that dies by itself (revoked token, 409 Conflict
+    from another process, port already in use, Telegram rejecting the webhook)
+    used to leave the process running with no bot behind it: systemd saw
+    "active", the owner saw silence, and nothing ever restarted it. Returning
+    the failure lets main() return non-zero so the caller exits and
+    Restart=always brings the bot back.
+    """
+    stop_wait = asyncio.ensure_future(stop.wait())
+    try:
+        done, _ = await asyncio.wait({worker, stop_wait},
+                                     return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        if not stop_wait.done():
+            stop_wait.cancel()
+    if worker not in done:
+        return None
+    err = None if worker.cancelled() else worker.exception()
+    logger.error("%s berhenti sendiri (%s): bot tidak lagi melayani pesan. Keluar supaya "
+                 "service me-restart-nya. Cek: tgagent doctor", what,
+                 err or "selesai tanpa error")
+    stop.set()  # release the schedulers, so shutdown is not blocked by a dead worker
+    return err or RuntimeError(f"{what} berhenti tanpa error")
+
+
 def _acquire_instance_lock():
     """One poller per bot token. Two pollers (service + TUI/manual start) make
     every getUpdates fail with 409 Conflict and the bot goes silent. Hold an
@@ -718,7 +749,10 @@ def _acquire_instance_lock():
     return f
 
 
-async def main() -> None:
+async def main() -> int:
+    """Run the bot until it stops. Returns 0 for a requested shutdown and 1 when
+    the poller or webhook server died on its own, so the caller can exit non-zero
+    and let Restart=always bring the bot back."""
     import asyncio
     import signal
 
@@ -780,22 +814,22 @@ async def main() -> None:
         from tgagent import webhook
 
         server = asyncio.create_task(webhook.serve(dp, bot, settings, stop))
-        await stop.wait()
+        failed = await _supervise(server, stop, "webhook server")
         logger.info("stop requested, shutting down webhook server")
         await asyncio.gather(server, sched, review, return_exceptions=True)
-        return
+        if failed is not None:
+            await _close_session()
+            return 1
+        return 0
     poller = asyncio.create_task(dp.start_polling(bot, handle_signals=False))
-    stopping = asyncio.create_task(stop.wait())
-    await asyncio.wait({poller, stopping}, return_when=asyncio.FIRST_COMPLETED)
-    if not stop.is_set():
-        # Polling ended on its own: the bot would look alive but hear nothing.
-        # Exit non-zero so systemd (Restart=always) starts a fresh process.
-        err = poller.exception() if not poller.cancelled() else None
-        logger.error("polling stopped unexpectedly (%r); exiting for a restart", err)
-        stop.set()
-        await asyncio.gather(sched, return_exceptions=True)
-        await _close_session()
-        raise SystemExit(1)
+    failed = await _supervise(poller, stop, "poller")
     logger.info("stop requested, shutting down polling")
     await dp.stop_polling()
     await asyncio.gather(poller, sched, review, return_exceptions=True)
+    if failed is not None:
+        # Polling ended on its own: the bot would look alive but hear nothing.
+        # Return non-zero so the caller exits and systemd (Restart=always)
+        # starts a fresh process.
+        await _close_session()
+        return 1
+    return 0

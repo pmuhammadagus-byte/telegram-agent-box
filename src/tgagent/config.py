@@ -20,6 +20,24 @@ def _harden_env(path: Path = ENV) -> None:
 _harden_env()
 load_dotenv(ENV)
 
+# Batas baca tool. web_fetch dan read_file dulu membaca seluruh halaman/file ke
+# memori: satu halaman 200 MB sudah cukup untuk mematikan bot di VPS 1 GB.
+# Default 2 MiB: jauh di atas halaman HTML biasa, jauh di bawah RAM yang bikin
+# OOM.
+DEFAULT_MAX_FETCH_BYTES = 2 * 1024 * 1024
+DEFAULT_MAX_READ_BYTES = 2 * 1024 * 1024
+
+
+def bytes_setting(name: str, default: int, minimum: int = 4096) -> int:
+    """Byte limit from the environment. A value that is not a number, or is
+    absurdly small (a limit under one page of text), falls back to the default
+    instead of making the tool useless."""
+    try:
+        n = int(os.getenv(name, "").strip())
+    except ValueError:
+        return default
+    return n if n >= minimum else default
+
 
 class Settings:
     TELEGRAM_BOT_TOKEN: str
@@ -39,15 +57,16 @@ class Settings:
     SELF_REVIEW: bool
     SELF_REVIEW_INTERVAL_H: int
     TIMEZONE: str
-
-    @staticmethod
-    def _int_set(raw: str) -> set[int]:
-        return {int(x) for x in raw.replace(" ", "").split(",") if x}
+    MAX_FETCH_BYTES: int
+    MAX_READ_BYTES: int
 
     @staticmethod
     def _ids(raw: str) -> tuple[set[int], list[str]]:
         """Telegram user IDs from 'a, b; c' (spaces, ';' and quotes tolerated);
-        returns the IDs and whatever was not a number."""
+        returns the IDs and whatever was not a number. Parsing never raises: a
+        typo here used to kill every entry point with a bare ValueError at
+        import time, including `tgagent doctor`, the command that would
+        explain it."""
         ids, bad = set(), []
         for x in raw.replace(";", ",").split(","):
             x = x.strip().strip("'\"")
@@ -72,6 +91,13 @@ class Settings:
         self.OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "")
         # A typo here used to crash every start with a bare int() traceback.
         self.ALLOWED_USER_IDS, self._bad_ids = self._ids(os.getenv("ALLOWED_USER_IDS", ""))
+        if self._bad_ids:
+            import logging
+
+            logging.getLogger("tgagent.config").warning(
+                "ALLOWED_USER_IDS berisi nilai yang bukan angka ID Telegram: %s. "
+                "Yang tidak terbaca diabaikan; perbaiki di ~/.tgagent/.env.",
+                ", ".join(self._bad_ids))
         self.FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "").strip()
         self.AUTH_CODE = os.getenv("AUTH_CODE", "")
         self.GITHUB_USER = os.getenv("GITHUB_USER", "pmuhammadagus-byte")
@@ -88,6 +114,8 @@ class Settings:
         except ValueError:
             self.SELF_REVIEW_INTERVAL_H = 6
         self.TIMEZONE = os.getenv("TIMEZONE", "Asia/Jakarta")
+        self.MAX_FETCH_BYTES = bytes_setting("MAX_FETCH_BYTES", DEFAULT_MAX_FETCH_BYTES)
+        self.MAX_READ_BYTES = bytes_setting("MAX_READ_BYTES", DEFAULT_MAX_READ_BYTES)
         # Webhook mode (tgagent webhook): Telegram's delivery wakes a paused
         # InstaBox machine; polling cannot. Empty URL = polling as before.
         self.WEBHOOK_URL = os.getenv("WEBHOOK_URL", "").strip()
@@ -109,7 +137,8 @@ class Settings:
             # to whoever messages it first.
             raise ValueError(
                 f"ALLOWED_USER_IDS berisi yang bukan ID angka: {', '.join(self._bad_ids)}. "
-                "Isi angka ID Telegram dipisah koma (cek di @userinfobot), mis. 6206096363")
+                "Isi angka ID Telegram dipisah koma (cek di @userinfobot), mis. 6206096363. "
+                "Perbaiki di ~/.tgagent/.env")
         for name in filter(None, (self.MODEL, self.FALLBACK_MODEL)):
             self._check_model(name)
         if self.WEBHOOK_URL and not self.WEBHOOK_URL.startswith("https://"):

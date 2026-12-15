@@ -96,3 +96,135 @@ def test_no_trading_tools():
     from tgagent import tools as _t
     names = {f.__name__ for f in _t.ALL}
     assert not names & {"market_quote", "trade_analyze"}
+
+
+# ---- batas baca: satu halaman/file besar tidak boleh menghabiskan RAM ----
+
+_REASONS = {200: "OK", 201: "Created", 204: "No Content", 400: "Bad Request",
+            404: "Not Found", 500: "Internal Server Error"}
+
+
+class _FakeResponse:
+    def __init__(self, body: bytes, status: int = 200, headers=None):
+        self.body = body
+        self.status_code = status
+        self.headers = headers or {"content-type": "text/html; charset=utf-8"}
+        self.charset_encoding = "utf-8"
+
+    @property
+    def reason_phrase(self) -> str:
+        return _REASONS.get(self.status_code, "")
+
+    @property
+    def is_redirect(self) -> bool:
+        return self.status_code in (301, 302, 303, 307, 308) and "location" in self.headers
+
+    async def aiter_bytes(self, chunk_size=None):
+        step = chunk_size or 65536
+        for i in range(0, len(self.body), step):
+            yield self.body[i : i + step]
+
+
+class _FakeStream:
+    def __init__(self, resp):
+        self.resp = resp
+
+    async def __aenter__(self):
+        return self.resp
+
+    async def __aexit__(self, *a):
+        return False
+
+
+class _FakeClient:
+    def __init__(self, responses):
+        self.responses = list(responses)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    def stream(self, method, url, headers=None, content=None):
+        return _FakeStream(self.responses.pop(0) if len(self.responses) > 1 else self.responses[0])
+
+
+def _fake_web(monkeypatch, *responses):
+    monkeypatch.setattr(policy, "check_url", lambda url: None)
+    monkeypatch.setattr(tools.httpx, "AsyncClient", lambda **kw: _FakeClient(responses))
+
+
+async def test_read_file_stops_at_max_read_bytes(_sandbox, monkeypatch):
+    monkeypatch.setenv("MAX_READ_BYTES", "8192")
+    (_sandbox / "big.log").write_text("".join(f"line {i:05d}\n" for i in range(4000)))
+    out = await tools.read_file(path="big.log")
+    assert "line 00000" in out
+    assert "line 03999" not in out          # di luar batas: tidak pernah dibaca
+    assert "MAX_READ_BYTES" in out
+
+
+async def test_read_file_small_file_unchanged(_sandbox, monkeypatch):
+    monkeypatch.setenv("MAX_READ_BYTES", "8192")
+    await tools.write_file(path="a.txt", content="hello\nworld")
+    out = await tools.read_file(path="a.txt")
+    assert "hello" in out and "world" in out and "MAX_READ_BYTES" not in out
+
+
+async def test_read_file_bad_limit_falls_back_to_default(_sandbox, monkeypatch):
+    monkeypatch.setenv("MAX_READ_BYTES", "bukan-angka")
+    await tools.write_file(path="a.txt", content="hello")
+    assert "hello" in await tools.read_file(path="a.txt")
+
+
+async def test_web_fetch_stops_at_max_fetch_bytes(monkeypatch):
+    monkeypatch.setenv("MAX_FETCH_BYTES", "8192")
+    _fake_web(monkeypatch, _FakeResponse(b"<html><body>" + b"A" * 5_000_000 + b"</body></html>"))
+    out = await tools.web_fetch(url="https://example.com/")
+    assert out.startswith("status=200")
+    assert "MAX_FETCH_BYTES" in out
+    assert len(out) <= tools.OUT_MAX + 300      # hasil tetap dipotong _trim
+
+
+async def test_web_fetch_small_page_unchanged(monkeypatch):
+    _fake_web(monkeypatch, _FakeResponse(
+        b"<html><body><h1>Halo</h1><script>rahasia()</script></body></html>"))
+    out = await tools.web_fetch(url="https://example.com/")
+    assert out.startswith("status=200") and "Halo" in out
+    assert "rahasia()" not in out and "MAX_FETCH_BYTES" not in out
+
+
+async def test_web_fetch_checks_every_redirect_hop(monkeypatch):
+    checked = []
+    monkeypatch.setattr(policy, "check_url", checked.append)
+    monkeypatch.setattr(tools.httpx, "AsyncClient", lambda **kw: _FakeClient([
+        _FakeResponse(b"", status=302, headers={"location": "https://example.com/final"}),
+        _FakeResponse(b"<html><body>final</body></html>"),
+    ]))
+    out = await tools.web_fetch(url="https://example.com/start")
+    assert "final" in out
+    assert checked == ["https://example.com/start", "https://example.com/final"]
+
+
+async def test_http_request_stops_at_max_fetch_bytes(monkeypatch):
+    monkeypatch.setenv("MAX_FETCH_BYTES", "8192")
+    _fake_web(monkeypatch, _FakeResponse(b"B" * 5_000_000))
+    out = await tools.http_request(url="https://example.com/api")
+    assert out.startswith("status=200")
+    assert "MAX_FETCH_BYTES" in out
+    assert len(out) <= tools.OUT_MAX + 300      # hasil tetap dipotong _trim
+
+
+async def test_http_request_small_body_unchanged(monkeypatch):
+    _fake_web(monkeypatch, _FakeResponse(b'{"ok": true}'))
+    out = await tools.http_request(url="https://example.com/api")
+    assert out.startswith("status=200") and '{"ok": true}' in out
+    assert "MAX_FETCH_BYTES" not in out
+
+
+async def test_http_request_non_2xx_still_reported_with_cap_note(monkeypatch):
+    monkeypatch.setenv("MAX_FETCH_BYTES", "8192")
+    _fake_web(monkeypatch, _FakeResponse(b"x" * 9000, status=404))
+    out = await tools.http_request(url="https://example.com/api")
+    assert out.startswith("ERROR: HTTP 404 Not Found")
+    assert "MAX_FETCH_BYTES" in out

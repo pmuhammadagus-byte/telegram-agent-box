@@ -2,13 +2,15 @@
 # Install telegram-agent-box in one line:
 #   curl -fsSL https://raw.githubusercontent.com/pmuhammadagus-byte/telegram-agent-box/main/install.sh | bash
 # Re-run to update: the running bot is restarted on the new version. Env: TGAGENT_DIR
-# (default ~/.tgagent/app), TGAGENT_REF (default main), TGAGENT_NO_SETUP=1 to skip the
-# questions, TGAGENT_SERVICE=1 to install the service without asking, TGAGENT_REPO (git URL).
+# (default ~/.tgagent/app), TGAGENT_REF (default main), TGAGENT_COMMIT (pin ke satu commit
+# SHA; diverifikasi setelah checkout), TGAGENT_NO_SETUP=1 to skip the questions,
+# TGAGENT_SERVICE=1 to install the service without asking, TGAGENT_REPO (git URL).
 set -euo pipefail
 
 REPO="${TGAGENT_REPO:-https://github.com/pmuhammadagus-byte/telegram-agent-box.git}"
 DIR="${TGAGENT_DIR:-$HOME/.tgagent/app}"
 REF="${TGAGENT_REF:-main}"
+COMMIT="${TGAGENT_COMMIT:-}"
 BIN="$HOME/.local/bin"
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -38,6 +40,13 @@ if ! command -v bwrap >/dev/null; then
 fi
 
 UPDATE=0
+# Tool grep dan symbols memanggil ripgrep; tanpa rg keduanya tidak jalan sama
+# sekali. Sama seperti bubblewrap: peringatan, bukan alasan membatalkan install.
+if ! command -v rg >/dev/null; then
+  warn "ripgrep (rg) belum terpasang: tool grep dan symbols tidak akan jalan."
+  warn "Pasang: sudo apt install ripgrep   (Fedora: sudo dnf install ripgrep; macOS: brew install ripgrep)"
+fi
+
 if [ -d "$DIR/.git" ]; then
   UPDATE=1
   say "update $DIR"
@@ -64,6 +73,20 @@ else
     || die "gagal clone $REPO (cek internet server / nama branch $REF)"
 fi
 
+# TGAGENT_COMMIT memaku kode ke satu commit yang sudah kamu tentukan sendiri,
+# bukan ke ujung branch yang bisa berubah kapan saja. Setelah checkout, HEAD
+# diperiksa: kalau bukan commit itu, install berhenti sebelum memasang apa pun.
+if [ -n "$COMMIT" ]; then
+  say "pin ke commit $COMMIT"
+  git -C "$DIR" fetch -q origin "$COMMIT" \
+    || die "commit $COMMIT tidak ada di $REPO"
+  git -C "$DIR" checkout -q --detach "$COMMIT"
+  HEAD_SHA="$(git -C "$DIR" rev-parse HEAD)"
+  [ "$HEAD_SHA" = "$COMMIT" ] \
+    || die "checkout tidak sesuai: minta $COMMIT, dapat $HEAD_SHA"
+fi
+say "kode terpasang: $(git -C "$DIR" rev-parse --short HEAD) (ref $REF)"
+
 say "pasang dependensi (venv di $DIR/.venv)"
 if [ ! -x "$DIR/.venv/bin/python" ] || ! "$DIR/.venv/bin/python" -c 'import sys' 2>/dev/null; then
   # Missing, or broken by a system Python upgrade: rebuild it.
@@ -84,8 +107,12 @@ case ":$PATH:" in
 esac
 say "terpasang: $(command -v tgagent)"
 
-if [ "$UPDATE" = "1" ]; then
-  # Without this the old version kept running until the next reboot or crash.
+# Unit systemd yang sudah terpasang tidak ikut berubah saat kode di-update:
+# systemd tetap memakai ExecStart lama sampai filenya ditulis ulang. `tgagent
+# restart` menulis ulang unit (ExecStart ter-quote + hardening) lebih dulu, lalu
+# me-restart service-nya (atau bot background), jadi versi lama tidak jalan terus.
+UNIT="$HOME/.config/systemd/user/tgagent-bot.service"
+if [ "$UPDATE" = "1" ] || [ -f "$UNIT" ]; then
   say "restart bot ke versi baru"
   "$DIR/.venv/bin/tgagent" restart || warn "restart gagal; jalankan: tgagent restart"
 fi

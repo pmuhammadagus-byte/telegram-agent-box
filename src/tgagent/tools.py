@@ -2,9 +2,12 @@
 
 import asyncio
 import ast
+import contextlib
 import json
 import os
 import re
+import shlex
+import signal
 import time
 from collections.abc import Awaitable, Callable
 from functools import wraps
@@ -12,10 +15,70 @@ from functools import wraps
 import httpx
 from urllib.parse import parse_qs, urlparse
 
-from tgagent import policy, runtime
+from tgagent import config, policy, runtime
 
 BASH_TIMEOUT = 120
 OUT_MAX = 8000
+
+# grep dan symbols memanggil ripgrep. Tanpa rg, create_subprocess_exec gagal
+# dengan FileNotFoundError yang tidak menjelaskan apa pun ke pengguna.
+RG_MISSING = ("ERROR: ripgrep (rg) belum terpasang: tool grep dan symbols butuh itu. "
+              "Pasang: sudo apt install ripgrep (Fedora: sudo dnf install ripgrep). "
+              "Cek: tgagent doctor")
+
+
+def _pids_under(pid: int) -> list[int]:
+    """Every live descendant of `pid`, from /proc (Linux).
+
+    bwrap starts the payload in its own session (`--new-session`), so bash and
+    whatever it spawned sit in a different process group than bwrap itself: a
+    single process-group kill cannot reach them.
+    """
+    children: dict[int, list[int]] = {}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat", "rb") as f:
+                stat = f.read()
+        except OSError:
+            continue
+        # Field 4 is ppid; comm (field 2) may contain spaces and parentheses.
+        rest = stat[stat.rfind(b")") + 2:].split()
+        if len(rest) < 2:
+            continue
+        children.setdefault(int(rest[1]), []).append(int(entry))
+    out: list[int] = []
+    stack = [pid]
+    while stack:
+        for child in children.get(stack.pop(), []):
+            out.append(child)
+            stack.append(child)
+    return out
+
+
+async def _kill_tree(proc, group: bool = False) -> None:
+    """Stop a child that blew its deadline, and reap it.
+
+    `group=True` takes down the whole tree. bash runs as `bwrap ... bash -c`,
+    and bwrap puts that payload in a new session, so killing only the direct
+    child left the real command (and its children) running after the tool had
+    already returned: a timed-out test run kept burning CPU forever.
+    """
+    if group:
+        for victim in _pids_under(proc.pid):
+            with contextlib.suppress(ProcessLookupError, OSError):
+                os.kill(victim, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    with contextlib.suppress(ProcessLookupError, OSError):
+        proc.kill()
+    with contextlib.suppress(Exception):
+        await proc.wait()
 
 
 def _trim(s: str, limit: int = OUT_MAX) -> str:
@@ -24,6 +87,30 @@ def _trim(s: str, limit: int = OUT_MAX) -> str:
     head = s[: limit // 2]
     tail = s[-(limit // 2) :]
     return f"{head}\n...<{len(s) - limit} chars trimmed>...\n{tail}"
+
+
+def _human_bytes(n: int) -> str:
+    size = float(n)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{n} B"
+
+
+async def _read_capped(resp, limit: int) -> tuple[bytes, bool]:
+    """Body bytes up to `limit`, plus whether the response had more.
+
+    Read in chunks and stop at the cap: `resp.read()` (and `resp.text`) built
+    the whole body in memory first, so one huge page could exhaust RAM on a
+    small VPS.
+    """
+    buf = bytearray()
+    async for chunk in resp.aiter_bytes(65536):
+        buf += chunk
+        if len(buf) > limit:
+            return bytes(buf[:limit]), True
+    return bytes(buf), False
 
 
 _STATUS = re.compile(r"^(?:ERROR: [^\n]*\n)?status=(\d{3})\b")
@@ -91,11 +178,21 @@ def _logged(name: str):
 async def read_file(path: str, start: int = 1, end: int = 0) -> str:
     """Read a text file inside the sandbox. start/end are 1-based lines; end=0 means to EOF."""
     p = policy.resolve(path)
-    lines = p.read_text(errors="replace").splitlines()
+    # Baca sampai batas byte saja: satu file log 500 MB dulu masuk RAM utuh dan
+    # bisa mematikan bot. Batasnya diatur MAX_READ_BYTES.
+    limit = config.bytes_setting("MAX_READ_BYTES", config.DEFAULT_MAX_READ_BYTES)
+    with p.open("rb") as f:
+        data = f.read(limit + 1)  # +1 byte: cukup untuk tahu masih ada sisanya
+    cut = len(data) > limit
+    lines = data[:limit].decode("utf-8", errors="replace").splitlines()
     end = end or len(lines)
     chunk = lines[max(start - 1, 0) : end]
     numbered = "\n".join(f"{i + start:>5}\t{ln}" for i, ln in enumerate(chunk))
-    return _trim(numbered) or "(empty file)"
+    out = _trim(numbered) or "(empty file)"
+    if cut:
+        out += (f"\n...<file lebih besar dari MAX_READ_BYTES ({_human_bytes(limit)}): "
+                f"hanya bagian itu yang dibaca, sisanya tidak ditampilkan>")
+    return out
 
 
 @_logged("write_file")
@@ -143,13 +240,16 @@ async def grep(pattern: str, path: str = ".", glob_filter: str = "") -> str:
     if glob_filter:
         cmd += ["-g", glob_filter]
     cmd.append(str(p))
-    proc = await asyncio.create_subprocess_exec(
-        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+    except FileNotFoundError:
+        return RG_MISSING
     try:
         out, err = await asyncio.wait_for(proc.communicate(), 30)
-    except TimeoutError:
-        proc.kill()
+    except (asyncio.TimeoutError, TimeoutError):
+        await _kill_tree(proc)
         return "ERROR: grep timed out after 30s"
     body = (out + err).decode(errors="replace").replace(str(policy.ROOT) + "/", "")
     return _trim(body.strip()) or "(no matches)"
@@ -159,14 +259,17 @@ async def grep(pattern: str, path: str = ".", glob_filter: str = "") -> str:
 async def symbols(path: str = ".") -> str:
     """List Python function/class definitions (name + file:line) via ripgrep."""
     p = policy.resolve(path)
-    proc = await asyncio.create_subprocess_exec(
-        "rg", "-n", "--no-heading", r"^(class |def |async def )", str(p),
-        stdout=asyncio.subprocess.PIPE,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "rg", "-n", "--no-heading", r"^(class |def |async def )", str(p),
+            stdout=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError:
+        return RG_MISSING
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), 30)
-    except TimeoutError:
-        proc.kill()
+    except (asyncio.TimeoutError, TimeoutError):
+        await _kill_tree(proc)
         return "ERROR: symbols timed out after 30s"
     body = out.decode(errors="replace").replace(str(policy.ROOT) + "/", "")
     return _trim(body.strip()[:OUT_MAX * 2]) or "(no definitions)"
@@ -191,8 +294,10 @@ async def bash(command: str, cwd: str = ".") -> str:
     )
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), BASH_TIMEOUT)
-    except TimeoutError:
-        proc.kill()
+    except (asyncio.TimeoutError, TimeoutError):
+        # bwrap, bash and everything bash started: a plain proc.kill() left the
+        # real command running (see _kill_tree).
+        await _kill_tree(proc, group=True)
         return f"ERROR: timed out after {BASH_TIMEOUT}s"
     return _trim(f"exit={proc.returncode}\n{out.decode(errors='replace')}")
 
@@ -203,21 +308,34 @@ async def web_fetch(url: str) -> str:
     if not url.startswith(("http://", "https://")):
         return "ERROR: url must start with http:// or https://"
     policy.check_url(url)
+    limit = config.bytes_setting("MAX_FETCH_BYTES", config.DEFAULT_MAX_FETCH_BYTES)
+    status, encoding, body, cut = 0, "utf-8", b"", False
     async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
         # follow redirects by hand so every hop is re-checked
         for _ in range(5):
-            r = await c.get(url, headers={"User-Agent": "Mozilla/5.0 telegram-agent"})
-            if r.is_redirect and r.headers.get("location"):
-                url = str(httpx.URL(url).join(r.headers["location"]))
-                policy.check_url(url)
-                continue
+            async with c.stream("GET", url,
+                                headers={"User-Agent": "Mozilla/5.0 telegram-agent"}) as r:
+                if r.is_redirect and r.headers.get("location"):
+                    url = str(httpx.URL(url).join(r.headers["location"]))
+                    policy.check_url(url)
+                    continue
+                status = r.status_code
+                encoding = getattr(r, "charset_encoding", None) or "utf-8"
+                body, cut = await _read_capped(r, limit)
             break
-    text = r.text
+    try:
+        text = body.decode(encoding, errors="replace")
+    except LookupError:  # charset ngawur dari server
+        text = body.decode("utf-8", errors="replace")
     if "<html" in text[:500].lower():
         text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", text, flags=re.S | re.I)
         text = re.sub(r"<[^>]+>", " ", text)
         text = re.sub(r"\s+", " ", text)
-    return _trim(f"status={r.status_code}\n{text.strip()}")
+    out = f"status={status}\n{text.strip()}"
+    if cut:
+        out += (f"\n...<halaman lebih besar dari MAX_FETCH_BYTES ({_human_bytes(limit)}): "
+                f"hanya bagian itu yang dibaca>")
+    return _trim(out)
 
 
 @_logged("python_ast")
@@ -419,23 +537,37 @@ async def http_request(url: str, method: str = "GET", body: str = "") -> str:
     method = method.upper()
     if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         return "ERROR: unsupported method"
+    # Batas yang sama dengan web_fetch: r.text dulu membangun seluruh body di
+    # memori, jadi satu respons besar (atau endpoint yang mengirim terus) cukup
+    # untuk mematikan bot di VPS kecil.
+    limit = config.bytes_setting("MAX_FETCH_BYTES", config.DEFAULT_MAX_FETCH_BYTES)
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
-            r = await c.request(
+            async with c.stream(
                 method, url,
                 content=body or None,
                 headers={"User-Agent": "Mozilla/5.0 telegram-agent",
                          "Content-Type": "application/json"},
-            )
+            ) as r:
+                status, reason = r.status_code, r.reason_phrase
+                encoding = getattr(r, "charset_encoding", None) or "utf-8"
+                raw, cut = await _read_capped(r, limit)
     except Exception as e:
         return f"ERROR: {type(e).__name__}: {e}"
-    out = f"status={r.status_code}\n{r.text[:4000]}"
-    if r.status_code >= 400:
-        note = f"ERROR: HTTP {r.status_code} {r.reason_phrase}: permintaan GAGAL."
+    try:
+        text = raw.decode(encoding, errors="replace")
+    except LookupError:  # charset ngawur dari server
+        text = raw.decode("utf-8", errors="replace")
+    out = f"status={status}\n{text[:4000]}"
+    if status >= 400:
+        note = f"ERROR: HTTP {status} {reason}: permintaan GAGAL."
         if (urlparse(url).hostname or "").lower() == "api.github.com":
             note += (" http_request tidak mengirim token, jadi repo private terlihat 404."
                      " Untuk GitHub pakai github_api (memakai token GitHub pemilik).")
         out = note + "\n" + out
+    if cut:
+        out += (f"\n...<respons lebih besar dari MAX_FETCH_BYTES ({_human_bytes(limit)}): "
+                f"hanya bagian itu yang dibaca>")
     return _trim(out)
 
 
@@ -946,8 +1078,10 @@ async def git_diff(path: str = ".") -> str:
     """Short git status + stat of uncommitted changes in a repo."""
     p = policy.resolve(path)
     # bwrap always --chdir ROOT, so pass an explicit -C instead of relying on cwd.
+    # Quoted: a folder with a space ('my project') used to split the command.
+    q = shlex.quote(str(p))
     return await bash(
-        command=f"git -C {p} status --short && echo '---' && git -C {p} diff --stat",
+        command=f"git -C {q} status --short && echo '---' && git -C {q} diff --stat",
         cwd=".",
     )
 
@@ -960,7 +1094,8 @@ async def run_pytest(path: str = ".", args: str = "-q") -> str:
         return "ERROR: args contain shell metacharacters"
     p = policy.resolve(path)
     return await bash(
-        command=f"cd {p} && .venv/bin/python -m pytest {args} 2>&1 | tail -40", cwd="."
+        command=f"cd {shlex.quote(str(p))} && .venv/bin/python -m pytest {args} 2>&1 | tail -40",
+        cwd=".",
     )
 
 
@@ -992,11 +1127,12 @@ async def git_commit(message: str, path: str = ".") -> str:
     if any(c in message for c in ";&|$`\n"):
         return "ERROR: message contains shell metacharacters"
     p = policy.resolve(path)
+    q = shlex.quote(str(p))
     return await bash(
         command=(
-            f"git -C {p} add -A && "
-            f"git -C {p} diff --cached --quiet || "
-            f"git -C {p} commit -m {json.dumps(message)}"
+            f"git -C {q} add -A && "
+            f"git -C {q} diff --cached --quiet || "
+            f"git -C {q} commit -m {json.dumps(message)}"
         ),
         cwd=".",
     )
@@ -1036,10 +1172,13 @@ async def run_target(target: str, args: str = "") -> str:
     p = policy.resolve(target)
     if p.suffix == ".py":
         return await bash(
-            command=f"cd {p.parent} && .venv/bin/python {p.name} {args} 2>&1 | tail -40", cwd="."
+            command=(f"cd {shlex.quote(str(p.parent))} && "
+                     f".venv/bin/python {shlex.quote(p.name)} {args} 2>&1 | tail -40"),
+            cwd=".",
         )
     return await bash(
-        command=f"cd {p} && .venv/bin/python -m pytest {args} 2>&1 | tail -40", cwd="."
+        command=f"cd {shlex.quote(str(p))} && .venv/bin/python -m pytest {args} 2>&1 | tail -40",
+        cwd=".",
     )
 
 

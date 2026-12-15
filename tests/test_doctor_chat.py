@@ -1,6 +1,7 @@
 """Bot-silent diagnosis (doctor), background start, TUI chat."""
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -159,3 +160,50 @@ async def test_tui_chat_tab_typing_does_not_trigger_shortcuts(tmp_path, monkeypa
         assert app.query_one(TabbedContent).active == "chat" and app.is_running
         await pilot.press("escape", "1")
         assert app.query_one(TabbedContent).active == "overview"
+
+
+def test_unit_check_flags_old_unit(tmp_path):
+    from tgagent import doctor
+
+    unit = tmp_path / ".config/systemd/user/tgagent-bot.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("[Service]\nExecStart=/x/tgagent --bot\nRestart=on-failure\nRestartSec=5\n")
+    ok, label, detail = doctor.unit_check(tmp_path)
+    assert not ok and label == "Unit systemd"
+    assert "NoNewPrivileges" in detail and "tgagent service" in detail
+
+
+def test_unit_check_accepts_fresh_unit(tmp_path):
+    from tgagent import doctor, setup_wizard as sw
+
+    unit = tmp_path / ".config/systemd/user/tgagent-bot.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text(sw.unit_text("/x/tgagent"))
+    assert doctor.unit_check(tmp_path)[0]
+
+
+def test_unit_check_without_service(tmp_path):
+    from tgagent import doctor
+
+    assert doctor.unit_check(tmp_path)[0]
+
+
+def test_ripgrep_check_reports_where_it_was_found(monkeypatch):
+    """grep/symbols shell out to rg; doctor must say where rg is, not just OK."""
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/rg" if name == "rg" else None)
+    ok, label, detail = doctor.ripgrep_check()
+    assert ok and label == "ripgrep" and detail == "/usr/bin/rg"
+
+
+def test_ripgrep_check_missing_names_the_fix(monkeypatch):
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: None)
+    ok, label, detail = doctor.ripgrep_check()
+    assert not ok and label == "ripgrep"
+    assert "apt install ripgrep" in detail and "grep" in detail
+
+
+def test_installer_warns_about_missing_ripgrep():
+    """Tanpa rg, tool grep dan symbols mati; installer harus mengatakannya."""
+    text = (Path(__file__).resolve().parents[1] / "install.sh").read_text()
+    assert "command -v rg" in text
+    assert "apt install ripgrep" in text

@@ -236,6 +236,8 @@ async def run_checks(values: dict[str, str], with_model: bool = True) -> list[Ch
     if not checks[0][0]:
         return checks
     checks.append(env_perm_check())
+    checks.append(unit_check())
+    checks.append(ripgrep_check())
     running, detail = bot_status()
     checks.append((running, "Proses bot", detail))
     checks += await telegram_checks(values["TELEGRAM_BOT_TOKEN"], running)
@@ -243,6 +245,40 @@ async def run_checks(values: dict[str, str], with_model: bool = True) -> list[Ch
         checks.append(await model_check())
     checks += await mcp_checks()
     return checks
+
+
+def unit_check(home: Path | None = None) -> Check:
+    """Unit yang sudah terpasang tidak ikut berubah saat kode di-update:
+    systemd tetap memakai ExecStart lama (tanpa quote, tanpa hardening) sampai
+    `tgagent service` menulis ulang filenya."""
+    path = unit_path(home)
+    if not path.exists():
+        return True, "Unit systemd", "tidak ada (bot jalan tanpa service)"
+    try:
+        text = path.read_text(errors="replace")
+    except OSError as e:
+        return False, "Unit systemd", f"tidak bisa dibaca: {e}"
+    missing = [d.rstrip("=") for d in ("NoNewPrivileges=true", "PrivateTmp=true",
+                                       "StartLimitBurst=", "StartLimitIntervalSec=",
+                                       'ExecStart="')
+               if d not in text]
+    if missing:
+        return False, "Unit systemd", (
+            "versi lama, tanpa " + ", ".join(missing)
+            + ": jalankan `tgagent service` untuk memperbarui")
+    return True, "Unit systemd", "ExecStart ter-quote + hardening aktif"
+
+
+def ripgrep_check(which=None) -> Check:
+    """Tool grep dan symbols memanggil `rg`. Tanpa ripgrep keduanya gagal, dan
+    tidak ada yang memberi tahu kenapa: tampilkan di sini, lengkap dengan
+    perintah pemasangannya."""
+    found = (which or shutil.which)("rg")
+    if found:
+        return True, "ripgrep", found
+    return False, "ripgrep", (
+        "tidak ada: tool grep & symbols tidak jalan. Pasang: sudo apt install ripgrep "
+        "(Fedora: sudo dnf install ripgrep, macOS: brew install ripgrep)")
 
 
 def env_perm_check() -> Check:

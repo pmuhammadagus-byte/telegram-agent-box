@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 from pydantic_ai import Agent, ModelRetry, RunContext  # noqa: E402
 
-from tgagent import tools, verify  # noqa: E402
+from tgagent import store, tools, verify  # noqa: E402
 from tgagent.config import Settings  # noqa: E402
 
 SYSTEM_PROMPT = """Kamu engineer senior yang bekerja untuk pemilik bot ini lewat Telegram, di mesin Linux miliknya.
@@ -314,6 +314,9 @@ def _connectors() -> str:
             else:
                 state = "siap" + (f", token {mcp.token_var(name)}" if needs else "")
             rows.append(f"{name} [{state}], tool berawalan {name}_")
+    except mcp.McpConfigError as exc:
+        # ditampilkan, bukan cuma dicatat: agent perlu tahu konektornya hilang
+        return f"ERROR mcp.json: {exc}"
     except Exception:
         logger.exception("reading MCP config failed")
     return "; ".join(rows) or "(belum ada; tambah dengan /mcp add <nama> <url> auth)"
@@ -642,7 +645,7 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
     try:
         ctx = _context(Settings(validate=False))
         if chat_id is not None:
-            msgs = transcript.load(chat_id) if use_history else []
+            msgs = await store.call(transcript.load, chat_id) if use_history else []
         else:
             msgs = _to_msgs((history or [])[-HISTORY_MSGS:])
         user_prompt = [prompt, *images] if images else prompt
@@ -662,7 +665,7 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
                 if not retry.timed_out and not _broken(retry.reply):
                     out, reply = retry, retry.reply
         if chat_id is not None:
-            transcript.save(chat_id, out.messages, reply)
+            await store.call(transcript.save, chat_id, out.messages, reply)
         return reply
     except _TurnFailed as e:
         logger.error("agent run failed after tools ran: %r", e.cause)
