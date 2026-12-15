@@ -20,6 +20,12 @@ from tgagent import config, policy, runtime
 BASH_TIMEOUT = 120
 OUT_MAX = 8000
 
+# grep dan symbols memanggil ripgrep. Tanpa rg, create_subprocess_exec gagal
+# dengan FileNotFoundError yang tidak menjelaskan apa pun ke pengguna.
+RG_MISSING = ("ERROR: ripgrep (rg) belum terpasang: tool grep dan symbols butuh itu. "
+              "Pasang: sudo apt install ripgrep (Fedora: sudo dnf install ripgrep). "
+              "Cek: tgagent doctor")
+
 
 def _pids_under(pid: int) -> list[int]:
     """Every live descendant of `pid`, from /proc (Linux).
@@ -234,9 +240,12 @@ async def grep(pattern: str, path: str = ".", glob_filter: str = "") -> str:
     if glob_filter:
         cmd += ["-g", glob_filter]
     cmd.append(str(p))
-    proc = await asyncio.create_subprocess_exec(
-        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+    except FileNotFoundError:
+        return RG_MISSING
     try:
         out, err = await asyncio.wait_for(proc.communicate(), 30)
     except (asyncio.TimeoutError, TimeoutError):
@@ -250,10 +259,13 @@ async def grep(pattern: str, path: str = ".", glob_filter: str = "") -> str:
 async def symbols(path: str = ".") -> str:
     """List Python function/class definitions (name + file:line) via ripgrep."""
     p = policy.resolve(path)
-    proc = await asyncio.create_subprocess_exec(
-        "rg", "-n", "--no-heading", r"^(class |def |async def )", str(p),
-        stdout=asyncio.subprocess.PIPE,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "rg", "-n", "--no-heading", r"^(class |def |async def )", str(p),
+            stdout=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError:
+        return RG_MISSING
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), 30)
     except (asyncio.TimeoutError, TimeoutError):
