@@ -285,7 +285,8 @@ def _disable_mcp(name: str, reason: str) -> str:
     entry["disabled_reason"] = reason[:200]
     mcp._write(data)
     return (f"konektor '{name}' dinonaktifkan otomatis ({reason}); "
-            "aktifkan lagi dengan /mcp add setelah token/URL diperbaiki")
+            "aktifkan lagi lewat terminal (edit ~/.tgagent/mcp.json, lalu restart) "
+            "setelah token/URL diperbaiki")
 
 
 def _rotate_audit(p: Path) -> str:

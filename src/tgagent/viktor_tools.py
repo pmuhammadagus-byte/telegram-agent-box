@@ -191,7 +191,9 @@ async def browser_screenshot(url: str, full_page: bool = False) -> str:
 @_logged("mcp_list")
 async def mcp_list() -> str:
     """Daftar konektor MCP yang terpasang (nama, URL, pakai token atau tidak)."""
-    return mcp.describe() or "(belum ada konektor MCP; user bisa tambah: /mcp add <nama> <url> auth, token dipasang lewat tgagent secret di mesin)"
+    return mcp.describe() or ("(belum ada konektor MCP; tambah lewat terminal: "
+                              "edit ~/.tgagent/mcp.json + tgagent secret MCP_<NAMA>_TOKEN, "
+                              "lalu restart service)")
 
 
 @_logged("mcp_test")
@@ -202,12 +204,10 @@ async def mcp_test(name: str) -> str:
 
 @_logged("mcp_remove")
 async def mcp_remove(name: str) -> str:
-    """Hapus konektor MCP beserta tokennya. Hanya bila user memintanya."""
-    try:
-        removed = mcp.remove(name)
-    except ValueError as exc:  # mcp.json rusak / tidak terbaca
-        return f"ERROR: {exc}"
-    return f"removed {name}" if removed else f"ERROR: server {name} tidak ada"
+    """Dinonaktifkan lewat chat: config MCP hanya boleh diubah lewat terminal.
+
+    Backend mcp.remove() tetap ada (dipakai tes), tapi pintu chat-nya ditutup."""
+    return "DITOLAK: " + mcp.MCP_TERMINAL_ONLY
 
 
 ALL = [

@@ -29,6 +29,14 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
 _VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 TEST_TIMEOUT_S = 20
 
+# Satu sumber pesan penolakan mutasi config lewat chat: dipakai bot.py,
+# viktor_tools.mcp_remove, dan pesan bantuan lain. Ubah teksnya di sini saja.
+MCP_TERMINAL_ONLY = (
+    "Konfigurasi MCP hanya lewat terminal: edit ~/.tgagent/mcp.json "
+    "(format mcpServers standar) + tgagent secret MCP_<NAMA>_TOKEN, "
+    "lalu restart service. /mcp list dan /mcp test tetap bisa di chat."
+)
+
 
 class McpConfigError(ValueError):
     """mcp.json tidak bisa dibaca atau isinya bukan bentuk yang benar.
@@ -36,7 +44,7 @@ class McpConfigError(ValueError):
     Sengaja keras, bukan diam-diam dianggap kosong: config rusak yang terbaca
     sebagai kosong membuat semua konektor hilang tanpa jejak, dan `add`
     berikutnya menimpa isi file itu. ValueError supaya pemanggil yang sudah
-    menangani input salah (mis. /mcp add di chat) ikut menampilkannya.
+    menangani input salah (mis. config rusak) ikut menampilkannya.
     """
 
 
@@ -68,7 +76,7 @@ def _read() -> dict:
     except ValueError as exc:
         raise McpConfigError(
             f"{MCP_CONFIG} bukan JSON yang sah ({exc}). File itu TIDAK diubah dan "
-            "konektor tidak dimuat; perbaiki isinya atau hapus filenya lalu /mcp add lagi."
+            "konektor tidak dimuat; perbaiki isinya lewat terminal (format mcpServers standar) lalu restart service."
         ) from exc
     if not isinstance(data, dict) or not isinstance(data.get("mcpServers"), dict):
         raise McpConfigError(

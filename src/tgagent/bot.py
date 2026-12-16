@@ -222,7 +222,7 @@ async def cmd_start(message: Message) -> None:
         "Saya ingat preferensimu, memakai skill yang kamu pasang dari GitHub, "
         "dan bisa menjalankan tugas terjadwal (\"rangkum berita AI tiap jam 7\").\n\n"
         "Kirim foto atau dokumen (PDF, DOCX, XLSX) juga bisa saya baca.\n\n"
-        "/mcp sambungkan konektor MCP (token lewat tgagent secret, bukan chat)\n"
+        "/mcp lihat & tes konektor MCP (tambah/hapus lewat terminal)\n"
         "/memory lihat yang saya ingat\n/skills daftar skill\n"
         "/routines tugas terjadwal\n/reset hapus riwayat percakapan"
     )
@@ -349,14 +349,12 @@ async def cmd_routines(message: Message) -> None:
 
 MCP_HELP = (
     "Konektor MCP: tools dari server MCP mana pun langsung bisa saya pakai.\n\n"
-    "/mcp add <nama> <url>  tambah / ganti (server tanpa token)\n"
-    "/mcp add <nama> <url> auth  server yang butuh token (Bearer)\n"
-    "/mcp add <nama> <url> header=X-API-Key  server yang pakai header lain\n"
     "/mcp list  daftar konektor\n"
-    "/mcp test <nama>  cek koneksi + daftar tools\n"
-    "/mcp hapus <nama>  hapus konektor + tokennya\n\n"
-    "Token TIDAK lewat chat. Pasang di mesin bot: tgagent secret MCP_<NAMA>_TOKEN "
-    "(masuk ~/.tgagent/.env, chmod 600), lalu /mcp test <nama>."
+    "/mcp test <nama>  cek koneksi + daftar tools\n\n"
+    "Tambah/hapus konektor TIDAK lewat chat. Cara resmi: edit ~/.tgagent/mcp.json "
+    "di terminal (format mcpServers standar), pasang token dengan "
+    "tgagent secret MCP_<NAMA>_TOKEN (masuk ~/.tgagent/.env, chmod 600), "
+    "lalu restart service."
 )
 
 
@@ -367,57 +365,23 @@ async def cmd_mcp(message: Message) -> None:
         return
     parts = (message.text or "").split()
     sub = parts[1].lower() if len(parts) > 1 else "list"
-    if sub == "add" and len(parts) >= 4:
-        header = "Authorization"
-        auth = False
-        extra = []
-        for x in parts[4:]:
-            if x.lower().startswith("header="):
-                header = x.split("=", 1)[1] or header
-                auth = True
-            elif x.lower() == "auth":
-                auth = True
-            else:
-                extra.append(x)
-        if extra:
+    # /mcp add dan /mcp hapus dinonaktifkan lewat chat: config MCP hanya boleh
+    # diubah lewat terminal. Fungsi backend mcp.add/mcp.remove tetap ada
+    # (dipakai tes dan tool), hanya pintu chat-nya yang ditutup di sini.
+    if sub in ("add", "hapus", "remove", "del", "rm"):
+        note = ""
+        # token ditempel di chat (argumen selain kata kunci resmi): jangan simpan
+        extra = [x for x in parts[4:] if x.lower() != "auth"
+                 and not x.lower().startswith("header=")]
+        if sub == "add" and extra:
             # Looks like a token pasted into chat: never store it.
             try:
                 await message.delete()
-                deleted = True
+                note = " Pesanmu sudah saya hapus; anggap token itu bocor dan buat yang baru."
             except Exception:
-                deleted = False
+                note = " Pesanmu GAGAL dihapus, hapus sendiri sekarang."
                 logger.info("could not delete /mcp add message")
-            name = parts[2].strip().lower().replace("-", "_")
-            await message.answer(html.escape(
-                "Ditolak: token tidak boleh dikirim lewat chat, jadi tidak saya simpan. "
-                + ("Pesanmu sudah saya hapus, tapi " if deleted else
-                   "Pesanmu GAGAL dihapus, hapus sendiri sekarang. ")
-                + "Anggap token itu bocor dan buat yang baru. "
-                + f"Pasang di mesin bot: tgagent secret {mcp.token_var(name)}, "
-                f"lalu kirim /mcp add {name} <url> auth."))
-            return
-        try:
-            status = mcp.add(parts[2], parts[3], header=header, auth=auth)
-        except ValueError as exc:
-            await message.answer(html.escape(f"Gagal: {exc}"))
-            return
-        self_review.on_event("mcp_changed", _self_review_notify)
-        name = status.split()[-1]
-        await message.answer(html.escape(f"Konektor {name} disimpan. Tes koneksi..."))
-        if auth and not mcp.has_secret(name):
-            await message.answer(html.escape(
-                f"Token belum ada. Di mesin bot jalankan: tgagent secret {mcp.token_var(name)}, "
-                f"lalu /mcp test {name}. JANGAN kirim token lewat chat."))
-            return
-        await message.answer(html.escape(await mcp.test(name)))
-        return
-    if sub in ("hapus", "remove", "del", "rm") and len(parts) == 3:
-        try:
-            ok = mcp.remove(parts[2])
-        except ValueError as exc:  # mcp.json rusak: jangan diam-diam
-            await message.answer(html.escape(f"Gagal: {exc}"))
-            return
-        await message.answer("Konektor dihapus." if ok else "Konektor tidak ditemukan.")
+        await message.answer(html.escape(mcp.MCP_TERMINAL_ONLY + note))
         return
     if sub == "test" and len(parts) == 3:
         await message.answer(html.escape(await mcp.test(parts[2])))
@@ -777,7 +741,7 @@ async def main() -> int:
         from aiogram.types import BotCommand
 
         await bot.set_my_commands([
-            BotCommand(command="mcp", description="Konektor MCP: tambah, tes, hapus"),
+            BotCommand(command="mcp", description="Konektor MCP: lihat & tes"),
             BotCommand(command="memory", description="Yang saya ingat tentangmu"),
             BotCommand(command="skills", description="Skill terpasang"),
             BotCommand(command="routines", description="Tugas terjadwal"),

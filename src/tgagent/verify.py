@@ -142,7 +142,7 @@ _DONE_CLAIM = re.compile(
     r"\b(sudah|telah|berhasil|selesai)\s+(saya\s+|kami\s+)?(di)?"
     r"(tambah|hapus|pasang|install|instal|simpan|jadwalkan)\w*",
     re.I)
-STATE_TOOLS = {"routine_add", "routine_delete", "remember", "forget", "mcp_remove",
+STATE_TOOLS = {"routine_add", "routine_delete", "remember", "forget",
                "todo_write", "send_file"}
 
 _OFFER = re.compile(
