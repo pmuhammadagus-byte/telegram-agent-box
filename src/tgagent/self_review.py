@@ -77,6 +77,7 @@ class Finding:
     path: Path | None = None        # diperiksa gate sebelum fix dijalankan
     key: str = ""                   # kunci dedupe notifikasi (default: kind)
     action: str = ""
+    next_step: str = ""             # langkah konkret bagi pemilik (temuan pending)
 
 
 # ---- state sqlite (satu file dengan store bot) ------------------------------
@@ -321,23 +322,30 @@ def collect() -> list[Finding]:
         out.append(Finding(
             "access_open", "critical", key="access_open",
             detail="ALLOWED_USER_IDS dan AUTH_CODE kosong: siapa pun yang pertama kirim "
-                   "pesan bisa jadi pemilik bot. Isi ALLOWED_USER_IDS dengan ID Telegram-mu di .env."))
+                   "pesan bisa jadi pemilik bot. Isi ALLOWED_USER_IDS dengan ID Telegram-mu di .env.",
+            next_step="Di mesin bot: tambahkan ALLOWED_USER_IDS=<id Telegram-mu> ke "
+                      "~/.tgagent/.env, lalu restart bot. Jangan lewat chat."))
     elif s.AUTH_CODE and len(s.AUTH_CODE) < 8:
         out.append(Finding(
             "auth_weak", "warn", key="auth_weak",
-            detail="AUTH_CODE pendek (<8 karakter); perpanjang di .env supaya tidak mudah ditebak."))
+            detail="AUTH_CODE pendek (<8 karakter); perpanjang di .env supaya tidak mudah ditebak.",
+            next_step="Ganti dengan >=12 karakter acak di ~/.tgagent/.env, lalu restart bot."))
     if os.getenv("TGAGENT_ALLOW_PRIVATE_NET", "").lower() in ("1", "true", "yes"):
         out.append(Finding(
             "private_net", "warn", key="private_net",
             detail="TGAGENT_ALLOW_PRIVATE_NET aktif: guard anti-SSRF tool http/browser "
-                   "dimatikan. Matikan kalau tidak benar-benar perlu."))
+                   "dimatikan. Matikan kalau tidak benar-benar perlu.",
+            next_step="Hapus atau set TGAGENT_ALLOW_PRIVATE_NET=0 di ~/.tgagent/.env lalu "
+                      "restart, supaya proteksi SSRF aktif kembali."))
 
     # perubahan .env sejak review terakhir
     h = _env_hash()
     if h and _last_env_hash() and h != _last_env_hash():
         out.append(Finding(
             "config_changed", "warn", key=f"env:{h[:12]}",
-            detail="Isi .env berubah sejak review terakhir; konfigurasi diperiksa ulang."))
+            detail="Isi .env berubah sejak review terakhir; konfigurasi diperiksa ulang.",
+            next_step="Kalau bukan kamu yang mengubah: periksa ~/.tgagent/.env dan baris "
+                      "terakhir audit.log."))
 
     # tool dinamis berisiko (jalan di proses bot, tidak di sandbox bwrap)
     tools_dir = Path(paths.TOOLS_DIR)
@@ -353,6 +361,8 @@ def collect() -> list[Finding]:
                     "risky_tool", "safe", key=f"tool:{f.stem}",
                     detail=f"tool dinamis '{f.stem}' berisiko jalan di proses bot ({risk}). "
                            "Dikarantina otomatis; pulihkan manual bila memang aman.",
+                    next_step=f"Baca ~/.tgagent/tools/{f.stem}.py; kalau isinya memang aman, "
+                              "kembalikan dari karantina.",
                     fix=lambda stem=f.stem, r=risk: _quarantine(stem, r), path=f))
 
     # tool bawaan yang gagal berulang di audit.log
@@ -366,7 +376,9 @@ def collect() -> list[Finding]:
                 "recurring_error", "warn", key=f"toolerr:{tool}",
                 detail=f"tool '{tool}' gagal {err}x baru-baru ini (sukses {ok}x): "
                        f"{last[:160]}. Coba strategi lain saat memanggil tool ini atau "
-                       "perbaiki penyebabnya."))
+                       "perbaiki penyebabnya.",
+                next_step=f"Cari baris yang gagal: grep '{tool}' ~/.tgagent/audit.log, lalu "
+                          "uji penyebabnya di terminal (bukan lewat chat)."))
 
     # konektor MCP
     try:
@@ -438,14 +450,25 @@ def collect() -> list[Finding]:
 _last_run = 0.0
 
 
+_SEV_LABEL = {"critical": "PENTING", "warn": "PERHATIAN", "safe": "aman"}
+_SEV_ORDER = {"critical": 0, "warn": 1, "safe": 2}
+
+
 def _report(trigger: str, fixed: list[Finding], pending: list[Finding]) -> str:
+    """Laporan pemilik: yang sudah diterapkan otomatis, lalu temuan yang perlu
+    keputusan, diurutkan dari yang paling penting, lengkap dengan langkahnya."""
     parts = [f"🔍 Self-review ({trigger})"]
     if fixed:
         parts.append("Ditingkatkan otomatis:\n" + "\n".join(
             f"• [{f.key or f.kind}] {f.action}" for f in fixed))
     if pending:
-        parts.append("Perlu keputusanmu:\n" + "\n".join(
-            f"• {f.detail}" for f in pending))
+        lines = []
+        for f in sorted(pending, key=lambda f: _SEV_ORDER.get(f.severity, 3)):
+            item = f"• [{_SEV_LABEL.get(f.severity, f.severity)}] {f.detail}"
+            if f.next_step:
+                item += f"\n   -> {f.next_step}"
+            lines.append(item)
+        parts.append(f"Perlu keputusanmu ({len(pending)}):\n" + "\n".join(lines))
     if not fixed and not pending:
         parts.append("Aman: tidak ada temuan baru.")
     return "\n\n".join(parts)
@@ -498,6 +521,13 @@ async def run_review(trigger: str = "periodic", notify=None) -> str | None:
     policy.audit("self_review", {"trigger": trigger},
                  f"fixed={len(fixed)} pending={len(pending)}",
                  int((time.monotonic() - t0) * 1000))
+    # Satu baris per siklus, cukup untuk melihat apakah review berguna:
+    # berapa temuan, berapa yang ditangani, dan apa yang menunggu.
+    logger.info("self-review %s: %d temuan, %d diterapkan otomatis, %d menunggu keputusan, "
+                "%.0fms%s", trigger, len(findings), len(fixed), len(pending),
+                (time.monotonic() - t0) * 1000,
+                (" menunggu: " + ", ".join(sorted(f.key or f.kind for f in pending)))
+                if pending else "")
     return report
 
 

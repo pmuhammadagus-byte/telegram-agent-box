@@ -749,6 +749,7 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
     `history` is plain (role, text) pairs, as the terminal chat passes."""
     from tgagent import runtime, transcript
 
+    started = time.monotonic()
     turn = runtime.current.get()
     if turn is not None:
         turn.request = prompt
@@ -776,12 +777,19 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
                     out, reply = retry, retry.reply
         if chat_id is not None:
             await store.call(transcript.save, chat_id, out.messages, reply)
+        # Satu baris per turn: cukup untuk melacak kelambatan dan pola gagal,
+        # tanpa menyimpan isi percakapan (batas privasi yang disengaja).
+        logger.info("turn selesai %.1fs: %d panggilan tool, %d pesan konteks, jawaban "
+                    "%d char%s", time.monotonic() - started, len(out.calls),
+                    len(out.messages), len(reply),
+                    " (timeout, sebagian)" if out.timed_out else "")
         return reply
     except _TurnFailed as e:
-        logger.error("agent run failed after tools ran: %r", e.cause)
+        logger.error("agent run gagal setelah %d panggilan tool (%.1fs): %s",
+                     len(e.calls), time.monotonic() - started, _safe_text(e.cause))
         return _error_reply(e.cause, e.calls)
     except Exception as e:
-        logger.exception("agent run failed")
+        logger.exception("agent run gagal (%.1fs)", time.monotonic() - started)
         return _error_reply(e)
 
 

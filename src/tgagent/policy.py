@@ -2,6 +2,7 @@
 
 import ipaddress
 import json
+import logging
 import os
 import re
 import shutil
@@ -12,6 +13,8 @@ from urllib.parse import urlparse
 
 from tgagent import paths
 from tgagent.config import Settings
+
+logger = logging.getLogger(__name__)
 
 # Unvalidated on purpose: importing must not need a token, and tests retarget ROOT.
 ROOT = Path(Settings(validate=False).SANDBOX_ROOT)
@@ -195,6 +198,9 @@ def check_url(url: str) -> None:
         )
 
 
+_audit_warned = False
+
+
 def audit(tool: str, args: dict, outcome: str, ms: int) -> None:
     row = {
         "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -208,5 +214,11 @@ def audit(tool: str, args: dict, outcome: str, ms: int) -> None:
             AUDIT.touch(mode=0o600)  # audit rows can contain command lines
         with AUDIT.open("a") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+    except OSError as exc:
+        # Dulu senyap: disk penuh berarti tidak ada jejak audit sama sekali dan
+        # tak seorang pun tahu. Sekali saja, supaya log tidak dibanjiri.
+        global _audit_warned
+        if not _audit_warned:
+            _audit_warned = True
+            logger.warning("audit log tidak bisa ditulis (%s): %s; baris audit dilewati",
+                           AUDIT, exc)
