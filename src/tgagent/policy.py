@@ -48,6 +48,55 @@ def resolve(path: str) -> Path:
     return p
 
 
+def resolve_under(base: Path, path: str) -> Path:
+    """Resolve `path` inside `base` and refuse anything that leaves it.
+
+    For names that are not tool arguments but look like paths (todo keys):
+    '..' and absolute paths are rejected, and resolve() follows symlinks so a
+    link inside base cannot be used to reach outside it.
+    """
+    base = Path(base).resolve()
+    p = Path(path)
+    p = (p if p.is_absolute() else base / p).resolve()
+    if p != base and not p.is_relative_to(base):
+        raise PolicyError(f"path di luar {base}: {path}")
+    return p
+
+
+# One safe path component: no separator, no '..', no leading dot/dash.
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def check_name(value: str, what: str = "nama") -> str:
+    """Validate a single path component that will be pasted into a path.
+
+    todo_read/todo_write used to build ~/.tgagent/todos/<key>.md from an
+    unvalidated key, so key="../skills/evil/SKILL" wrote outside that folder and
+    could overwrite a skill's SKILL.md (permanent instruction injection)."""
+    if not isinstance(value, str) or not NAME_RE.fullmatch(value):
+        raise PolicyError(
+            f"{what} tidak valid: {value!r}. Pakai huruf/angka/'.'/'_'/'-' saja "
+            "(tanpa '/', '..', atau path absolut)."
+        )
+    return value
+
+
+def check_glob(pattern: str) -> str:
+    """Reject a glob pattern that would walk out of the sandbox.
+
+    Path.glob() follows '..' and absolute patterns, so glob("../*") listed
+    ~/.tgagent (tokens, mcp.json) from inside the sandbox.
+    """
+    if not isinstance(pattern, str) or not pattern.strip():
+        raise PolicyError("pattern kosong")
+    pat = pattern.strip()
+    if pat.startswith(("/", "~")) or os.path.isabs(pat) or "\\" in pat:
+        raise PolicyError(f"pattern absolut/tidak valid: {pattern!r}")
+    if any(part == ".." for part in pat.split("/")):
+        raise PolicyError(f"pattern keluar sandbox ('..'): {pattern!r}")
+    return pat
+
+
 def rel(p: Path) -> str:
     return str(p.relative_to(ROOT)) or "."
 

@@ -226,9 +226,19 @@ async def list_dir(path: str = ".") -> str:
 
 @_logged("glob")
 async def glob(pattern: str, path: str = ".") -> str:
-    """Find files matching a glob pattern, e.g. '**/*.py'."""
+    """Find files matching a glob pattern, e.g. '**/*.py'. Stays inside the sandbox."""
     p = policy.resolve(path)
-    hits = [policy.rel(f) for f in list(p.glob(pattern))[:200]]
+    pattern = policy.check_glob(pattern)
+    hits: list[str] = []
+    for f in p.glob(pattern):
+        try:
+            # resolve() too: a symlink inside the sandbox must not leak files
+            # outside it, and rel() refuses anything that still lands outside.
+            hits.append(policy.rel(f.resolve()))
+        except (ValueError, policy.PolicyError):
+            continue
+        if len(hits) >= 200:  # cap while iterating, not after materialising
+            break
     return "\n".join(hits) or "(no matches)"
 
 
@@ -238,7 +248,7 @@ async def grep(pattern: str, path: str = ".", glob_filter: str = "") -> str:
     p = policy.resolve(path)
     cmd = ["rg", "-n", "--no-heading", "-m", "50", "--", pattern]
     if glob_filter:
-        cmd += ["-g", glob_filter]
+        cmd += ["-g", policy.check_glob(glob_filter)]
     cmd.append(str(p))
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -1099,12 +1109,24 @@ async def run_pytest(path: str = ".", args: str = "-q") -> str:
     )
 
 
+def _todo_path(key: str) -> "Path":
+    """One file under ~/.tgagent/todos, from a validated key.
+
+    The key used to be pasted into the path unchecked: key="../skills/evil/SKILL"
+    wrote outside that folder (and could overwrite a SKILL.md).
+    """
+    from pathlib import Path
+
+    from tgagent import paths
+
+    key = policy.check_name(key, "key todo")
+    return policy.resolve_under(paths.HOME / "todos", f"{key}.md")
+
+
 @_logged("todo_read")
 async def todo_read(key: str = "default") -> str:
     """Read the durable todo list for `key` (per-chat task plan). Survives context truncation."""
-    from tgagent import paths
-
-    f = paths.HOME / "todos" / f"{key}.md"
+    f = _todo_path(key)
     if not f.exists():
         return "(empty todo list)"
     return f.read_text()
@@ -1115,9 +1137,9 @@ async def todo_write(content: str, key: str = "default") -> str:
     """Overwrite the durable todo list for `key`. Multi-line plan: one task per line, tick off [x]."""
     from tgagent import paths
 
-    d = paths.HOME / "todos"
-    d.mkdir(parents=True, exist_ok=True)
-    (d / f"{key}.md").write_text(content.strip() + "\n")
+    f = _todo_path(key)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(content.strip() + "\n")
     return f"saved {len(content.strip().splitlines())} todo lines"
 
 
