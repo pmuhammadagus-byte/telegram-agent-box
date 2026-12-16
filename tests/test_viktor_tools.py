@@ -145,3 +145,14 @@ def test_tools_registered():
     names = {f.__name__ for f in tools.ALL}
     assert {"send_file", "ask_choice", "view_image", "read_document", "delegate",
             "browser_screenshot", "mcp_list", "mcp_test", "mcp_remove"} <= names
+
+
+async def test_mcp_remove_from_chat_is_rejected(monkeypatch, tmp_path):
+    """Chat (agent tool) tidak boleh lagi memutasi config MCP."""
+    from tgagent import mcp
+
+    monkeypatch.setattr(mcp, "MCP_CONFIG", tmp_path / "mcp.json")
+    out = await vt.mcp_remove(name="notion")
+    assert "hanya lewat terminal" in out
+    assert not (tmp_path / "mcp.json").exists()
+    assert mcp.remove("notion") is False    # backend utuh, cuma pintu chatnya ditutup

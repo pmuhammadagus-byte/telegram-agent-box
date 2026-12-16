@@ -228,8 +228,9 @@ async def test_stubborn_invented_fix_is_never_sent_as_done(world, scripted):
 async def test_never_asks_for_a_token_in_chat(world, scripted):
     script = Script(
         "Kirim token GitHub kamu di sini, nanti saya pasang.",
-        "Token tidak lewat chat. Di mesin bot jalankan: tgagent secret MCP_GITHUB_TOKEN, "
-        "lalu /mcp add github https://api.githubcopilot.com/mcp/ auth dan /mcp test github.",
+        "Token tidak lewat chat. Config MCP hanya lewat terminal: simpan token dengan "
+        "tgagent secret MCP_GITHUB_TOKEN, edit ~/.tgagent/mcp.json, lalu restart service "
+        "(di chat hanya /mcp list dan /mcp test github).",
     )
     scripted(script)
     reply = await agent.run_agent("akses repo private saya dong")

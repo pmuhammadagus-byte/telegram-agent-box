@@ -1,4 +1,9 @@
-"""Bot wiring for /mcp, uploads and choice buttons."""
+"""Bot wiring for /mcp, uploads and choice buttons.
+
+MCP config mutations (/mcp add, /mcp hapus, mcp_remove) are disabled via
+chat: the terminal is the only official writer of ~/.tgagent/mcp.json.
+"""
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -31,66 +36,64 @@ def msg(text=None, user_id=1):
     return m
 
 
-async def test_mcp_add_rejects_token_in_chat(monkeypatch, tmp_path):
-    monkeypatch.setattr(mcp, "test", AsyncMock(return_value="OK notion: 3 tools"))
-    m = msg("/mcp add notion https://mcp.notion.com/mcp sekret")
-    await bot_mod.cmd_mcp(m)
-    m.delete.assert_awaited_once()
-    assert mcp.servers() == {}
-    env = tmp_path / ".env"
-    assert not env.exists() or "sekret" not in env.read_text()
-    reply = m.answer.await_args.args[0]
-    assert "Ditolak" in reply and "tgagent secret MCP_NOTION_TOKEN" in reply
-    mcp.test.assert_not_awaited()
-
-
-async def test_mcp_add_auth_without_secret_points_to_tgagent_secret(monkeypatch, tmp_path):
-    monkeypatch.delenv("MCP_NOTION_TOKEN", raising=False)
+async def test_mcp_add_is_rejected_and_points_to_terminal(monkeypatch):
     monkeypatch.setattr(mcp, "test", AsyncMock(return_value="OK notion: 3 tools"))
     m = msg("/mcp add notion https://mcp.notion.com/mcp auth")
     await bot_mod.cmd_mcp(m)
-    m.delete.assert_not_awaited()
-    entry = mcp.servers()["notion"]
-    assert entry["headers"] == {"Authorization": "Bearer ${MCP_NOTION_TOKEN}"}
-    replies = [c.args[0] for c in m.answer.await_args_list]
-    assert "Konektor notion disimpan" in replies[0]
-    assert "tgagent secret MCP_NOTION_TOKEN" in replies[1]
+    reply = m.answer.await_args.args[0]
+    assert "hanya lewat terminal" in reply and "mcp.json" in reply
+    assert "tgagent secret MCP_" in reply
+    assert mcp.servers() == {}
     mcp.test.assert_not_awaited()
+    m.delete.assert_not_awaited()
 
 
-async def test_mcp_add_auth_with_secret_tests_connection(monkeypatch, tmp_path):
-    monkeypatch.delenv("MCP_CRM_TOKEN", raising=False)
-    (tmp_path / ".env").write_text("MCP_CRM_TOKEN=k1\n")
-    monkeypatch.setattr(mcp, "test", AsyncMock(return_value="OK crm: 2 tools"))
-    m = msg("/mcp add crm https://crm.example.com/mcp header=X-API-Key")
+async def test_mcp_add_with_token_pasted_is_deleted_and_rejected(tmp_path):
+    m = msg("/mcp add notion https://mcp.notion.com/mcp sekret-123")
     await bot_mod.cmd_mcp(m)
-    assert mcp.servers()["crm"]["headers"] == {"X-API-Key": "${MCP_CRM_TOKEN}"}
-    replies = [c.args[0] for c in m.answer.await_args_list]
-    assert replies[-1] == "OK crm: 2 tools"
+    m.delete.assert_awaited_once()          # token di chat dihapus dari riwayat
+    reply = m.answer.await_args.args[0]
+    assert "hanya lewat terminal" in reply and "bocor" in reply
+    assert mcp.servers() == {}
+    env = tmp_path / ".env"
+    assert not env.exists() or "sekret-123" not in env.read_text()
 
 
-async def test_mcp_add_without_auth_saves_plain_entry(monkeypatch):
-    monkeypatch.setattr(mcp, "test", AsyncMock(return_value="OK open: 1 tools"))
-    m = msg("/mcp add open https://open.example.com/mcp")
-    # len(parts) == 4 path
+async def test_mcp_hapus_is_rejected_and_config_untouched():
+    mcp.add("gh", "https://gh.example.com/mcp", "t")
+    d = msg("/mcp hapus gh")
+    await bot_mod.cmd_mcp(d)
+    assert "hanya lewat terminal" in d.answer.await_args.args[0]
+    assert "gh" in mcp.servers()            # konektor tetap ada
+
+
+async def test_mcp_list_and_test_still_work(monkeypatch):
+    mcp.add("gh", "https://gh.example.com/mcp", "t")
+    monkeypatch.setattr(mcp, "test", AsyncMock(return_value="OK gh: 3 tools"))
+    m = msg("/mcp list")
     await bot_mod.cmd_mcp(m)
-    assert mcp.servers()["open"] == {"url": "https://open.example.com/mcp"}
+    assert "gh: https://gh.example.com/mcp (token)" in m.answer.await_args.args[0]
+    t = msg("/mcp test gh")
+    await bot_mod.cmd_mcp(t)
+    assert "OK gh: 3 tools" in t.answer.await_args.args[0]
+
+
+async def test_manual_terminal_config_is_loaded(tmp_path, monkeypatch):
+    """Config diedit manual di terminal langsung terlihat di chat, tanpa /mcp add."""
+    (tmp_path / "mcp.json").write_text(json.dumps({"mcpServers": {
+        "notion": {"type": "http", "url": "https://mcp.notion.com/mcp",
+                   "headers": {"Authorization": "Bearer ${MCP_NOTION_TOKEN}"}}}}))
+    monkeypatch.setenv("MCP_NOTION_TOKEN", "dummy")
+    m = msg("/mcp list")
+    await bot_mod.cmd_mcp(m)
+    reply = m.answer.await_args.args[0]
+    assert "notion" in reply and "https://mcp.notion.com/mcp" in reply
 
 
 async def test_mcp_requires_auth():
     m = msg("/mcp add x https://x.example.com t", user_id=42)
     await bot_mod.cmd_mcp(m)
     assert "Akses ditolak" in m.answer.await_args.args[0]
-    assert mcp.servers() == {}
-
-
-async def test_mcp_list_and_remove():
-    mcp.add("gh", "https://gh.example.com/mcp", "t")
-    m = msg("/mcp list")
-    await bot_mod.cmd_mcp(m)
-    assert "gh: https://gh.example.com/mcp (token)" in m.answer.await_args.args[0]
-    d = msg("/mcp hapus gh")
-    await bot_mod.cmd_mcp(d)
     assert mcp.servers() == {}
 
 
