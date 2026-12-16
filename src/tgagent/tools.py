@@ -1146,6 +1146,21 @@ async def git_diff(path: str = ".") -> str:
     )
 
 
+@_logged("git_log")
+async def git_log(path: str = ".", count: int = 10) -> str:
+    """Riwayat commit repo: hash pendek, tanggal, penulis, pesan (hanya-baca, maksimal 50
+    baris). Pakai untuk tahu apa yang terakhir berubah, atau untuk mencari commit yang
+    merusak sesuatu. Untuk perubahan yang BELUM di-commit pakai git_diff; untuk mengubah
+    riwayat pakai bash."""
+    p = policy.resolve(path)
+    n = max(1, min(int(count or 10), 50))
+    q = shlex.quote(str(p))
+    return await bash(
+        command=f"git -C {q} log -n {n} --date=short --pretty=format:'%h %ad %an: %s'",
+        cwd=".",
+    )
+
+
 @_logged("run_pytest")
 async def run_pytest(path: str = ".", args: str = "-q") -> str:
     """Jalankan pytest di satu folder dan kembalikan ekor keluarannya sebagai bukti test. Pakai
@@ -1263,8 +1278,8 @@ ALL = [
     python_ast, python_check, python_callgraph, python_complexity,
     python_security, python_imports, add_tool,
     science_research,
-    bash, web_fetch, http_request, github_api, json_query, code_stats, git_diff, run_pytest,
-    todo_read, todo_write, git_commit, regex_replace, run_target,
+    bash, web_fetch, http_request, github_api, json_query, code_stats, git_diff, git_log,
+    run_pytest, todo_read, todo_write, git_commit, regex_replace, run_target,
 ]
 
 # Assistant tools (memory, skills, routines, progress updates) live in their own

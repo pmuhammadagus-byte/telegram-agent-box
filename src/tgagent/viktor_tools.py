@@ -13,7 +13,7 @@ import re
 import zipfile
 from pathlib import Path
 
-from tgagent import mcp, policy, runtime
+from tgagent import mcp, policy, routines, runtime
 from tgagent.tools import _logged, _trim
 
 MAX_FILES_PER_TURN = 10
@@ -247,7 +247,66 @@ async def mcp_remove(name: str) -> str:
     return "DITOLAK: " + mcp.MCP_TERMINAL_ONLY
 
 
+@_logged("system_status")
+async def system_status() -> str:
+    """Status mesin bot, hanya-baca: model & mode pencarian, sandbox (bwrap/ripgrep),
+    ruang disk, memori, jumlah konektor MCP, skill, routine aktif, dan self-review.
+    Pakai saat pemilik bertanya "bot sehat?", "kok lambat/penuh?", atau sebelum
+    menyalahkan kode. TIDAK memuat rahasia (tanpa token/URL berkredensial); untuk
+    menguji satu konektor pakai mcp_test, untuk log bot lihat tgagent doctor di terminal."""
+    import shutil
+    import sys
+
+    from tgagent import config, paths, self_review, skills
+
+    s = config.Settings(validate=False)
+    out = ["STATUS MESIN BOT (hanya-baca)"]
+    out.append(f"- model: {s.MODEL}" + (f", cadangan: {s.FALLBACK_MODEL}"
+                                        if s.FALLBACK_MODEL else ", tanpa model cadangan"))
+    out.append(f"- pencarian web: {s.WEB_SEARCH}" + (" (mode cepat)" if s.FAST_MODE else "")
+               + f", latar sains: {'aktif' if s.SCIENCE_RESEARCH else 'mati'}")
+    out.append(f"- python: {sys.version_info.major}.{sys.version_info.minor}"
+               f".{sys.version_info.micro}")
+    tools_bin = [n for n in ("bwrap", "rg", "git", "playwright", "curl") if shutil.which(n)]
+    missing = [n for n in ("bwrap", "rg") if n not in tools_bin]
+    out.append(f"- program siap: {', '.join(tools_bin) or '(tidak ada)'}"
+               + (f"; BELUM ADA: {', '.join(missing)}" if missing else "")
+               + (" (tanpa bwrap: bash mati)" if "bwrap" in missing else ""))
+    for label, target in (("disk ~/.tgagent", paths.HOME), ("disk workspace", policy.ROOT)):
+        try:
+            usage = shutil.disk_usage(str(target))
+            out.append(f"- {label}: {usage.free // 2**30} GB bebas dari "
+                       f"{usage.total // 2**30} GB")
+        except OSError as exc:
+            out.append(f"- {label}: tidak bisa dibaca ({type(exc).__name__})")
+    try:
+        mem = {}
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            k, _, v = line.partition(":")
+            mem[k] = int(v.split()[0])
+        out.append(f"- memori: {mem['MemAvailable'] // 1024} MB bebas dari "
+                   f"{mem['MemTotal'] // 1024} MB")
+    except (OSError, KeyError, ValueError):
+        out.append("- memori: tidak bisa dibaca di sistem ini")
+    try:
+        servers = mcp.servers()
+        out.append(f"- konektor MCP: {len(servers)} ({', '.join(sorted(servers)) or '-'})"
+                   " - rincian: mcp_list, uji: mcp_test <nama>")
+    except Exception as exc:  # noqa: BLE001 - status tidak boleh gagal total
+        out.append(f"- konektor MCP: config tidak bisa dibaca ({type(exc).__name__}); cek "
+                   "~/.tgagent/mcp.json")
+    out.append(f"- skill terpasang: {len(skills.index())} (lihat: skill_list)")
+    turn = runtime.current.get()
+    if turn is not None:
+        try:
+            out.append(f"- routine aktif di chat ini: {len(routines.active(turn.chat_id))}")
+        except Exception:  # noqa: BLE001
+            out.append("- routine aktif: tidak bisa dibaca")
+    out.append(f"- self-review: {'aktif' if self_review.enabled() else 'mati'}")
+    return "\n".join(out)
+
+
 ALL = [
     send_file, ask_choice, view_image, read_document, delegate, browser_screenshot,
-    mcp_list, mcp_test, mcp_remove,
+    mcp_list, mcp_test, mcp_remove, system_status,
 ]

@@ -55,6 +55,8 @@ PILIH TOOL YANG TEPAT (satu panggilan yang tepat mengalahkan lima yang mirip)
 - Kode tanpa menjalankannya: code_stats, python_ast, python_callgraph, python_complexity,
   python_imports, python_security. Keadaan repo: git_diff / git_log. Bukti test: run_pytest.
 - Rencana 3 langkah atau lebih: todo_write dulu, lalu centang sambil jalan.
+- Pemilik tanya "bot sehat / kok lambat / penuh / konektor berapa": system_status
+  (hanya-baca) - jangan menebak, jangan menyuruh dia membuka terminal untuk ini.
 - Hasil besar (log panjang, ratusan file): ambil yang perlu saja (head/tail/grep), jangan
   seluruhnya. Jangan panggil tool yang sama dengan argumen sama dua kali.
 

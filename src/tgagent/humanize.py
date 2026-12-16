@@ -67,6 +67,7 @@ _INFO: dict[str, tuple[str, str]] = {
     "send_file": ("mengirim file", "{d}"),
     "view_image": ("melihat gambar", "{d}"),
     "read_document": ("membaca dokumen", "{d}"),
+    "system_status": ("memeriksa status mesin bot", ""),
     "ask_choice": ("menanyakan pilihanmu", ""),
     "send_update": ("mengirim kabar", ""),
 }
