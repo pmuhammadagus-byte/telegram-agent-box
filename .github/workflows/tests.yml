@@ -20,7 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12"]
+        # 3.11 ikut diuji: bug import aiogram (unhashable FailFast) hanya
+        # muncul di 3.11, jadi CI hijau di 3.12 sementara VPS-nya mati.
+        python-version: ["3.10", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
