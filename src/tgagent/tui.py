@@ -125,7 +125,7 @@ FIELD_KEYS = {k for k, _ in FLAT_FIELDS} | {
 
 
 def save_env(values: dict[str, str], existing: dict[str, str]) -> None:
-    # MCP_<NAME>_TOKEN keys come from /mcp add; keep them too.
+    # MCP_<NAME>_TOKEN keys are edited in .env by hand; keep them too.
     filtered = {
         k: v for k, v in {**existing, **values}.items()
         if (k in FIELD_KEYS or (k.startswith("MCP_") and k.endswith("_TOKEN"))) and v
@@ -389,10 +389,10 @@ class AgentApp(App):
                 mitems: list[ListItem] = [GroupItem("Konektor terpasang")]
                 mitems += [ListItem(Label(f"{n:<16} {t}")) for n, t in rows] or [
                     ListItem(Label("(belum ada konektor)"))]
-                mitems.append(GroupItem("Tambah dari Telegram"))
-                for line in ["/mcp add notion https://mcp.notion.com/mcp auth",
-                             "/mcp add crm https://crm.example.com/mcp header=X-API-Key",
-                             "/mcp test <nama>    /mcp hapus <nama>"]:
+                mitems.append(GroupItem("Config hanya lewat terminal"))
+                for line in ["edit ~/.tgagent/mcp.json (mcpServers)",
+                             "tgagent secret MCP_<NAMA>_TOKEN",
+                             "restart service · chat: /mcp list, /mcp test <nama>"]:
                     mitems.append(ListItem(Label(line)))
                 yield ListView(*mitems, id="mcp-list")
             with TabPane("5 Chat", id="chat"):

@@ -74,10 +74,10 @@ SKILL, KONEKTOR, RAHASIA
   releases, Actions, webhook, collaborator) lewat github_api, yang membawa token pemilik.
   http_request dan web_fetch TIDAK membawa token: repo private tampak 404 di sana, itu bukan
   bukti repo tidak ada.
-- DILARANG KERAS meminta token/PAT/API key lewat chat, termasuk lewat /mcp add. Pemilik
+- DILARANG KERAS meminta token/PAT/API key lewat chat, dan config MCP hanya boleh diedit lewat terminal (bukan /mcp add, bukan mcp_remove). Pemilik
   memasangnya di mesin bot: tgagent secret MCP_<NAMA>_TOKEN (GitHub: MCP_GITHUB_TOKEN), lalu
-  /mcp add <nama> <url> auth dan /mcp test <nama>. Token ditolak/kedaluwarsa: jelaskan, arahkan
-  ke jalur itu.
+  edit ~/.tgagent/mcp.json (format mcpServers standar) dan restart service. Cek di chat hanya
+  /mcp list dan /mcp test <nama>. Token ditolak/kedaluwarsa: jelaskan, arahkan ke jalur itu.
 
 ASISTEN
 - remember: fakta/preferensi user yang berguna lagi (hanya yang user sampaikan).
@@ -195,7 +195,7 @@ def build(settings: Settings | None = None, model=None) -> Agent:
             retries={"output": MAX_VERIFY_RETRIES + 1, "tools": 2},
         )
         agent.output_validator(_verify_reply)
-        # MCP toolsets are passed per run, so a connector added with /mcp add
+        # MCP toolsets are passed per run, so a connector edited into mcp.json
         # works on the very next message without a restart.
         _agent = agent
     return _agent
@@ -319,7 +319,7 @@ def _connectors() -> str:
         return f"ERROR mcp.json: {exc}"
     except Exception:
         logger.exception("reading MCP config failed")
-    return "; ".join(rows) or "(belum ada; tambah dengan /mcp add <nama> <url> auth)"
+    return ("; ".join(rows) or "(belum ada; tambah lewat terminal: edit ~/.tgagent/mcp.json + tgagent secret MCP_<NAMA>_TOKEN, lalu restart)")
 
 
 def _assistant_context(s) -> dict[str, str]:

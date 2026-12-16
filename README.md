@@ -33,7 +33,7 @@ Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti reka
 | ⏰ **Jalan sendiri** | "tiap hari jam 7" jadi routine yang mengirim hasil |
 | 💬 **Mengabari** | update progres saat tugas panjang |
 | 🛠️ **Bisa kerja beneran** | 50 tool: file, shell, git, test, web, analisa kode |
-| 🔌 **Konektor MCP** | `/mcp add <nama> <url> auth` + `tgagent secret`, tool server itu langsung bisa dipakai |
+| 🔌 **Konektor MCP** | edit `~/.tgagent/mcp.json` + `tgagent secret` di terminal, tool server itu langsung bisa dipakai |
 | 📎 **Kirim & terima file** | baca foto, PDF, DOCX, XLSX; kirim balik laporan, CSV, gambar |
 | 🔘 **Tombol pilihan** | keputusan cukup sekali tap |
 | 🔄 **Self-review** | agent memeriksa kelemahannya sendiri, memperbaiki yang aman, melapor sisanya |
@@ -210,7 +210,7 @@ dilewati, tidak dikirim beruntun.
 | `/memory` | lihat yang diingat bot; `/memory hapus <id>` |
 | `/skills` | daftar skill terpasang |
 | `/routines` | tugas terjadwal; `/routines hapus <id>` |
-| `/mcp` | konektor MCP: `add`, `list`, `test`, `hapus` |
+| `/mcp` | konektor MCP: `list`, `test` (tambah/hapus hanya lewat terminal) |
 | `/reset` | hapus riwayat percakapan chat ini (memori & skill tetap) |
 
 Selain itu, kirim teks biasa, foto, atau dokumen (PDF, DOCX, XLSX, CSV; maks 20 MB).
@@ -286,7 +286,7 @@ Isi folder `~/.tgagent`:
 | `1` Ringkasan | jumlah tools, konektor MCP, skill, dan cek konfigurasi (✓/✗) |
 | `2` Pengaturan | Enter edit (key disembunyikan), Esc batal |
 | `3` Tools | katalog tool per kelompok, di-generate dari kode |
-| `4` MCP | konektor terpasang + contoh `/mcp add` |
+| `4` MCP | konektor terpasang + cara edit `mcp.json` di terminal |
 | `5` Chat (atau `c`) | ngobrol langsung dengan agent: tools, memori, skill dan MCP sama dengan bot Telegram |
 
 <img src="docs/assets/tui-chat.png" alt="Chat langsung di TUI" width="100%">
@@ -336,38 +336,52 @@ tgagent doctor                   # baris "Webhook" harus OK, 0 error terakhir
   model lama berpikir. Di paket gratis, satu run tetap maksimal 8 jam.
 - Permintaan tanpa header `X-Telegram-Bot-Api-Secret-Token` yang benar ditolak 401.
 
-## Konektor MCP — URL + token, langsung jalan
+## Konektor MCP — hanya lewat terminal
 
 Server **MCP** apa pun (Notion, GitHub, Linear, Supabase, Cloudflare, server buatanmu)
-bisa disambung dari chat. Tool-nya langsung dipakai agent di pesan berikutnya,
-tanpa restart dan tanpa edit file.
+bisa disambungkan, tetapi **konfigurasinya hanya lewat terminal** — tidak lewat chat
+Telegram. Sejak v0.1.1, `/mcp add` dan `/mcp hapus` di chat **dinonaktifkan**: kalau
+dikirim, bot menolak dengan pesan singkat dan mengarahkan ke terminal (token yang
+ditempel di chat ikut ditolak dan pesannya dihapus). Di chat yang tersedia hanya
+perintah **read-only** `/mcp list` dan `/mcp test <nama>`.
 
-Token **tidak pernah lewat chat**. Pasang dulu di mesin bot (input tersembunyi,
-masuk `~/.tgagent/.env` dengan izin 600):
+Cara resmi menambah/mengubah konektor, di mesin bot:
 
-```
-tgagent secret MCP_NOTION_TOKEN
-```
+1. Pasang token di terminal (input tersembunyi, masuk `~/.tgagent/.env`
+   dengan izin 600):
 
-Lalu di Telegram:
+   ```
+   tgagent secret MCP_NOTION_TOKEN
+   ```
 
-```
-/mcp add notion https://mcp.notion.com/mcp auth
-```
+2. Edit `~/.tgagent/mcp.json` (format `mcpServers` standar, token hanya
+   sebagai referensi `${MCP_<NAMA>_TOKEN}` — lihat
+   [`mcp.json.example`](mcp.json.example)):
 
-Kalau token ikut ditempel di `/mcp add`, bot menolak, tidak menyimpannya,
-menghapus pesannya dan meminta token itu diganti. Bot menyimpan konektor, lalu mengetes
-koneksi dan membalas daftar tool-nya (`OK notion: 12 tools (notion_search, ...)`).
+   ```json
+   {
+     "mcpServers": {
+       "notion": {
+         "type": "http",
+         "url": "https://mcp.notion.com/mcp",
+         "headers": {"Authorization": "Bearer ${MCP_NOTION_TOKEN}"}
+       }
+     }
+   }
+   ```
+
+3. Restart service (`systemctl restart tgagent`, atau start ulang bot). Config
+   yang diedit manual langsung dimuat di run berikutnya, tanpa perintah chat.
+
 Setelah itu cukup minta biasa: "cari catatan rapat minggu lalu di Notion".
+Untuk menghapus konektor, buang entrinya dari `~/.tgagent/mcp.json` (dan tokennya
+dari `~/.tgagent/.env`) lalu restart.
 
 | Perintah | Fungsi |
 |---|---|
-| `/mcp add <nama> <url>` | tambah atau ganti konektor; kalau `MCP_<NAMA>_TOKEN` sudah ada di `~/.tgagent/.env`, otomatis dipakai |
-| `/mcp add <nama> <url> auth` | server yang butuh token (`Authorization: Bearer`); token dipasang dengan `tgagent secret MCP_<NAMA>_TOKEN` |
-| `/mcp add <nama> <url> header=X-API-Key` | untuk server yang memakai header lain |
-| `/mcp list` | daftar konektor |
-| `/mcp test <nama>` | cek koneksi + daftar tool |
-| `/mcp hapus <nama>` | hapus konektor beserta tokennya |
+| `/mcp list` | daftar konektor (read-only, tetap tersedia di chat) |
+| `/mcp test <nama>` | cek koneksi + daftar tool (read-only, tetap tersedia di chat) |
+| `/mcp add`, `/mcp hapus` | **dinonaktifkan lewat Telegram**; hanya lewat terminal seperti langkah di atas |
 
 Cara kerjanya:
 
@@ -377,10 +391,9 @@ Cara kerjanya:
 - Tool diberi prefix nama konektor (`notion_search`, `github_create_issue`) supaya tidak bentrok.
 - Konektor yang mati atau tokennya salah dilewati; bot tetap menjawab tanpa MCP dan memberi tahu.
 - Konektor yang gagal konek 3x berturut-turut dinonaktifkan otomatis oleh self-review
-  (bisa diaktifkan lagi dengan `/mcp add` setelah token diperbaiki).
+  (aktifkan lagi lewat terminal: edit `~/.tgagent/mcp.json`, lalu restart).
 - `mcp.json` memakai format `mcpServers` standar (Claude Desktop / Cursor), jadi entri
   manual termasuk server lokal (`"command": "npx", "args": [...]`) tetap didukung.
-  Contoh: [`mcp.json.example`](mcp.json.example).
 
 | Contoh server | URL |
 |---|---|
@@ -428,7 +441,7 @@ Coworker (kirim/terima file, tombol, sub-agent, MCP):
 - `delegate` — serahkan sub-tugas ke sub-agent dengan tools yang sama, konteks bersih
 - `browser_screenshot` — buka halaman di Chromium (JS jalan), screenshot + teks;
   opsional: `pip install 'telegram-agent-box[browser]' && playwright install --with-deps chromium`
-- `mcp_list` · `mcp_test` · `mcp_remove` — kelola konektor MCP dari chat
+- `mcp_list` · `mcp_test` — lihat & tes konektor MCP dari chat (`mcp_remove` dinonaktifkan; hapus konektor lewat terminal)
 - tool dari setiap konektor MCP, berprefix nama konektor
 
 Asisten (v2):
@@ -456,7 +469,7 @@ Bot:  run_pytest() -> baca error -> edit_file() -> run_pytest() lagi -> lapor
 ## Self-review (agent memeriksa dirinya sendiri)
 
 Setiap kali ada "komposisi" baru masuk sistem — tool baru lewat `add_tool`,
-konektor MCP baru (`/mcp add`), skill terpasang (`/skills install`), isi `.env`
+konektor MCP baru (perubahan `mcp.json`), skill terpasang (`/skills install`), isi `.env`
 berubah, error yang berulang, atau tiap `SELF_REVIEW_INTERVAL_H` jam — agent
 menjalankan satu siklus: **periksa kelemahan → tingkatkan → daur ulang**.
 
@@ -467,7 +480,7 @@ menjalankan satu siklus: **periksa kelemahan → tingkatkan → daur ulang**.
   `eval`/`exec`, dll.) dikarantina ke `~/.tgagent/tools/quarantine/` — tidak
   dimuat lagi, bisa dipulihkan manual bila memang aman.
 - Konektor MCP yang gagal konek 3x berturut-turut (mis. token kedaluwarsa)
-  dinonaktifkan otomatis; aktifkan lagi dengan `/mcp add` setelah token diperbaiki.
+  dinonaktifkan otomatis; aktifkan lagi lewat terminal (edit `~/.tgagent/mcp.json`, lalu restart) setelah token diperbaiki.
 - Memori duplikat (teks sama setelah normalisasi) dihapus.
 - `audit.log` yang > 5MB diputar ke `audit.log.1` (daur ulang log).
 
