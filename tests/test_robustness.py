@@ -126,7 +126,8 @@ async def test_error_after_a_tool_ran_is_not_retried(scripted, no_wait):
     scripted(model)
     reply = await agent.run_agent("buat rencana", [])
     assert len(calls) == 2
-    assert "Yang sudah dikerjakan sebelum gagal: todo_write" in reply
+    # Ringkasan ke pemilik memakai bahasa manusia (lihat humanize/verify).
+    assert "Yang sudah dikerjakan sebelum gagal: memperbarui daftar tugas" in reply
 
 
 async def test_history_too_long_is_retried_with_recent_turns(scripted, no_wait, monkeypatch):

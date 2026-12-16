@@ -19,7 +19,7 @@ from aiogram.types import (
     Message,
 )
 
-from tgagent import mcp, memory, routines, runtime, self_review, skills, store
+from tgagent import humanize, mcp, memory, routines, runtime, self_review, skills, store
 from tgagent.agent import _split, run_agent
 from tgagent.config import Settings
 from tgagent.runtime import Turn
@@ -108,7 +108,13 @@ async def _progress_after(chat_id: int, send, delay_s: float = 60, every_s: floa
         shown = len(steps)
         try:
             if new:
-                await send("Masih dikerjakan. Langkah terakhir: " + ", ".join(new[-5:]))
+                # Bahasa manusia, tanpa nama tool/parameter (lihat humanize):
+                # "Masih dikerjakan. Langkah terakhir: github_api /repos/..."
+                # pernah bocor ke chat pada 16 Des. Dua lapis: langkahnya sudah
+                # berupa kalimat, dan scrub jaga-jaga kalau datanya mentah.
+                note = humanize.scrub(
+                    "Masih saya kerjakan, langkah terakhir: " + humanize.steps_text(new))
+                await send(note)
             else:
                 await send("Masih dikerjakan, model sedang berpikir/lambat. Batas satu pesan "
                            f"{WORST_CASE_S // 60} menit; lewat itu saya laporkan yang sudah selesai.")
@@ -180,8 +186,13 @@ async def _deliver(send, chunk: str) -> bool:
     return False
 
 
-async def _send_text(send, text: str) -> bool:
-    """Strip markdown, escape and split a reply, then deliver every part."""
+async def _send_text(send, text: str, prompt: str = "") -> bool:
+    """Strip markdown, escape and split a reply, then deliver every part.
+
+    Every text the owner reads passes through `humanize.scrub` here, so no path
+    to Telegram can leak tool names, arguments or tool-call traces."""
+    turn = runtime.current.get()
+    text = humanize.scrub(text, prompt or (turn.request if turn else ""))
     ok = True
     for chunk in _split(html.escape(_strip_md(text))):
         ok = await _deliver(send, chunk) and ok

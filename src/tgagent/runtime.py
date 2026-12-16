@@ -32,7 +32,9 @@ class Turn:
     # The user's message for this turn (set by agent.run_agent); tools use it
     # to check actions against the request (e.g. skill_install needs one).
     request: str = ""
-    # Tool names called so far this turn, in order (progress notes, timeouts).
+    # Apa yang sedang dikerjakan, sebagai kalimat Indonesia (mis. "membaca
+    # file app.js"): dipakai catatan progres dan pesan timeout, dan memang
+    # TIDAK boleh memuat nama tool - lihat tgagent.humanize.
     steps: list[str] = field(default_factory=list)
 
 

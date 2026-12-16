@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 from pydantic_ai import Agent, ModelRetry, RunContext  # noqa: E402
 
-from tgagent import store, tools, verify  # noqa: E402
+from tgagent import humanize, store, tools, verify  # noqa: E402
 from tgagent.config import Settings  # noqa: E402
 
 SYSTEM_PROMPT = """Kamu engineer senior yang bekerja untuk pemilik bot ini lewat Telegram, di mesin Linux miliknya.
@@ -117,6 +117,10 @@ GAYA JAWABAN (Telegram)
   singkat, penjelasan yang diminta dijelaskan tuntas dengan langkah bernomor.
 - Bahasa mengikuti user (default Indonesia). Tanpa basa-basi pembuka/penutup.
 - Jangan mengulang pertanyaan user dan jangan mengulang rencanamu; langsung ke hasilnya.
+- JANGAN pernah menulis nama tool, nama parameter, endpoint, atau potongan pemanggilan tool
+  (mis. "github_api /repos/...", "read_file(app.js)", "ToolCallPart"). Itu urusan dapur.
+  Sebut apa yang kamu kerjakan dalam bahasa manusia: "membaca halaman repo car-racer di
+  GitHub", "mengubah app.js", "menjalankan test".
 - Beberapa opsi/alternatif: satu baris per opsi dengan guna singkatnya, bukan paragraf.
 - Jawaban lebih dari ~15 baris jarang enak dibaca di Telegram: kirim sebagai file lewat send_file,
   lalu ringkas 3-5 baris di chat.
@@ -427,10 +431,14 @@ _check: contextvars.ContextVar["_Check | None"] = contextvars.ContextVar(
 
 def _known(messages) -> str:
     """Text a reply may draw on: user messages and tool input/output, never
-    the assistant's own earlier claims (they may be the invented part)."""
+    the assistant's own earlier claims (they may be the invented part).
+
+    Nama tool sengaja TIDAK dimasukkan lagi: balasan pemilik tidak boleh
+    memuatnya (lihat verify._tool_leaks + humanize), jadi nama tool bukan teks
+    yang boleh dikutip."""
     from pydantic_ai.messages import ModelRequest, UserPromptPart
 
-    out = [" ".join(f.__name__ for f in tools.ALL)]
+    out = []
     for m in messages:
         if isinstance(m, ModelRequest):
             out += [p.content for p in m.parts
@@ -654,7 +662,8 @@ def _error_reply(exc: BaseException, calls=None) -> str:
                + (f" - {detail}" if detail else "")
                + ". Kalau berulang, cek API key / MODEL / base URL dengan: tgagent doctor")
     if calls:
-        msg += f"\nYang sudah dikerjakan sebelum gagal: {verify.summary(calls)}."
+        # Ke pemilik: ringkasan manusia, bukan "github_api /repos/...".
+        msg += f"\nYang sudah dikerjakan sebelum gagal: {verify.human_summary(calls)}."
     return msg
 
 
@@ -732,7 +741,7 @@ def _broken(reply: str) -> bool:
 def _timeout_reply(calls) -> str:
     if calls:
         return (f"Belum selesai: batas {AGENT_TIMEOUT_S // 60} menit untuk satu pesan habis. "
-                f"Yang sudah dikerjakan: {verify.summary(calls)}. "
+                f"Yang sudah dikerjakan: {verify.human_summary(calls)}. "
                 "Kirim 'lanjut' untuk meneruskan dari situ.")
     return (f"Maaf, model tidak menjawab dalam {AGENT_TIMEOUT_S // 60} menit dan percobaan "
             "ulang dengan riwayat pendek juga timeout. Kemungkinan model/endpoint sedang "
@@ -775,6 +784,10 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
                 retry = await _attempt(user_prompt, [], ctx, prompt, RETRY_TIMEOUT_S)
                 if not retry.timed_out and not _broken(retry.reply):
                     out, reply = retry, retry.reply
+        # Jaring pengaman terakhir sebelum teks ini jadi balasan chat: detail
+        # internal (nama tool, parameter, jejak tool-call) tidak boleh sampai
+        # ke pemilik, apa pun yang ditulis model.
+        reply = humanize.scrub(reply, prompt)
         if chat_id is not None:
             await store.call(transcript.save, chat_id, out.messages, reply)
         # Satu baris per turn: cukup untuk melacak kelambatan dan pola gagal,

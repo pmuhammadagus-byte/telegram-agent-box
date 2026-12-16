@@ -125,6 +125,22 @@ def summary(calls: list[Call], limit: int = 12) -> str:
     return ("..., " if more > 0 else "") + ", ".join(out) if out else "belum ada"
 
 
+def human_summary(calls: list[Call], limit: int = 12) -> str:
+    """Ringkasan langkah yang aman dibaca PEMILIK (tanpa nama tool/parameter).
+    `summary()` tetap ada untuk log dan pesan ke model; yang ini untuk chat."""
+    from tgagent import humanize
+
+    out = []
+    for c in calls[-limit:]:
+        item = humanize.step(c.name, c.args)
+        if not c.ok:
+            item += " (gagal)"
+        out.append(item)
+    more = len(calls) - limit
+    prefix = "(langkah-langkah awal dilewati) " if more > 0 else ""
+    return prefix + ", ".join(out) if out else "belum ada"
+
+
 # ---- rules -----------------------------------------------------------------
 
 _NEG = re.compile(r"(belum|tidak|tak|bukan|jangan|gagal|nggak|gak)\s+(\w+\s+){0,1}$", re.I)
@@ -165,7 +181,43 @@ _MISSING = re.compile(
 _DIAGNOSIS = re.compile(
     r"\b(bug|rusak|salah|keliru|crash|masalah\w*|penyebab\w*|biang|diperbaiki|perbaiki|fix\w*)\b",
     re.I)
+# Jejak tool-call yang tidak boleh sampai ke pemilik (bocor 16 Des ke chat).
+_TRACE_TEXT = re.compile(
+    r"ToolCallPart|ToolReturnPart|ModelResponse|ModelRequest|tool_calls?\b|"
+    r"functions\.\w+|assistant to=|<!?\s*/?\s*tool_[a-z_]*\s*>", re.I)
+
+
+def _tool_leaks(reply: str, prompt: str, turn: list[Call], known: str = "") -> list[str]:
+    """Nama tool internal yang muncul di jawaban pemilik.
+
+    Dua tingkat, supaya tidak menuduh yang wajar:
+    - nama bergaya internal (mengandung "_", mis. github_api/read_file): selalu
+      dianggap bocor;
+    - nama satu kata yang juga kata sehari-hari (grep, bash, glob, symbols):
+      hanya kalau jelas dipakai sebagai argumen tool ("grep(" / "grep /x").
+    Nama yang memang disebut pemilik sendiri, atau muncul di keluaran tool yang
+    dibacanya, tidak dihitung: di situ menyebutnya justru benar.
+    """
+    from tgagent import humanize
+
+    grounded = (prompt + "\n" + known + "\n" + "\n".join(
+        _text(c.args) + "\n" + c.output for c in turn)).lower()
+    suspects = humanize.suspect_names()
+    out = []
+    for name in sorted(humanize.tool_names()):
+        if name.lower() in grounded:
+            continue
+        if name in suspects:
+            hit = re.search(rf"(?<![\w.]){re.escape(name)}(?![\w])", reply)
+        else:
+            hit = re.search(rf"(?<![\w.]){re.escape(name)}\s*[/(=]", reply)
+        if hit:
+            out.append(name)
+    return out
+
+
 _IDENT = re.compile(r"(?<![\w.$/])((?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*)\(")
+
 _COMMON = {"print", "len", "range", "open", "str", "int", "float", "dict", "list", "set",
            "map", "filter", "format", "join", "split", "append", "get", "post", "put",
            "fetch", "require", "import", "super", "self", "this", "main", "init", "log",
@@ -351,7 +403,7 @@ def check(reply: str, turn: list[Call], *, prompt: str = "", known: str = "",
             "melakukannya dengan token pemilik (Pages, settings, visibilitas, releases, dll). "
             "Kerjakan sendiri dengan github_api. Kalau GitHub menolak, laporkan status dan "
             "alasan aslinya lalu tawarkan jalan keluar yang bisa kamu jalankan.",
-            "(Catatan: ini belum dicoba lewat github_api.)"))
+            "(Catatan: ini belum dicoba lewat jalur GitHub.)"))
 
     if _CANT.search(reply):
         failed = [c for c in turn if _status(c) >= 400 or not c.ok]
@@ -379,6 +431,18 @@ def check(reply: str, turn: list[Call], *, prompt: str = "", known: str = "",
             "User minta MEMASANG skill dari luar, tapi kamu menulis file skill sendiri. "
             "Skill hanya dipasang lewat terminal: tgagent skill install <owner/repo>.",
             "(Catatan: file skill di atas ditulis sendiri, bukan dipasang dari sumbernya.)"))
+
+    leaks = _tool_leaks(reply, prompt, turn, known)
+    if leaks or _TRACE_TEXT.search(reply):
+        what = ", ".join(leaks[:4]) if leaks else "sintaks pemanggilan tool yang mentah"
+        problems.append(Problem(
+            "tool_leak",
+            f"Jawabanmu memuat detail internal ({what}). Pemilik tidak perlu tahu nama tool, "
+            "parameter, atau sintaks pemanggilan tool: itu urusan dapur. Tulis ulang dalam "
+            "bahasa manusia, sebut APA yang kamu kerjakan (mis. \"masih saya kerjakan, langkah "
+            "terakhir: membaca halaman repo car-racer di GitHub\"), bukan nama tool atau "
+            "argumennya.",
+            "(Catatan: detail teknis langkah tadi tidak ditampilkan.)"))
     return problems
 
 

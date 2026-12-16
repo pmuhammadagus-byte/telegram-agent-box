@@ -65,7 +65,8 @@ async def test_failure_after_tools_ran_is_not_retried(scripted):
     scripted(model)
     out = await agent.run_agent("tulis file sekali.txt", [])
     assert "Yang sudah dikerjakan sebelum gagal" in out
-    assert "write_file" in out
+    assert "menulis file sekali.txt" in out      # ringkasan manusia, bukan nama tool
+    assert "write_file" not in out
     assert len(calls) == 2                      # no degraded re-run
 
 

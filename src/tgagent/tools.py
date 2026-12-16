@@ -15,7 +15,7 @@ from functools import wraps
 import httpx
 from urllib.parse import parse_qs, urlparse
 
-from tgagent import config, policy, runtime
+from tgagent import config, humanize, policy, runtime
 
 BASH_TIMEOUT = 120
 OUT_MAX = 8000
@@ -173,9 +173,10 @@ def _logged(name: str):
             audit_args = {k: safe(v) for k, v in kwargs.items()} if secrets else kwargs
             turn = runtime.current.get()
             if turn is not None:
-                hint = next((str(kwargs[k]) for k in ("path", "pattern", "command", "source",
-                                                       "url", "name", "task") if kwargs.get(k)), "")
-                turn.steps.append(f"{name} {safe(hint)[:40]}".strip())
+                # Catatan progres untuk pemilik, bukan untuk mesin: kalimat
+                # Indonesia tanpa nama tool/parameter (16 Des: "github_api
+                # /repos/..." pernah bocor ke chat; lihat humanize).
+                turn.steps.append(humanize.step(name, kwargs))
             try:
                 out = await fn(**kwargs)
                 if secrets:

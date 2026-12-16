@@ -183,7 +183,10 @@ async def test_debug_request_finds_and_really_fixes_the_bug(world, scripted):
     assert "let i = 0" in (world.root / "shop" / "app.js").read_text()
     audit = [json.loads(ln)["tool"] for ln in policy.AUDIT.read_text().splitlines()]
     assert "edit_file" in audit                   # the audit log now proves the edit
-    assert "edit_file shop/app.js" in world.turn.steps
+    # Catatan progres untuk pemilik: kalimat manusia, tanpa nama tool (16 Des).
+    assert "mengubah file app.js" in world.turn.steps
+    steps = " ".join(world.turn.steps)
+    assert "edit_file" not in steps and "read_file" not in steps
     assert reply.startswith("showOrder/placeOrder tidak ada") and "Catatan" not in reply
 
 
@@ -244,7 +247,8 @@ async def test_hang_reports_progress_instead_of_silence(world, scripted, monkeyp
     t0 = time.monotonic()
     reply = await agent.run_agent("audit semua file di shop", chat_id=CHAT)
     assert time.monotonic() - t0 < 3
-    assert reply.startswith("Belum selesai") and "list_dir shop" in reply and "lanjut" in reply
+    assert (reply.startswith("Belum selesai") and "melihat isi folder shop" in reply
+            and "lanjut" in reply)
 
     # the work done before the deadline is in the transcript, so "lanjut" continues it
     seen = []
@@ -429,4 +433,5 @@ async def test_stubborn_handoff_is_marked(world, scripted, github):
     scripted(script)
     reply = await agent.run_agent("publish repo toko-online ke github pages", chat_id=CHAT)
     assert reply.startswith("Tidak bisa dari sini")
-    assert "dicek tanpa token GitHub" in reply and "belum dicoba lewat github_api" in reply
+    assert "dicek tanpa token GitHub" in reply and "belum dicoba lewat jalur GitHub" in reply
+    assert "github_api" not in reply and "http_request" not in reply
