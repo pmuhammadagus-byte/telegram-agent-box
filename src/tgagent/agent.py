@@ -17,6 +17,7 @@ import contextvars
 import logging
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
@@ -151,6 +152,10 @@ WORST_CASE_S = AGENT_TIMEOUT_S + RETRY_TIMEOUT_S
 MAX_VERIFY_RETRIES = 2
 
 _agent: Agent | None = None
+# The model the agent was built with, and a cached "bare" agent (same tools,
+# no MCP, no web-search capability): the last rung of the degradation ladder.
+_built_model = None
+_bare: Agent | None = None
 
 
 def _one_model(settings: Settings, name: str):
@@ -212,13 +217,14 @@ def build(settings: Settings | None = None, model=None) -> Agent:
     """The agent, built on first use so importing needs neither token nor key.
     `model` overrides the configured one (tests drive the real agent with a
     scripted model through this seam)."""
-    global _agent
+    global _agent, _bare, _built_model
     if _agent is None:
         settings = settings or Settings(validate=model is None)
-        science = SCIENCE_LINE if (settings.SCIENCE_RESEARCH and not settings.FAST_MODE) else ""
+        _built_model = model or _model(settings)
+        _bare = None  # built on demand, from the same model and settings
         agent = Agent(
-            model or _model(settings),
-            instructions=SYSTEM_PROMPT.format(science=science),
+            _built_model,
+            instructions=_instructions(settings),
             tools=[*tools.ALL, *tools.load_dynamic_tools(), *_search_tool(settings)],
             capabilities=_search_capabilities(settings),
             retries={"output": MAX_VERIFY_RETRIES + 1, "tools": 2},
@@ -228,6 +234,28 @@ def build(settings: Settings | None = None, model=None) -> Agent:
         # works on the very next message without a restart.
         _agent = agent
     return _agent
+
+
+def _instructions(settings: Settings) -> str:
+    science = SCIENCE_LINE if (settings.SCIENCE_RESEARCH and not settings.FAST_MODE) else ""
+    return SYSTEM_PROMPT.format(science=science)
+
+
+def _bare_agent() -> Agent:
+    """The agent without the pieces that can be down: same tools and prompt,
+    no MCP toolsets and no web-search capability (which carries Exa/DDG).
+    Used only after a search-backend failure, so the owner still gets an
+    answer instead of an error message."""
+    global _bare
+    if _bare is None:
+        _bare = Agent(
+            _built_model,
+            instructions=_instructions(Settings(validate=False)),
+            tools=[*tools.ALL, *tools.load_dynamic_tools()],
+            retries={"output": MAX_VERIFY_RETRIES + 1, "tools": 2},
+        )
+        _bare.output_validator(_verify_reply)
+    return _bare
 
 
 # ---- LLM ke-2: sarjana sains & teknik -------------------------------------
@@ -447,12 +475,12 @@ def _is_timeout(exc: BaseException) -> bool:
     return isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or "Timeout" in type(exc).__name__
 
 
-async def _drive(user_prompt, msgs, ctx, toolsets, holder):
+async def _drive(user_prompt, msgs, ctx, toolsets, holder, agent=None):
     kw = {"message_history": msgs, "instructions": ctx,
           "model_settings": {"timeout": REQUEST_TIMEOUT_S}}
     if toolsets:
         kw["toolsets"] = toolsets
-    async with build().iter(user_prompt, **kw) as run:
+    async with (agent or build()).iter(user_prompt, **kw) as run:
         holder["run"] = run
         async for _node in run:
             pass
@@ -470,8 +498,9 @@ def _partial(holder, start: int) -> list:
 
 
 async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
-    """Run the model with tools until it gives a verified answer or the
-    budget is used. Never raises for timeouts; other errors propagate."""
+    """Run the model with tools until it gives a verified answer or the budget
+    is used, degrading instead of dying: full agent -> without MCP -> without
+    web search. Never raises for timeouts; other errors propagate."""
     from tgagent import mcp as mcp_mod
 
     # A broken mcp.json must not fail the turn: servers_or_error() reports the
@@ -486,24 +515,50 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
         note = ("\n\n(Catatan: ~/.tgagent/mcp.json tidak bisa dibaca, jadi konektor MCP "
                 f"tidak dipakai kali ini. Perbaiki filenya lewat terminal. {mcp_error})")
     try:
-        toolsets = mcp_mod.load_toolsets()
         try:
-            result = await asyncio.wait_for(
-                _drive(user_prompt, msgs, ctx, toolsets, holder), budget_s)
-        except Exception as exc:
-            if _is_timeout(exc) or not toolsets or _is_model_error(exc):
-                raise  # a model API error is retried by _attempt_retrying
-            # A connector that is down or rejects its token must not break
-            # the chat: answer without MCP and say which part was skipped.
-            logger.warning("run with MCP failed, retrying without: %s", exc)
-            st.attempts, holder = 0, {}
-            result = await asyncio.wait_for(
-                _drive(user_prompt, msgs, ctx, None, holder),
-                max(5.0, deadline - time.monotonic()))
-            note += ("\n\n(Catatan: konektor MCP gagal dipakai kali ini, dijawab tanpa MCP. "
-                     "Cek dengan /mcp test <nama>.)")
-        new = list(result.new_messages())
-        return _Outcome(str(result.output) + note, new, verify.ledger(new))
+            toolsets = mcp_mod.load_toolsets()
+        except Exception as exc:  # config rusak: jangan gagalkan turn
+            logger.warning("toolsets MCP tidak bisa dimuat (%s); jalan tanpa MCP",
+                           _safe_text(exc))
+            toolsets = []
+        # Rungs, tried in order while nothing has run yet: (MCP toolsets, agent,
+        # note for the owner when this rung is skipped).
+        ladder: list[tuple[list | None, Callable | None, str]] = [
+            (toolsets or None, None, ""),
+            (None, None, ("konektor MCP gagal dipakai kali ini, dijawab tanpa MCP. "
+                          "Cek: /mcp test <nama>.")),
+            (None, _bare_agent, "pencarian web gagal dipakai kali ini, dijawab tanpa pencarian web."),
+        ]
+        if not toolsets:
+            del ladder[1]  # tidak ada MCP: rung 1 tidak ada bedanya
+        skipped: list[str] = []
+        err: BaseException | None = None
+        for i, (sets, make_agent, why) in enumerate(ladder):
+            budget = budget_s if i == 0 else max(5.0, deadline - time.monotonic())
+            try:
+                result = await asyncio.wait_for(
+                    _drive(user_prompt, msgs, ctx, sets, holder,
+                           make_agent() if make_agent else None), budget)
+            except Exception as exc:
+                # Sudah ada tool yang jalan: efek samping mungkin sudah terjadi,
+                # jadi turn TIDAK diulang dari awal, cukup dilaporkan.
+                done = verify.ledger(_partial(holder, len(msgs)))
+                if (_is_timeout(exc) or _is_model_error(exc) or done
+                        or i + 1 >= len(ladder)):
+                    raise
+                logger.warning("turn gagal di tingkat %d/%d (%s: %s); coba lagi dengan "
+                               "bagian eksternal lebih sedikit", i + 1, len(ladder),
+                               type(exc).__name__, _safe_text(exc))
+                skipped.append(ladder[i + 1][2])
+                st.attempts, holder = 0, {}
+                err = exc
+                continue
+            new = list(result.new_messages())
+            for n in skipped:
+                note += f"\n\n(Catatan: {n})"
+            return _Outcome(str(result.output) + note, new, verify.ledger(new))
+        else:
+            raise _TurnFailed(err or RuntimeError("tidak ada tingkat yang berhasil"), [])
     except Exception as exc:
         new = _partial(holder, len(msgs))
         if not _is_timeout(exc):
@@ -593,11 +648,31 @@ def _error_reply(exc: BaseException, calls=None) -> str:
                f"{MODEL_RETRIES + 1} percobaan. Bot tetap hidup; kirim ulang pesannya "
                "beberapa menit lagi.")
     else:
-        msg = (f"Maaf, terjadi error: {type(exc).__name__}. Kalau berulang, cek API key / "
-               "MODEL / base URL dengan: tgagent doctor")
+        # Sebut penyebabnya (yang bisa ditindaklanjuti), tapi tanpa rahasia.
+        detail = _safe_text(exc)
+        msg = (f"Maaf, terjadi error dari luar: {type(exc).__name__}"
+               + (f" - {detail}" if detail else "")
+               + ". Kalau berulang, cek API key / MODEL / base URL dengan: tgagent doctor")
     if calls:
         msg += f"\nYang sudah dikerjakan sebelum gagal: {verify.summary(calls)}."
     return msg
+
+
+# Nilai yang tidak boleh masuk chat atau log meski muncul di pesan error.
+_SECRET_TEXT = re.compile(
+    r"(sk-[A-Za-z0-9_\-]{8,}|gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}"
+    r"|AIza[A-Za-z0-9_\-]{10,}|xox[baprs]-[A-Za-z0-9\-]{8,}"
+    r"|(?i:bearer)\s+[A-Za-z0-9._\-]{8,}"
+    r"|(?i:(?:api[_-]?key|access[_-]?token|authorization|password|token))\s*[=:]\s*\S{6,})")
+
+
+def _safe_text(exc: BaseException, limit: int = 200) -> str:
+    """Error text that is safe to put in a chat message or a log line: secrets
+    masked, control characters and newlines flattened, length capped."""
+    text = _SECRET_TEXT.sub("[RAHASIA]", str(exc))
+    text = "".join(ch if ch.isprintable() else " " for ch in text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:limit]
 
 
 class _TurnFailed(Exception):
@@ -636,7 +711,7 @@ async def _attempt_retrying(user_prompt, msgs, ctx, prompt, budget_s: float) -> 
                     or time.monotonic() + wait + 5 > deadline:
                 raise
             logger.warning("model API failed (%s: %s), retry %d in %.0fs",
-                           type(exc).__name__, exc, attempt + 1, wait)
+                           type(exc).__name__, _safe_text(exc), attempt + 1, wait)
             turn = runtime.current.get()
             if wait >= 10 and turn is not None and turn.send is not None and attempt == 0:
                 try:

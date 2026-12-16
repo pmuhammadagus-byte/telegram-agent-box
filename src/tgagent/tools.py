@@ -98,6 +98,26 @@ def _human_bytes(n: int) -> str:
     return f"{n} B"
 
 
+def _net_error(url: str, exc: Exception) -> str:
+    """A network failure as the agent needs it: which host, what went wrong,
+    and one next step. Replaces a bare "ConnectError: [Errno -2]"."""
+    host = urlparse(url).hostname or url
+    kind = type(exc).__name__
+    hint = {
+        "ConnectError": "host tidak bisa dihubungi (cek ejaan/DNS, atau layanannya mati)",
+        "ConnectTimeout": "koneksi ke host melebihi batas waktu",
+        "ReadTimeout": "host menerima permintaan tapi tidak mengirim balasan (batas 20s)",
+        "WriteTimeout": "permintaan tidak selesai dikirim ke host",
+        "PoolTimeout": "terlalu banyak permintaan menunggu koneksi",
+        "RemoteProtocolError": "host memutus koneksi sebelum balasan selesai",
+        "TooManyRedirects": "redirect terlalu banyak",
+        "InvalidURL": "URL tidak valid",
+        "ProxyError": "proxy bot menolak koneksi ini",
+    }.get(kind, "coba lagi setelah beberapa saat")
+    return (f"ERROR: gagal mengakses {host} ({kind}). {hint}. "
+            "Halaman butuh JavaScript? Pakai browser_screenshot.")
+
+
 async def _read_capped(resp, limit: int) -> tuple[bytes, bool]:
     """Body bytes up to `limit`, plus whether the response had more.
 
@@ -338,19 +358,24 @@ async def web_fetch(url: str) -> str:
     policy.check_url(url)
     limit = config.bytes_setting("MAX_FETCH_BYTES", config.DEFAULT_MAX_FETCH_BYTES)
     status, encoding, body, cut = 0, "utf-8", b"", False
-    async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
-        # follow redirects by hand so every hop is re-checked
-        for _ in range(5):
-            async with c.stream("GET", url,
-                                headers={"User-Agent": "Mozilla/5.0 telegram-agent"}) as r:
-                if r.is_redirect and r.headers.get("location"):
-                    url = str(httpx.URL(url).join(r.headers["location"]))
-                    policy.check_url(url)
-                    continue
-                status = r.status_code
-                encoding = getattr(r, "charset_encoding", None) or "utf-8"
-                body, cut = await _read_capped(r, limit)
-            break
+    try:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
+            # follow redirects by hand so every hop is re-checked
+            for _ in range(5):
+                async with c.stream("GET", url,
+                                    headers={"User-Agent": "Mozilla/5.0 telegram-agent"}) as r:
+                    if r.is_redirect and r.headers.get("location"):
+                        url = str(httpx.URL(url).join(r.headers["location"]))
+                        policy.check_url(url)
+                        continue
+                    status = r.status_code
+                    encoding = getattr(r, "charset_encoding", None) or "utf-8"
+                    body, cut = await _read_capped(r, limit)
+                break
+    except (httpx.HTTPError, OSError) as exc:
+        # Jaringan mati / DNS gagal / TLS ditolak: sebut host-nya dan langkah
+        # berikutnya, jangan menyerahkan "ConnectError" mentah.
+        return _net_error(url, exc)
     try:
         text = body.decode(encoding, errors="replace")
     except LookupError:  # charset ngawur dari server
@@ -582,8 +607,8 @@ async def http_request(url: str, method: str = "GET", body: str = "") -> str:
                 status, reason = r.status_code, r.reason_phrase
                 encoding = getattr(r, "charset_encoding", None) or "utf-8"
                 raw, cut = await _read_capped(r, limit)
-    except Exception as e:
-        return f"ERROR: {type(e).__name__}: {e}"
+    except (httpx.HTTPError, OSError) as e:
+        return _net_error(url, e)
     try:
         text = raw.decode(encoding, errors="replace")
     except LookupError:  # charset ngawur dari server
