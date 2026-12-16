@@ -673,6 +673,10 @@ def main() -> None:
 
         print(restart_bot())
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "skill":
+        from tgagent import skills
+
+        sys.exit(skills.cli(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == "secret":
         from tgagent.doctor import set_secret
 

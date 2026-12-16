@@ -29,7 +29,7 @@ Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti reka
 | | |
 |---|---|
 | 🧠 **Ingat kamu** | preferensi & fakta disimpan, tidak perlu mengulang |
-| 📚 **Skill** | pasang skill asli dari GitHub (`/skills install obra/superpowers`) lalu dipakai saat tugasnya cocok; bot tidak membuat skill sendiri |
+| 📚 **Skill** | pasang skill asli dari GitHub lewat terminal (`tgagent skill install obra/superpowers`) lalu dipakai saat tugasnya cocok; bot tidak membuat skill sendiri |
 | ⏰ **Jalan sendiri** | "tiap hari jam 7" jadi routine yang mengirim hasil |
 | 💬 **Mengabari** | update progres saat tugas panjang |
 | 🛠️ **Bisa kerja beneran** | 50 tool: file, shell, git, test, web, analisa kode |
@@ -145,7 +145,7 @@ Bot bekerja seperti rekan, bukan eksekutor sekali jalan:
 | Fitur | Cara kerja | Lihat/kelola |
 |---|---|---|
 | **Memori** | fakta & preferensimu disimpan (`remember`) dan dibaca di setiap percakapan, jadi kamu tidak mengulang | `/memory`, `/memory hapus <id>` |
-| **Skill** | skill dari GitHub dipasang ke `~/.tgagent/skills/<nama>/SKILL.md` (dengan persetujuanmu) dan dibaca saat tugasnya cocok; bot tidak menulis skill sendiri | `/skills` |
+| **Skill** | skill dari GitHub dipasang ke `~/.tgagent/skills/<nama>/SKILL.md` lewat terminal dan dibaca saat tugasnya cocok; bot tidak menulis skill sendiri | `/skills` (daftar), `tgagent skill` |
 | **Routine** | "rangkum berita AI tiap hari jam 07:00" jadi tugas terjadwal yang jalan sendiri dan mengirim hasilnya | `/routines`, `/routines hapus <id>` |
 | **Kabar progres** | tugas panjang dapat update singkat (`send_update`, maks 5 per tugas) sebelum jawaban akhir | otomatis |
 | **Berbasis bukti** | rencana di todo, kerjakan, cek, lalu lapor hasil dulu | otomatis |
@@ -208,7 +208,7 @@ dilewati, tidak dikirim beruntun.
 | `/start`, `/help` | penjelasan singkat |
 | `/auth <kode>` | verifikasi akses dengan `AUTH_CODE` (sekali per akun) |
 | `/memory` | lihat yang diingat bot; `/memory hapus <id>` |
-| `/skills` | daftar skill terpasang |
+| `/skills` | daftar skill terpasang (pasang/hapus hanya lewat terminal) |
 | `/routines` | tugas terjadwal; `/routines hapus <id>` |
 | `/mcp` | konektor MCP: `list`, `test` (tambah/hapus hanya lewat terminal) |
 | `/reset` | hapus riwayat percakapan chat ini (memori & skill tetap) |
@@ -298,21 +298,26 @@ Perhatian: `r` di TUI memulai poller kedua kalau service sudah jalan — bot kin
 menolaknya dengan pesan `SystemExit` (lock single-instance), jadi tidak ada lagi
 409 Conflict; tapi tetap matikan yang satu dulu sebelum menyalakan yang lain.
 
-## Pasang skill dari GitHub
+## Pasang skill dari GitHub — hanya lewat terminal
 
 Skill format `SKILL.md` (mis. [obra/superpowers](https://github.com/obra/superpowers))
-bisa dipasang langsung:
+dipasang **lewat terminal**, tidak lewat chat Telegram. Sub-perintah
+`/skills install` dan `/skills hapus` sudah dihapus dari chat: mengirimnya hanya
+menampilkan daftar skill, tanpa mengubah apa pun.
+
+Di mesin bot:
 
 ```
-/skills install obra/superpowers
-/skills install owner/repo/skills/nama-skill
-/skills install https://github.com/owner/repo/tree/main/skills
+tgagent skill install obra/superpowers
+tgagent skill install owner/repo/skills/nama-skill
+tgagent skill install https://github.com/owner/repo/tree/main/skills
+tgagent skill hapus <nama>
+tgagent skill list
 ```
 
 Setiap folder berisi `SKILL.md` jadi satu skill di `~/.tgagent/skills/` (beserta file
 pendukungnya). Skill bernama sama tidak ditimpa kecuali ditambah `--ganti`.
-Bisa juga minta biasa ("pasang skill superpowers"): agent memakai `skill_install`
-dan meminta persetujuanmu lewat tombol dulu. `/skills hapus <nama>` untuk menghapus.
+Skill baru langsung terbaca oleh agent di pesan berikutnya, tanpa restart.
 
 ## Mode webhook (InstaBox / mesin yang bisa tidur)
 
@@ -469,7 +474,7 @@ Bot:  run_pytest() -> baca error -> edit_file() -> run_pytest() lagi -> lapor
 ## Self-review (agent memeriksa dirinya sendiri)
 
 Setiap kali ada "komposisi" baru masuk sistem — tool baru lewat `add_tool`,
-konektor MCP baru (perubahan `mcp.json`), skill terpasang (`/skills install`), isi `.env`
+konektor MCP baru (perubahan `mcp.json`), skill terpasang (`tgagent skill install`), isi `.env`
 berubah, error yang berulang, atau tiap `SELF_REVIEW_INTERVAL_H` jam — agent
 menjalankan satu siklus: **periksa kelemahan → tingkatkan → daur ulang**.
 

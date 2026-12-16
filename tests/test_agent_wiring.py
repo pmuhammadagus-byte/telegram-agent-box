@@ -71,6 +71,7 @@ def test_prompt_forbids_faking_github_skills():
     from tgagent import agent
     low = agent.SYSTEM_PROMPT.lower()
     assert "skill_install" in low and "tidak membuat skill sendiri" in low
+    assert "tgagent skill install" in low             # jalur resmi: terminal
     for gone in ("skill_write", "learn:", "recall_lessons", "pelajaran", "lessons"):
         assert gone not in low and gone not in agent.CONTEXT.lower()
 

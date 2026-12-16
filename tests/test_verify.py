@@ -102,9 +102,10 @@ def test_skill_written_instead_of_installed():
                                   prompt="install skill obra superpower")
     sh = [ok("bash", "", command="mkdir -p ~/.tgagent/skills/superpower && echo x > ~/.tgagent/skills/superpower/SKILL.md")]
     assert "faked_skill" in kinds("Skill superpower siap.", sh, prompt="pasang skill obra superpower")
-    real = calls + [ok("skill_install", "sumber: obra/superpowers\nbrainstorming: installed")]
-    assert "faked_skill" not in kinds("Terpasang dari obra/superpowers.", real,
-                                      prompt="install skill obra superpower")
+    # skill_install dari chat selalu ditolak sekarang; tiruan tetap ditandai
+    real = calls + [ok("skill_install", "DITOLAK: Pasang/hapus skill hanya lewat terminal")]
+    assert "faked_skill" in kinds("Terpasang dari obra/superpowers.", real,
+                                  prompt="install skill obra superpower")
     # ordinary code edits during an install request are not imitations
     code = [ok("write_file", "wrote", path="shop/app.js", content="x")]
     assert "faked_skill" not in kinds("app.js diubah.", code, prompt="install skill obra superpower")

@@ -1,7 +1,7 @@
 """Skills: SKILL.md packages installed from GitHub (or by the owner) and reused.
 
-The agent never writes skills itself; it installs real ones (skill_install,
-/skills install) and reads them (skill_read).
+The agent never writes skills itself; skills are installed from the terminal
+only (CLI `tgagent skill install/hapus`, `skills.cli()`) and read via skill_read.
 
 Each skill is ~/.tgagent/skills/<name>/SKILL.md with a small header:
 
@@ -29,6 +29,24 @@ from tgagent import paths
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 MAX_BODY = 20000
+
+
+# Satu sumber pesan penolakan mutasi skill lewat chat: dipakai bot.py dan
+# skill_install. Jalur resminya terminal (tgagent skill ...); ubah teks di sini saja.
+SKILL_TERMINAL_ONLY = (
+    "Pasang/hapus skill hanya lewat terminal: "
+    "tgagent skill install <owner/repo> atau tgagent skill hapus <nama>. "
+    "/skills (daftar) tetap bisa di chat."
+)
+
+
+# Satu sumber pesan arahan jalur skill lewat terminal (dipakai skill_install);
+# ubah teksnya di sini saja.
+SKILL_TERMINAL_ONLY = (
+    "Pasang/hapus skill hanya lewat terminal: "
+    "tgagent skill install <owner/repo> atau tgagent skill hapus <nama>. "
+    "/skills di chat hanya untuk melihat daftar."
+)
 
 
 def _dir() -> Path:
@@ -311,3 +329,35 @@ def save(pkgs: list[Package], overwrite: bool = False) -> list[tuple[str, str]]:
 
 def install(source: str, overwrite: bool = False) -> list[tuple[str, str]]:
     return save(fetch(source), overwrite)
+
+
+def cli(argv: list[str]) -> int:
+    """`tgagent skill ...`: jalur resmi pasang/hapus skill dari terminal."""
+    if len(argv) >= 2 and argv[0] in ("install", "pasang"):
+        overwrite = "--ganti" in argv[2:] or "--overwrite" in argv[2:]
+        print(f"Mengunduh skill dari {argv[1]}...")
+        try:
+            res = install(argv[1], overwrite)
+        except (ValueError, FileNotFoundError, PermissionError) as exc:
+            print(f"Gagal: {exc}")
+            return 1
+        except Exception as exc:  # network etc.
+            print(f"Gagal mengunduh: {type(exc).__name__}: {exc}")
+            return 1
+        for name, status in res:
+            print(f"{name}: {status}")
+        return 0
+    if len(argv) == 2 and argv[0] in ("hapus", "remove", "rm"):
+        try:
+            ok = delete(argv[1])
+        except ValueError as exc:
+            print(f"Gagal: {exc}")
+            return 1
+        print("Skill dihapus." if ok else "Skill tidak ditemukan.")
+        return 0 if ok else 1
+    if argv[:1] == ["list"]:
+        print(render() or "Belum ada skill.")
+        return 0
+    print("Pakai: tgagent skill install <owner/repo> [--ganti] | "
+          "tgagent skill hapus <nama> | tgagent skill list")
+    return 2

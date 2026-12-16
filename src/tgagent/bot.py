@@ -293,37 +293,13 @@ async def cmd_skills(message: Message) -> None:
     if not _allowed(message):
         await message.answer("Akses ditolak. Kirim /auth <kode> untuk verifikasi.")
         return
-    parts = (message.text or "").split()
-    sub = parts[1].lower() if len(parts) > 1 else ""
-    if sub in ("install", "pasang") and len(parts) >= 3:
-        overwrite = "--ganti" in parts[3:] or "--overwrite" in parts[3:]
-        await message.answer(html.escape(f"Mengunduh skill dari {parts[2]}..."))
-        try:
-            res = await asyncio.to_thread(skills.install, parts[2], overwrite)
-        except (ValueError, FileNotFoundError, PermissionError) as exc:
-            await message.answer(html.escape(f"Gagal: {exc}"))
-            return
-        except Exception as exc:  # network etc.
-            await message.answer(html.escape(f"Gagal mengunduh: {type(exc).__name__}: {exc}"))
-            return
-        lines = "\n".join(f"{n}: {s}" for n, s in res)
-        tip = ("\n\nYang sudah ada tidak diganti; tambah --ganti untuk menimpa."
-               if any("sudah ada" in s for _, s in res) else "")
-        await _reply(message, html.escape(lines + tip))
-        if any("dipasang" in s for _, s in res):
-            self_review.on_event("skill_added", _self_review_notify)
-        return
-    if sub in ("hapus", "remove", "rm") and len(parts) == 3:
-        try:
-            ok = skills.delete(parts[2])
-        except ValueError as exc:
-            await message.answer(html.escape(f"Gagal: {exc}"))
-            return
-        await message.answer("Skill dihapus." if ok else "Skill tidak ditemukan.")
-        return
+    # Pasang/hapus skill TIDAK lewat chat: sub-perintah install/hapus dihapus
+    # dari handler, jadi /skills install ... hanya menampilkan daftar dan tidak
+    # mengubah apa pun. Jalur resminya terminal (tgagent skill ...).
     text = skills.render()
-    help_ = ("\n\n/skills install <owner/repo> pasang dari GitHub (mis. obra/superpowers)\n"
-             "/skills hapus <nama> hapus satu skill")
+    help_ = ("\n\nPasang/hapus skill lewat terminal: "
+             "tgagent skill install <owner/repo> atau tgagent skill hapus <nama>. "
+             "/skills di chat hanya untuk melihat daftar.")
     await _reply(message, html.escape((text or "Belum ada skill.") + help_))
 
 

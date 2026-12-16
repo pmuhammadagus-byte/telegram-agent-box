@@ -59,11 +59,10 @@ async def skill_read(name: str, file: str = "") -> str:
 
 @_logged("skill_install")
 async def skill_install(source: str, overwrite: bool = False) -> str:
-    """Pasang skill dari GitHub saat user memintanya, mis. 'obra/superpowers',
-    'owner/repo/skills/nama', atau URL github.com/.../tree/main/skills. Setiap
-    folder berisi SKILL.md jadi satu skill. Pemilik bot diminta menyetujui lewat
-    tombol sebelum ditulis. overwrite=True mengganti skill bernama sama."""
-    import asyncio
+    """Dinonaktifkan lewat chat: skill hanya dipasang lewat terminal.
+
+    Backend skills.install() tetap ada (dipakai CLI `tgagent skill install`)."""
+    return "DITOLAK: " + skills.SKILL_TERMINAL_ONLY
 
     turn = runtime.current.get()
     if turn is None or turn.confirm is None:

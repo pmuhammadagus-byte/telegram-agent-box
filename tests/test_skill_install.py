@@ -75,6 +75,25 @@ def test_install_subdir_and_no_overwrite():
     assert skills.install("obra/superpowers/skills/brainstorming", overwrite=True) == [("brainstorming", "dipasang")]
 
 
+def test_cli_install_hapus_list(capsys):
+    """`tgagent skill ...` adalah jalur resmi pasang/hapus skill dari terminal."""
+    assert skills.cli(["install", "obra/superpowers"]) == 0
+    out = capsys.readouterr().out
+    assert "brainstorming: dipasang" in out and "systematic-debugging: dipasang" in out
+
+    assert skills.cli(["hapus", "brainstorming"]) == 0
+    assert "Skill dihapus." in capsys.readouterr().out
+
+    assert skills.cli(["hapus", "tidak-ada"]) == 1
+    assert "Skill tidak ditemukan." in capsys.readouterr().out
+
+    assert skills.cli(["list"]) == 0
+    assert "systematic-debugging" in capsys.readouterr().out
+
+    assert skills.cli([]) == 2
+    assert "tgagent skill install" in capsys.readouterr().out
+
+
 def test_read_file_cannot_escape(tmp_path):
     skills.install("obra/superpowers")
     with pytest.raises(FileNotFoundError):
@@ -93,24 +112,15 @@ def test_delete_removes_folder(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_tool_needs_owner_approval(tmp_path):
+async def test_tool_rejected_from_chat(tmp_path):
+    """skill_install lewat chat ditolak; jalur resminya CLI `tgagent skill install`."""
     from tgagent import assistant_tools as at
 
     tok = runtime.current.set(None)
     out = await at.skill_install(source="obra/superpowers")
     runtime.current.reset(tok)
-    assert out.startswith("ERROR") and skills.index() == []
-
-    asked = []
-
-    async def deny(q):
-        asked.append(q)
-        return False
-
-    tok = runtime.current.set(runtime.Turn(1, 2, None, confirm=deny))
-    out = await at.skill_install(source="obra/superpowers")
-    runtime.current.reset(tok)
-    assert "menolak" in out and skills.index() == [] and "brainstorming" in asked[0]
+    assert out.startswith("DITOLAK") and "tgagent skill install" in out
+    assert skills.index() == []
 
     async def allow(q):
         return True
@@ -118,7 +128,7 @@ async def test_tool_needs_owner_approval(tmp_path):
     tok = runtime.current.set(runtime.Turn(1, 2, None, confirm=allow))
     out = await at.skill_install(source="obra/superpowers")
     runtime.current.reset(tok)
-    assert "brainstorming: dipasang" in out
+    assert out.startswith("DITOLAK") and skills.index() == []
 
 
 def test_suggest_close_repo_name():

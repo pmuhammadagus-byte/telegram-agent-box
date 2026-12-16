@@ -59,6 +59,13 @@ async def test_tools_need_a_turn():
     assert (await at.remember(fact="x")).startswith("ERROR")
 
 
+async def test_skill_install_from_chat_is_disabled(turn):
+    """skill_install via chat ditolak; jalur resminya terminal."""
+    t, _ = turn
+    out = await at.skill_install(source="obra/superpowers")
+    assert out.startswith("DITOLAK") and "tgagent skill install" in out
+
+
 def test_registered_in_agent_tools():
     from tgagent import tools
 

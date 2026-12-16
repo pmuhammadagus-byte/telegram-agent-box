@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 # Tools whose success means something on disk / remote really changed.
 WRITE_TOOLS = {"write_file", "edit_file", "regex_replace", "git_commit", "bash",
-               "skill_install", "delegate", "add_tool"}
+               "delegate", "add_tool"}
 # A bash call counts as a change only when the command can change something.
 _BASH_WRITE = re.compile(
     r"sed\s+-i|perl\s+-[a-z]*i|(?<![0-9&>])>{1,2}(?!&)|\btee\b|\bmv\b|\bcp\b|\brm\b|\bpatch\b|\bmkdir\b|"
@@ -102,8 +102,6 @@ def is_write(c: Call) -> bool:
         return False
     if c.name == "regex_replace":
         return c.output.startswith("edited")
-    if c.name == "skill_install":
-        return "dipasang" in c.output
     if c.name == "github_api":
         return (str(c.args.get("method", "GET")).upper() != "GET"
                 and bool(re.match(r"status=2\d\d\b", c.output)))
@@ -374,13 +372,12 @@ def check(reply: str, turn: list[Call], *, prompt: str = "", known: str = "",
                 f"(Catatan: server menjawab status {', '.join(sorted(codes))}; lihat alasannya "
                 "di output tool.)"))
 
-    if install_request(prompt) and not any(c.name == "skill_install" for c in turn) \
+    if install_request(prompt) \
             and any(c.ok and is_write(c) and _SKILL_FILE.search(_text(c.args)) for c in turn):
         problems.append(Problem(
             "faked_skill",
             "User minta MEMASANG skill dari luar, tapi kamu menulis file skill sendiri. "
-            "Skill hanya dipasang dari sumber aslinya: skill_install(owner/repo), mis. "
-            "skill_install('obra/superpowers').",
+            "Skill hanya dipasang lewat terminal: tgagent skill install <owner/repo>.",
             "(Catatan: file skill di atas ditulis sendiri, bukan dipasang dari sumbernya.)"))
     return problems
 

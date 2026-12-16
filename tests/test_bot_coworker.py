@@ -2,6 +2,8 @@
 
 MCP config mutations (/mcp add, /mcp hapus, mcp_remove) are disabled via
 chat: the terminal is the only official writer of ~/.tgagent/mcp.json.
+Skill install/hapus subcommands are removed from the /skills handler: chat
+cannot mutate skills, only `tgagent skill ...` in the terminal can.
 """
 import json
 from types import SimpleNamespace
@@ -180,16 +182,33 @@ async def test_choice_button_round_trip(monkeypatch):
     assert "kedaluwarsa" in cb2.answer.await_args.args[0]
 
 
-async def test_skills_install_command(monkeypatch, tmp_path):
+async def test_skills_install_command_is_removed(monkeypatch):
+    """Sub-perintah install/hapus dihapus dari handler: /skills install ... hanya
+    menampilkan daftar, tidak mengunduh dan tidak mengubah apa pun."""
     from tgagent import skills
-    calls = []
 
-    def fake_install(src, overwrite):
-        calls.append((src, overwrite))
-        return [("brainstorming", "dipasang")]
+    async def no_install(*a, **k):
+        raise AssertionError("skills.install dipanggil dari chat")
 
-    monkeypatch.setattr(skills, "install", fake_install)
+    monkeypatch.setattr(skills, "install", no_install)
     m = msg("/skills install obra/superpowers")
     await bot_mod.cmd_skills(m)
-    assert calls == [("obra/superpowers", False)]
-    assert "brainstorming: dipasang" in m.answer.await_args.args[0]
+    assert "tgagent skill install" in m.answer.await_args.args[0]
+
+
+async def test_skills_hapus_command_is_removed(monkeypatch):
+    from tgagent import skills
+
+    def no_delete(name):
+        raise AssertionError("skills.delete dipanggil dari chat")
+
+    monkeypatch.setattr(skills, "delete", no_delete)
+    d = msg("/skills hapus brainstorming")
+    await bot_mod.cmd_skills(d)
+    assert "tgagent skill hapus" in d.answer.await_args.args[0]
+
+
+async def test_skills_list_still_works():
+    m = msg("/skills")
+    await bot_mod.cmd_skills(m)
+    assert "Belum ada skill" in m.answer.await_args.args[0]

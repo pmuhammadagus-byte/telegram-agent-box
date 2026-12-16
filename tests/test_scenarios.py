@@ -9,9 +9,7 @@ The script then behaves well only if the agent core pushes it there; the
 stubborn variants show what the owner receives when the model never improves.
 """
 import asyncio
-import io
 import json
-import tarfile
 import time
 
 import pytest
@@ -86,38 +84,18 @@ def world(monkeypatch, tmp_path):
     runtime.current.reset(token)
 
 
-def _tarball(files):
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        for name, text in files.items():
-            data = text.encode()
-            info = tarfile.TarInfo(f"obra-superpowers-abc123/{name}")
-            info.size = len(data)
-            tar.addfile(info, io.BytesIO(data))
-    return buf.getvalue()
 
+async def test_skill_request_points_to_terminal(world, scripted, monkeypatch):
+    """Minta pasang skill lewat chat tidak lagi mengunduh apa pun: skill_install
+    ditolak dan agent mengarahkan ke `tgagent skill install` di terminal."""
+    def no_download(owner, repo, ref):
+        raise AssertionError("skill terunduh lewat chat")
 
-# ---- (1) "install skill obra superpower" -------------------------------------
-
-async def test_skill_request_installs_the_real_repo(world, scripted, monkeypatch):
-    tried = []
-
-    def download(owner, repo, ref):
-        tried.append(f"{owner}/{repo}")
-        if repo != "superpowers":
-            raise skills.RepoNotFound(f"repo {owner}/{repo} tidak ditemukan (404)", "superpowers")
-        return _tarball({
-            "skills/brainstorming/SKILL.md": "---\nname: brainstorming\ndescription: Use first\n---\nAsk.",
-            "skills/systematic-debugging/SKILL.md":
-                "---\nname: systematic-debugging\ndescription: Use on bugs\n---\nSteps.",
-        })
-
-    monkeypatch.setattr(skills, "_download", download)
-    # tonight: the model wrote its own imitation with skill_write. That tool is
-    # gone; the only way to get a skill is installing the real one.
+    monkeypatch.setattr(skills, "_download", no_download)
     script = Script(
         ("skill_install", {"source": "obra superpower"}),
-        "Terpasang 2 skill dari obra/superpowers: brainstorming, systematic-debugging.",
+        "Skill cuma bisa dipasang lewat terminal: jalankan "
+        "`tgagent skill install obra/superpowers` di mesin bot, lalu /skills di chat untuk melihat.",
     )
     scripted(script)
     reply = await agent.run_agent("install skill obra superpower", chat_id=CHAT)
@@ -125,13 +103,9 @@ async def test_skill_request_installs_the_real_repo(world, scripted, monkeypatch
     offered = {t.name for t in script.infos[0].function_tools}
     assert "skill_install" in offered
     assert not offered & {"skill_write", "learn", "recall_lessons"}
-    names = [n for n, _ in skills.index()]
-    assert "superpower" not in names
-    assert {"brainstorming", "systematic-debugging"} <= set(names)
-    assert tried == ["obra/superpower", "obra/superpowers"]
-    assert "obra/superpowers" in world.asked[0]       # owner approves the exact source
-    assert "dicocokkan dari 'obra superpower'" in script.tool_results(1)[-1].content
-    assert reply.startswith("Terpasang 2 skill") and "Catatan" not in reply
+    assert skills.index() == []                       # tidak ada skill terpasang
+    assert "tgagent skill install" in script.tool_results(1)[-1].content
+    assert "tgagent skill install" in reply
 
 
 async def test_installed_skills_keep_loading(world):
