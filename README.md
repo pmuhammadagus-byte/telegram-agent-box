@@ -62,6 +62,7 @@ Bisa pakai OpenAI, Anthropic, atau endpoint OpenAI-compatible apa pun.
 - [Pemilik bot & akses](#pemilik-bot--akses)
 - [Konfigurasi](#konfigurasi)
 - [Konektor MCP](#konektor-mcp--url--token-langsung-jalan)
+- [Tutorial: pasang MCP & skill](#tutorial-pasang-mcp--skill-lewat-terminal)
 - [Tool](#tool)
 - [Self-review](#self-review-agent-memeriksa-dirinya-sendiri)
 - [Keamanan](#keamanan)
@@ -375,7 +376,7 @@ Cara resmi menambah/mengubah konektor, di mesin bot:
    }
    ```
 
-3. Restart service (`systemctl restart tgagent`, atau start ulang bot). Config
+3. Restart service (`systemctl --user restart tgagent-bot`, atau start ulang bot). Config
    yang diedit manual langsung dimuat di run berikutnya, tanpa perintah chat.
 
 Setelah itu cukup minta biasa: "cari catatan rapat minggu lalu di Notion".
@@ -409,6 +410,142 @@ Cara kerjanya:
 
 Server yang hanya mendukung **OAuth** (mis. Vercel) belum bisa lewat mode token.
 Pakai token dengan scope minimal, read-only bila memungkinkan.
+
+## Tutorial: pasang MCP & skill (lewat terminal)
+
+Mutasi konektor MCP dan skill **sengaja hanya lewat terminal**, bukan lewat chat Telegram:
+token yang ditempel di chat melewati server Telegram dan ikut tersimpan di riwayat.
+Di chat hanya perintah **read-only** yang tersisa (`/mcp list`, `/mcp test <nama>`,
+`/skills`). Panduan di bawah bisa di-copy-paste; ganti nilai contoh dengan punyamu.
+Tulisan bertanda kurung seperti `<nama>` adalah placeholder — jangan diketik apa adanya.
+
+Prasyarat: terminal ke mesin tempat bot jalan (SSH), dan perintah `tgagent` tersedia.
+
+```bash
+command -v tgagent || source ~/.bashrc
+```
+
+### 1. Pasang konektor MCP (contoh: Notion)
+
+**Langkah 1 — simpan token.** Input tersembunyi, tidak masuk shell history, dan
+langsung tersimpan di `~/.tgagent/.env` dengan izin 600. Nama secret harus HURUF_BESAR
+mengikuti pola `MCP_<NAMA>_TOKEN` (mis. `MCP_NOTION_TOKEN`, `MCP_MY_CRM_TOKEN`):
+
+```bash
+tgagent secret MCP_NOTION_TOKEN
+```
+
+**Langkah 2 — daftarkan servernya** di `~/.tgagent/mcp.json` (format `mcpServers`
+standar, sama seperti Claude Desktop / Cursor). File ini hanya memuat **referensi**
+`${MCP_NOTION_TOKEN}`, tidak pernah tokennya:
+
+```json
+{
+  "mcpServers": {
+    "notion": {
+      "type": "http",
+      "url": "https://mcp.notion.com/mcp",
+      "headers": {"Authorization": "Bearer ${MCP_NOTION_TOKEN}"}
+    }
+  }
+}
+```
+
+Nama entri (`notion`) menjadi prefix tool di chat (`notion_search`,
+`github_create_issue`), jadi pakai huruf kecil/angka/`_` dan diawali huruf. Contoh siap
+salin untuk GitHub, Cloudflare, Supabase, dan Netlify ada di
+[`mcp.json.example`](mcp.json.example).
+
+**Langkah 3 — muat ulang.** Isi `mcp.json` dan token dibaca ulang di **pesan
+berikutnya**, tanpa restart. Kalau mau memastikan sekalian:
+
+```bash
+systemctl --user restart tgagent-bot   # unit service bernama tgagent-bot
+```
+
+**Langkah 4 — verifikasi.** Dari chat: `/mcp list` (lihat daftar) dan
+`/mcp test notion` (cek koneksi + daftar tool). Dari terminal: `tgagent doctor` — baris
+`MCP notion` harus `OK ` — atau tab `4` MCP di TUI `tgagent`.
+
+Setelah itu cukup minta biasa: "cari catatan rapat minggu lalu di Notion".
+
+Bentuk entri lain yang didukung:
+
+| Kebutuhan | Entri |
+|---|---|
+| Server tanpa token | `{"url": "https://contoh.com/mcp"}` |
+| Header bukan bearer | `{"url": "…", "headers": {"X-API-Key": "${MCP_MY_CRM_TOKEN}"}}` |
+| Server lokal (stdio) | `{"command": "npx", "args": ["-y", "…"]}` |
+| Matikan sementara | tambahkan `"disabled": true` di entri; hapus kunci itu untuk mengaktifkan lagi |
+
+URL berakhiran `/sse` memakai transport SSE, sisanya Streamable HTTP.
+
+### 2. Kelola MCP setelah terpasang
+
+| Kebutuhan | Langkah |
+|---|---|
+| Ganti token kedaluwarsa | `tgagent secret MCP_NOTION_TOKEN` (nilai baru menimpa yang lama), lalu `/mcp test notion` |
+| Tambah server kedua | `tgagent secret MCP_<NAMA>_TOKEN`, tambah entrinya di `~/.tgagent/mcp.json`, cek `/mcp test <nama>` |
+| Hapus server | buang entrinya dari `~/.tgagent/mcp.json` dan tokennya dari `~/.tgagent/.env`, lalu cek `/mcp list` |
+| Konektor dinonaktifkan otomatis | self-review menulis `"disabled": true` + `disabled_reason` setelah 3x gagal konek: perbaiki token/URL, hapus dua kunci itu, lalu `/mcp test <nama>` |
+| Cek semua konektor sekaligus | `tgagent doctor` (satu baris `MCP <nama>` per konektor) |
+
+### 3. Pasang & kelola skill
+
+```bash
+tgagent skill install obra/superpowers               # tiap SKILL.md di repo jadi satu skill
+tgagent skill install owner/repo/skills/nama-skill   # satu folder saja
+tgagent skill install https://github.com/owner/repo/tree/main/skills
+tgagent skill list                                   # daftar skill terpasang
+tgagent skill hapus brainstorming                     # hapus satu skill
+tgagent skill install obra/superpowers --ganti        # timpa skill yang sudah ada
+```
+
+- Sumber yang diterima: `owner/repo`, `owner/repo/sub/folder`, `owner/repo@ref`, atau URL
+  `github.com` (`…/tree/<ref>/<folder>`). Salah ketik nama repo di owner yang sama
+  dibetulkan otomatis ke kandidat terdekat.
+- Output per skill: `dipasang`, atau `dilewati (sudah ada)`; tambahkan `--ganti`
+  (`--overwrite`) untuk menimpa.
+- Skill tersimpan di `~/.tgagent/skills/<nama>/` beserta file pendukungnya, dan
+  **langsung terbaca** agent di pesan berikutnya, tanpa restart. Di chat hanya `/skills`
+  (daftar) yang tersedia.
+- Tanpa GitHub pun bisa: taruh manual `~/.tgagent/skills/<nama>/SKILL.md` dengan header
+
+  ```markdown
+  ---
+  name: deploy-vps
+  description: Langkah deploy app ke VPS
+  ---
+  1. …
+  ```
+
+  Hanya `name` dan `description` yang ikut ke setiap prompt; isinya dibaca saat perlu.
+
+### 4. Kenapa lewat terminal, bukan chat
+
+- Token/key yang diketik di chat melewati server Telegram dan ikut tersimpan di riwayat
+  percakapan — sekali bocor, harus diganti di sumbernya.
+- Karena itu `/mcp add` dan `/mcp hapus` **dinonaktifkan**: bot membalas arahan ke
+  terminal. `/skills install` dan `/skills hapus` **dihapus** dari chat — mengirimnya
+  hanya menampilkan daftar skill, tanpa mengubah apa pun.
+- Tool agent yang setara dari chat (`mcp_remove`, `skill_install`) selalu menolak dan
+  mengarahkan ke terminal.
+- Yang tetap tersedia di chat hanya yang read-only: `/mcp list`, `/mcp test <nama>`,
+  dan `/skills`.
+
+### 5. Kalau ada masalah
+
+| Gejala | Solusi |
+|---|---|
+| `tgagent: command not found` | sesi baru belum membaca `.bashrc`: `source ~/.bashrc`, atau panggil `~/.local/bin/tgagent …` |
+| `systemctl restart tgagent` bilang unit tidak ada | nama unitnya `tgagent-bot`: `systemctl --user restart tgagent-bot` |
+| Mau kode terbaru | jalankan git di folder app, bukan home: `git -C ~/.tgagent/app pull` (atau jalankan ulang installer) |
+| `tgagent skill hapus <nama>` → `syntax error near unexpected token` | `<nama>` itu placeholder: `tgagent skill hapus brainstorming` |
+| `tgagent skill install <sumber>` → `No such file or directory` | sama: ganti `<sumber>` dengan `owner/repo`, mis. `obra/superpowers` |
+| `/mcp test notion` → `ERROR: server notion tidak ada` | nama di `mcp.json` harus sama dengan yang di-test (huruf kecil) |
+| `/mcp test` bilang OK tapi tool tidak muncul | pastikan entri tidak `"disabled": true` dan tokennya ada (`tgagent secret MCP_<NAMA>_TOKEN`) |
+| `mcp.json bukan JSON yang sah (…)` | konektor tidak dimuat dan file tidak diubah: perbaiki JSON-nya di terminal, lalu ulangi |
+| `/mcp add` atau `/skills install` di chat | memang dimatikan; pakai langkah 1-3 di atas |
 
 ## Tool
 
