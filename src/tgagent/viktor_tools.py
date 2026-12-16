@@ -7,6 +7,7 @@ Like assistant_tools, each acts for the chat in runtime.current.
 
 from __future__ import annotations
 
+import logging
 import mimetypes
 import re
 import zipfile
@@ -21,6 +22,8 @@ MAX_FILE_BYTES = 49 * 1024 * 1024  # Telegram bot upload limit is 50 MB
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 DOC_CHARS = 30000
+
+logger = logging.getLogger("tgagent.tools")
 
 
 @_logged("send_file")
@@ -155,6 +158,28 @@ async def delegate(task: str) -> str:
     return _trim(str(result.output))
 
 
+async def _guard_request(route) -> None:
+    """Playwright route guard: check every request the page makes, not just the
+    URL the model gave us.
+
+    check_url() only saw the first URL, so a public link that answered with a
+    redirect (or an <img src>) pointed at http://127.0.0.1:9222/ or
+    http://169.254.169.254/ reached the host anyway: classic SSRF by redirect.
+    Aborting the request stops it before it is sent.
+    """
+    url = route.request.url
+    if not url.startswith(("http://", "https://")):
+        await route.continue_()  # data:, blob:, about: — nothing to reach
+        return
+    try:
+        policy.check_url(url)
+    except policy.PolicyError as exc:
+        logger.warning("browser: request blocked (%s): %s", exc, url[:200])
+        await route.abort("blockedbyclient")
+    else:
+        await route.continue_()
+
+
 @_logged("browser_screenshot")
 async def browser_screenshot(url: str, full_page: bool = False) -> str:
     """Buka halaman web di Chromium sungguhan (JS jalan), simpan screenshot ke
@@ -178,7 +203,17 @@ async def browser_screenshot(url: str, full_page: bool = False) -> str:
         browser = await pw.chromium.launch()
         try:
             page = await browser.new_page(viewport={"width": 1280, "height": 900})
-            await page.goto(url, wait_until="networkidle", timeout=30000)
+            # Setiap request (termasuk setiap hop redirect dan subresource)
+            # dicek ulang: URL publik yang me-redirect ke host privat diblokir.
+            await page.route("**/*", _guard_request)
+            try:
+                await page.goto(url, wait_until="networkidle", timeout=30000)
+            except Exception as exc:  # noqa: BLE001 - dilaporkan sebagai teks
+                return ("ERROR: halaman gagal dibuka: ada permintaan/hop yang diblokir "
+                        "(host privat/loopback/metadata atau redirect ke sana) atau "
+                        f"halamannya memang tidak bisa dimuat ({type(exc).__name__}: "
+                        f"{str(exc)[:200]})")
+            policy.check_url(page.url)  # alamat akhir setelah redirect
             await page.screenshot(path=str(shot), full_page=bool(full_page))
             title = await page.title()
             text = await page.inner_text("body")

@@ -13,6 +13,9 @@ MAX_CHARS = 24000
 
 
 def _conn() -> sqlite3.Connection:
+    # store.db memuat seluruh transkrip chat: buat 0600 dan rapikan file lama
+    # yang masih 0644 sebelum sqlite membukanya.
+    paths.private_file(DB)
     c = sqlite3.connect(DB)
     c.execute(
         "CREATE TABLE IF NOT EXISTS messages("

@@ -20,7 +20,11 @@ classifiers = [
     "Topic :: Communications :: Chat",
 ]
 dependencies = [
-    "aiogram>=3.15",
+    # <3.33: aiogram 3.33.0/3.34.0 membangun `typing.Union[..., FailFast]` yang
+    # tidak bisa di-hash, sehingga `import aiogram` langsung mati di Python 3.11
+    # + pydantic>=2.12: "TypeError: unhashable type: 'FailFast'". Fresh install
+    # tidak bisa jalan; 3.32.0 masih aman (diuji di mesin dengan Python 3.11).
+    "aiogram>=3.15,<3.33",
     "pydantic-ai-slim[openai,anthropic,duckduckgo,mcp]>=2.0",
     "pydantic-ai-harness[exa]>=0.54",
     "python-dotenv>=1.0",

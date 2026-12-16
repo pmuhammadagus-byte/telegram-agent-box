@@ -446,11 +446,17 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
     budget is used. Never raises for timeouts; other errors propagate."""
     from tgagent import mcp as mcp_mod
 
-    st = _Check(len(msgs), prompt, _known(msgs), list(mcp_mod.servers()))
+    # A broken mcp.json must not fail the turn: servers_or_error() reports the
+    # reason instead of raising (it used to look like a model/API-key failure).
+    mcp_servers, mcp_error = mcp_mod.servers_or_error()
+    st = _Check(len(msgs), prompt, _known(msgs), list(mcp_servers))
     token = _check.set(st)
     holder: dict = {}
     deadline = time.monotonic() + budget_s
     note = ""
+    if mcp_error:
+        note = ("\n\n(Catatan: ~/.tgagent/mcp.json tidak bisa dibaca, jadi konektor MCP "
+                f"tidak dipakai kali ini. Perbaiki filenya lewat terminal. {mcp_error})")
     try:
         toolsets = mcp_mod.load_toolsets()
         try:
@@ -466,8 +472,8 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
             result = await asyncio.wait_for(
                 _drive(user_prompt, msgs, ctx, None, holder),
                 max(5.0, deadline - time.monotonic()))
-            note = ("\n\n(Catatan: konektor MCP gagal dipakai kali ini, dijawab tanpa MCP. "
-                    "Cek dengan /mcp test <nama>.)")
+            note += ("\n\n(Catatan: konektor MCP gagal dipakai kali ini, dijawab tanpa MCP. "
+                     "Cek dengan /mcp test <nama>.)")
         new = list(result.new_messages())
         return _Outcome(str(result.output) + note, new, verify.ledger(new))
     except Exception as exc:

@@ -1138,7 +1138,7 @@ async def todo_write(content: str, key: str = "default") -> str:
     from tgagent import paths
 
     f = _todo_path(key)
-    f.parent.mkdir(parents=True, exist_ok=True)
+    paths.private_dir(f.parent)  # rencana tugas = isi chat: jangan world-readable
     f.write_text(content.strip() + "\n")
     return f"saved {len(content.strip().splitlines())} todo lines"
 

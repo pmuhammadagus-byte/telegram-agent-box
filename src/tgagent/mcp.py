@@ -128,6 +128,20 @@ def servers() -> dict[str, dict]:
     return dict(_read()["mcpServers"])
 
 
+def servers_or_error() -> tuple[dict[str, dict], str | None]:
+    """The configured servers plus a plain reason when the file is unreadable.
+
+    A broken mcp.json used to raise out of the turn (agent.py took the server
+    list outside its error handling), so every reply came back as a model/API
+    key error while the real problem was the connector file.
+    """
+    try:
+        return servers(), None
+    except McpConfigError as exc:
+        _warn_once(str(exc))
+        return {}, str(exc)
+
+
 def available() -> bool:
     """True when the config has at least one server entry."""
     try:

@@ -82,6 +82,7 @@ class Finding:
 # ---- state sqlite (satu file dengan store bot) ------------------------------
 
 def _conn() -> sqlite3.Connection:
+    paths.private_file(DB)
     c = sqlite3.connect(DB)
     c.execute(
         "CREATE TABLE IF NOT EXISTS self_review("
