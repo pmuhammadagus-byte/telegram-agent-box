@@ -176,7 +176,9 @@ def _logged(name: str):
 
 @_logged("read_file")
 async def read_file(path: str, start: int = 1, end: int = 0) -> str:
-    """Read a text file inside the sandbox. start/end are 1-based lines; end=0 means to EOF."""
+    """Baca isi file teks di sandbox (start/end nomor baris 1-based; end=0 berarti sampai habis).
+    Pakai untuk file yang sudah kamu tahu. Untuk MENCARI sesuatu, pakai grep (isi file) atau
+    glob (nama file) — bukan read_file satu per satu. File besar: batasi start/end."""
     p = policy.resolve(path)
     # Baca sampai batas byte saja: satu file log 500 MB dulu masuk RAM utuh dan
     # bisa mematikan bot. Batasnya diatur MAX_READ_BYTES.
@@ -197,7 +199,9 @@ async def read_file(path: str, start: int = 1, end: int = 0) -> str:
 
 @_logged("write_file")
 async def write_file(path: str, content: str) -> str:
-    """Create or overwrite a file inside the sandbox."""
+    """Tulis file baru atau timpa seluruh isinya (di dalam sandbox). Pakai untuk membuat file atau
+    menulis ulang isinya. Untuk mengubah sedikit bagian saja, pakai edit_file supaya sisanya
+    tidak perlu ditulis ulang (dan tidak berisiko hilang)."""
     p = policy.resolve(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(content)
@@ -206,7 +210,9 @@ async def write_file(path: str, content: str) -> str:
 
 @_logged("edit_file")
 async def edit_file(path: str, old: str, new: str) -> str:
-    """Replace an exact, unique occurrence of `old` with `new`. Fails if not exactly one match."""
+    """Ganti satu kemunculan unik `old` dengan `new` (di dalam sandbox). Pakai untuk perubahan
+    kecil di file besar: salin `old` persis dari hasil read_file/grep. Gagal bila `old` tidak ada
+    atau muncul lebih dari sekali — itu disengaja; persempit cuplikannya, jangan pakai cara kasar."""
     p = policy.resolve(path)
     text = p.read_text()
     n = text.count(old)
@@ -218,7 +224,8 @@ async def edit_file(path: str, old: str, new: str) -> str:
 
 @_logged("list_dir")
 async def list_dir(path: str = ".") -> str:
-    """List directory entries (dirs end with /)."""
+    """Daftar isi satu folder (folder berakhiran /). Pakai untuk "apa isi folder ini". Untuk mencari
+    file berdasarkan nama/pola di banyak folder, pakai glob."""
     p = policy.resolve(path)
     entries = sorted(p.iterdir(), key=lambda e: (not e.is_dir(), e.name))
     return "\n".join(e.name + ("/" if e.is_dir() else "") for e in entries[:200]) or "(empty)"
@@ -226,7 +233,9 @@ async def list_dir(path: str = ".") -> str:
 
 @_logged("glob")
 async def glob(pattern: str, path: str = ".") -> str:
-    """Find files matching a glob pattern, e.g. '**/*.py'. Stays inside the sandbox."""
+    """Cari file berdasarkan pola glob, mis. '**/*.py' atau 'tests/**/*.json' (tetap di dalam
+    sandbox). Pakai kalau yang kamu tahu adalah nama/ekstensinya. Kalau yang kamu tahu isinya
+    ("file mana yang menyebut X"), pakai grep."""
     p = policy.resolve(path)
     pattern = policy.check_glob(pattern)
     hits: list[str] = []
@@ -244,7 +253,9 @@ async def glob(pattern: str, path: str = ".") -> str:
 
 @_logged("grep")
 async def grep(pattern: str, path: str = ".", glob_filter: str = "") -> str:
-    """Search file contents with ripgrep. glob_filter e.g. '*.py'."""
+    """Cari teks di dalam file dengan ripgrep (glob_filter mis. '*.py'). Pakai untuk melacak
+    pemakaian fungsi/string, memeriksa sisa referensi setelah refactor, dan menemukan definisi
+    cepat. Persempit path/pola supaya hasilnya tidak ribuan baris."""
     p = policy.resolve(path)
     cmd = ["rg", "-n", "--no-heading", "-m", "50", "--", pattern]
     if glob_filter:
@@ -267,7 +278,9 @@ async def grep(pattern: str, path: str = ".", glob_filter: str = "") -> str:
 
 @_logged("symbols")
 async def symbols(path: str = ".") -> str:
-    """List Python function/class definitions (name + file:line) via ripgrep."""
+    """Daftar definisi function/class Python (nama + file:baris) lewat ripgrep; cepat untuk repo
+    besar. Pakai untuk peta kode. Untuk siapa memanggil siapa, atau kandidat kode mati, pakai
+    python_callgraph."""
     p = policy.resolve(path)
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -287,7 +300,10 @@ async def symbols(path: str = ".") -> str:
 
 @_logged("bash")
 async def bash(command: str, cwd: str = ".") -> str:
-    """Run a shell command in the sandbox. 120s timeout. Blocked commands return an error."""
+    """Jalankan perintah shell di sandbox (batas 120 detik, perintah berbahaya diblokir, keluaran
+    dipotong). Pakai untuk hal yang tidak ada tool khususnya (mis. pip, git log, hitung file).
+    JANGAN pakai bash untuk membaca atau mencari file: read_file/grep/glob/list_dir lebih tepat
+    dan hasilnya lebih rapi dibaca."""
     policy.check_command(command)
     p = policy.resolve(cwd)
     if not policy.have_bwrap():
@@ -314,7 +330,9 @@ async def bash(command: str, cwd: str = ".") -> str:
 
 @_logged("web_fetch")
 async def web_fetch(url: str) -> str:
-    """Fetch a URL and return its text (HTML tags stripped), truncated."""
+    """Ambil satu URL dan kembalikan teksnya (tag HTML dibuang, dipotong). Tanpa token: halaman
+    yang butuh login tampak 403/404 di sini — itu bukan bukti halaman/repo tidak ada. Perlu
+    JavaScript atau teksnya kosong: pakai browser_screenshot. API JSON: http_request."""
     if not url.startswith(("http://", "https://")):
         return "ERROR: url must start with http:// or https://"
     policy.check_url(url)
@@ -540,7 +558,9 @@ def load_dynamic_tools() -> list:
 
 @_logged("http_request")
 async def http_request(url: str, method: str = "GET", body: str = "") -> str:
-    """HTTP GET/POST with optional raw body. Returns status + first 4000 chars."""
+    """Panggil API HTTP (GET/POST/...) dengan body opsional, tanpa token pemilik; hasil: status +
+    awal body. Pakai untuk API publik/JSON atau webhook. Untuk GitHub yang butuh token pakai
+    github_api; untuk halaman web biasa web_fetch lebih enak dibaca."""
     if not url.startswith(("http://", "https://")):
         return "ERROR: url must start with http:// or https://"
     policy.check_url(url)
@@ -740,7 +760,9 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
 
 @_logged("json_query")
 async def json_query(path: str, query: str = "") -> str:
-    """Read a JSON file; dot-path query (e.g. 'models.0.id'). Empty = whole file."""
+    """Baca nilai dari file JSON dengan dot-path, mis. 'models.0.id' atau 'a.b.2'; kosong =
+    seluruh file. Pakai untuk JSON besar (jawaban API, config, hasil ekspor) supaya tidak perlu
+    membedah seluruh teksnya."""
     p = policy.resolve(path)
     try:
         data = json.loads(p.read_text())
@@ -1085,7 +1107,9 @@ async def python_imports(path: str, check_undefined: bool = True) -> str:
 
 @_logged("git_diff")
 async def git_diff(path: str = ".") -> str:
-    """Short git status + stat of uncommitted changes in a repo."""
+    """Keadaan repo: git status singkat + statistik perubahan yang belum di-commit. Pakai sebelum
+    melapor atau sebelum commit. Untuk riwayat commit pakai git_log; untuk bukti test pakai
+    run_pytest."""
     p = policy.resolve(path)
     # bwrap always --chdir ROOT, so pass an explicit -C instead of relying on cwd.
     # Quoted: a folder with a space ('my project') used to split the command.
@@ -1098,7 +1122,9 @@ async def git_diff(path: str = ".") -> str:
 
 @_logged("run_pytest")
 async def run_pytest(path: str = ".", args: str = "-q") -> str:
-    """Run pytest in a directory; returns the tail of output (test proof)."""
+    """Jalankan pytest di satu folder dan kembalikan ekor keluarannya sebagai bukti test. Pakai
+    untuk MEMBUKTIKAN perbaikan (dan lihat ringkasan pass/fail di akhir keluaran). Jangan
+    menyimpulkan test lulus tanpa menjalankannya; perubahan gagal: baca penyebabnya dulu."""
     # Denylist blocks nothing here; args are plain flags, not shell metachars.
     if any(c in args for c in ";&|$`\n"):
         return "ERROR: args contain shell metacharacters"
@@ -1134,7 +1160,9 @@ async def todo_read(key: str = "default") -> str:
 
 @_logged("todo_write")
 async def todo_write(content: str, key: str = "default") -> str:
-    """Overwrite the durable todo list for `key`. Multi-line plan: one task per line, tick off [x]."""
+    """Tulis ulang daftar tugas untuk `key` ini: satu tugas per baris, tandai [x] bila selesai.
+    Pakai untuk tugas 3 langkah atau lebih supaya rencana tetap terbaca walau konteks dipotong.
+    Bukan tempat catatan hasil atau laporan."""
     from tgagent import paths
 
     f = _todo_path(key)

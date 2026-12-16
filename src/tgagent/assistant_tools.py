@@ -46,7 +46,8 @@ async def list_memories() -> str:
 
 @_logged("skill_list")
 async def skill_list() -> str:
-    """Daftar skill (nama: kapan dipakai). Cek ini sebelum tugas yang mungkin pernah dikerjakan."""
+    """Daftar skill terpasang (nama: kapan dipakai). Hanya-baca dan murah; cek ini dulu sebelum
+    tugas yang mungkin sudah punya skill-nya, lalu skill_read untuk isinya."""
     return skills.render() or "(belum ada skill)"
 
 

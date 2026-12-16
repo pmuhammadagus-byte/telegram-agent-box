@@ -225,7 +225,8 @@ async def browser_screenshot(url: str, full_page: bool = False) -> str:
 
 @_logged("mcp_list")
 async def mcp_list() -> str:
-    """Daftar konektor MCP yang terpasang (nama, URL, pakai token atau tidak)."""
+    """Daftar konektor MCP yang terpasang (nama, URL, pakai token atau tidak). Hanya-baca;
+    mengubah config MCP cuma dari terminal (tgagent), bukan lewat chat."""
     return mcp.describe() or ("(belum ada konektor MCP; tambah lewat terminal: "
                               "edit ~/.tgagent/mcp.json + tgagent secret MCP_<NAMA>_TOKEN, "
                               "lalu restart service)")
@@ -233,7 +234,8 @@ async def mcp_list() -> str:
 
 @_logged("mcp_test")
 async def mcp_test(name: str) -> str:
-    """Tes koneksi satu konektor MCP dan tampilkan tools yang dimilikinya."""
+    """Tes koneksi satu konektor MCP dan tampilkan tool yang dimilikinya. Hanya-baca; pakai
+    untuk memastikan konektornya hidup sebelum menyalahkan jaringan/impor/token."""
     return await mcp.test(name)
 
 
