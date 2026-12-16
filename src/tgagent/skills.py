@@ -33,15 +33,8 @@ MAX_BODY = 20000
 
 # Satu sumber pesan penolakan mutasi skill lewat chat: dipakai bot.py dan
 # skill_install. Jalur resminya terminal (tgagent skill ...); ubah teks di sini saja.
-SKILL_TERMINAL_ONLY = (
-    "Pasang/hapus skill hanya lewat terminal: "
-    "tgagent skill install <owner/repo> atau tgagent skill hapus <nama>. "
-    "/skills (daftar) tetap bisa di chat."
-)
-
-
-# Satu sumber pesan arahan jalur skill lewat terminal (dipakai skill_install);
-# ubah teksnya di sini saja.
+# (Konstanta ini dulu ditulis dua kali di file ini: definisi kedua menimpa yang
+# pertama, sehingga teks yang disunting lebih dulu tidak pernah terpakai.)
 SKILL_TERMINAL_ONLY = (
     "Pasang/hapus skill hanya lewat terminal: "
     "tgagent skill install <owner/repo> atau tgagent skill hapus <nama>. "

@@ -11,6 +11,7 @@ import signal
 import time
 from collections.abc import Awaitable, Callable
 from functools import wraps
+from pathlib import Path
 
 import httpx
 from urllib.parse import parse_qs, urlparse
@@ -815,13 +816,6 @@ async def python_security(path: str = ".") -> str:
     p = policy.resolve(path)
     files = sorted(p.rglob("*.py")) if p.is_dir() else [p]
     flags = []
-    # risky bare call names (call.func Name or Attribute .attr)
-    risky = {
-        "eval", "exec", "compile",
-        "system", "popen", "os_system", "os_popen",
-        "input", "pickle_loads", "loads_pickle",
-        "getattr", "__import__", "import_module", "execfile",
-    }
     for f in files[:200]:
         try:
             tree = ast.parse(f.read_text(errors="replace"), filename=str(f))
@@ -1176,14 +1170,12 @@ async def run_pytest(path: str = ".", args: str = "-q") -> str:
     )
 
 
-def _todo_path(key: str) -> "Path":
+def _todo_path(key: str) -> Path:
     """One file under ~/.tgagent/todos, from a validated key.
 
     The key used to be pasted into the path unchecked: key="../skills/evil/SKILL"
     wrote outside that folder (and could overwrite a SKILL.md).
     """
-    from pathlib import Path
-
     from tgagent import paths
 
     key = policy.check_name(key, "key todo")

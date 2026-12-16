@@ -12,7 +12,7 @@ from pathlib import Path
 from tgagent import paths
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical
 from textual.widgets import (
     Footer,
     Input,
@@ -636,7 +636,7 @@ def run_bot(values: dict[str, str]) -> None:
     try:
         Settings().check()
     except ValueError as e:
-        raise SystemExit(f"konfigurasi belum lengkap: {e}")
+        raise SystemExit(f"konfigurasi belum lengkap: {e}") from None
     from tgagent import doctor
     from tgagent.bot import main
 

@@ -88,9 +88,11 @@ def start_background(popen=subprocess.Popen) -> str:
     pid = background_pid()
     if pid:
         return f"bot sudah jalan (pid {pid})"
-    log = open(LOG_FILE, "ab")
-    popen([_exe(), "--bot"], stdout=log, stderr=subprocess.STDOUT,
-          stdin=subprocess.DEVNULL, start_new_session=True)
+    # Popen menyalin fd ke proses anak; induk harus menutupnya, kalau tidak
+    # handle-nya bocor selama TUI hidup (dulu dibiarkan terbuka).
+    with open(LOG_FILE, "ab") as log:
+        popen([_exe(), "--bot"], stdout=log, stderr=subprocess.STDOUT,
+              stdin=subprocess.DEVNULL, start_new_session=True)
     return f"bot jalan di background, log: {LOG_FILE}"
 
 

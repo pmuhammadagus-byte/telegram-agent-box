@@ -38,7 +38,14 @@ dependencies = [
 tgagent = "tgagent.tui:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "build>=1.2"]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "build>=1.2",
+    # Dipakai tests/test_lint_clean.py: bug yang tidak terlihat mata (nama tak
+    # terdefinisi, kode mati, file handle bocor) ikut gagal di CI.
+    "ruff>=0.6",
+]
 browser = ["playwright>=1.40"]
 
 [project.urls]

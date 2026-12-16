@@ -696,7 +696,7 @@ def _acquire_instance_lock():
         raise SystemExit(
             "tgagent bot: instansi lain sudah jalan dengan token ini "
             "(cek `tgagent doctor` / 'Bot lain'). Keluar supaya tidak 409 Conflict."
-        )
+        ) from None
     return f
 
 
@@ -754,7 +754,7 @@ async def main() -> int:
         # Polling would retry a revoked token forever while looking alive.
         await _close_session()
         raise SystemExit(f"Telegram menolak TELEGRAM_BOT_TOKEN ({e}). Ganti token: "
-                         "tgagent setup, lalu tgagent doctor.")
+                         "tgagent setup, lalu tgagent doctor.") from None
     except Exception as e:
         logger.warning("Telegram belum bisa dihubungi (%s); polling terus mencoba. "
                        "Kalau lama: cek internet server / tgagent doctor", e)

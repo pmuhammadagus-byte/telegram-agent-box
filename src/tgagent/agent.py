@@ -543,7 +543,9 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
             del ladder[1]  # tidak ada MCP: rung 1 tidak ada bedanya
         skipped: list[str] = []
         err: BaseException | None = None
-        for i, (sets, make_agent, why) in enumerate(ladder):
+        # Elemen ketiga ladder = catatan untuk tingkat berikutnya (dipakai di
+        # skipped), jadi di sini tidak dibaca.
+        for i, (sets, make_agent, _why) in enumerate(ladder):
             budget = budget_s if i == 0 else max(5.0, deadline - time.monotonic())
             try:
                 result = await asyncio.wait_for(

@@ -112,8 +112,12 @@ def test_delete_removes_folder(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_tool_rejected_from_chat(tmp_path):
-    """skill_install lewat chat ditolak; jalur resminya CLI `tgagent skill install`."""
+async def test_tool_rejected_from_chat(tmp_path, _env):
+    """skill_install lewat chat ditolak; jalur resminya CLI `tgagent skill install`.
+
+    Termasuk saat pemilik menekan tombol setuju: tidak ada unduhan dan tidak ada
+    folder skill baru. _env mencatat setiap unduhan, jadi ini sekaligus bukti
+    bahwa sisa implementasi chat yang dulu ada sudah benar-benar hilang."""
     from tgagent import assistant_tools as at
 
     tok = runtime.current.set(None)
@@ -129,6 +133,7 @@ async def test_tool_rejected_from_chat(tmp_path):
     out = await at.skill_install(source="obra/superpowers")
     runtime.current.reset(tok)
     assert out.startswith("DITOLAK") and skills.index() == []
+    assert _env == []
 
 
 def test_suggest_close_repo_name():

@@ -62,25 +62,11 @@ async def skill_read(name: str, file: str = "") -> str:
 async def skill_install(source: str, overwrite: bool = False) -> str:
     """Dinonaktifkan lewat chat: skill hanya dipasang lewat terminal.
 
-    Backend skills.install() tetap ada (dipakai CLI `tgagent skill install`)."""
+    Backend skills.fetch()/save() tetap ada (dipakai CLI `tgagent skill install`).
+    Implementasi lama yang berjalan di chat (unduh, tombol setuju, simpan) sudah
+    dihapus dari sini: selain tidak bisa dicapai lagi, blok itu tidak pernah
+    diuji dan menyebut nama yang tidak diimpor."""
     return "DITOLAK: " + skills.SKILL_TERMINAL_ONLY
-
-    turn = runtime.current.get()
-    if turn is None or turn.confirm is None:
-        return ("ERROR: pasang skill butuh persetujuan pemilik lewat tombol di chat bot; "
-                "atau pemilik kirim /skills install <sumber>.")
-    try:
-        pkgs = await asyncio.to_thread(skills.fetch, source)
-    except (ValueError, FileNotFoundError, PermissionError) as exc:
-        return f"ERROR: {exc}"
-    names = ", ".join(p.name for p in pkgs)
-    origin = pkgs[0].repo or source
-    ok = await turn.confirm(f"Pasang {len(pkgs)} skill dari {origin}? {names[:600]}")
-    if not ok:
-        return "Pemilik menolak; skill tidak dipasang."
-    res = skills.save(pkgs, overwrite)
-    head = f"sumber: {origin}" + (f" (dicocokkan dari '{source}')" if origin != source else "")
-    return head + "\n" + "\n".join(f"{n}: {s}" for n, s in res)
 
 
 @_logged("routine_add")
