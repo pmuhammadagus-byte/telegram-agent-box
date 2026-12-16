@@ -59,9 +59,13 @@ def have_bwrap() -> bool:
 def bwrap_argv() -> list[str]:
     """Mount namespace for bash: sandbox root rw, system dirs read-only,
     everything else (including home directories) absent."""
-    # No --unshare-pid: mounting a fresh /proc needs privileges this account
-    # lacks. Mount namespace alone still hides every path not bound below.
-    args = ["bwrap", "--die-with-parent", "--new-session", "--clearenv"]
+    # --unshare-pid is what makes `--proc /proc` safe. Without it the sandbox
+    # shares the host PID namespace, so /proc re-exports every host process:
+    # a command could read /proc/<pid>/environ (tokens) or SIGSTOP the bot.
+    # In its own PID namespace /proc lists only the sandbox's own processes
+    # (bwrap sets up the fresh procfs itself, no extra privilege needed).
+    args = ["bwrap", "--die-with-parent", "--new-session", "--unshare-pid",
+            "--clearenv"]
     args += ["--ro-bind", "/usr", "/usr"]
     for link, target in (("/bin", "usr/bin"), ("/sbin", "usr/sbin"),
                          ("/lib", "usr/lib"), ("/lib64", "usr/lib64")):
