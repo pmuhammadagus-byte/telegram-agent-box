@@ -18,7 +18,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 logger = logging.getLogger(__name__)
 
@@ -209,6 +209,24 @@ def _search_tool(settings: Settings) -> list:
     return [duckduckgo_search_tool(max_results=5)]
 
 
+# Jumlah hasil Exa per pencarian (dipakai `web_search` dan `get_page`).
+EXA_RESULTS = 5
+
+
+def _exa_results_kwargs(cls) -> dict[str, int]:
+    """Argumen jumlah hasil untuk `ExaSearch` versi yang terpasang.
+
+    pydantic-ai-harness 0.68 me-rename `num_results` -> `max_results`. Nama lama
+    masih diterima, tapi memunculkan HarnessDeprecationWarning dan akan dihapus.
+    Nama yang benar dicari lewat dataclass, bukan dengan menaikkan batas bawah
+    `pydantic-ai-harness>=0.54`: 0.54-0.67 hanya punya `num_results`, sedangkan
+    >=0.55 sudah menuntut Python >=3.11 (proyek ini masih mendukung 3.10).
+    """
+    names = {f.name for f in fields(cls)}
+    key = "max_results" if "max_results" in names else "num_results"
+    return {key: EXA_RESULTS}
+
+
 def _search_capabilities(settings: Settings) -> list:
     """Exa web search as a capability: `web_search` + `get_page` over the same
     five results and the same EXA_API_KEY (Settings exports it to the env)."""
@@ -216,7 +234,7 @@ def _search_capabilities(settings: Settings) -> list:
         return []
     from pydantic_ai_harness.exa import ExaSearch
 
-    return [ExaSearch(num_results=5)]
+    return [ExaSearch(**_exa_results_kwargs(ExaSearch))]
 
 
 def build(settings: Settings | None = None, model=None) -> Agent:

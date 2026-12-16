@@ -1,3 +1,5 @@
+import pathlib
+
 from pydantic_ai.messages import ModelResponse, TextPart
 
 import tgagent.agent as agent_mod
@@ -43,5 +45,5 @@ def test_history_converted():
 def test_no_model_name_in_core():
     import re
 
-    src = open(agent_mod.__file__).read()
+    src = pathlib.Path(agent_mod.__file__).read_text()
     assert not re.search(r"gpt-|claude|sonnet|hy4", src, re.I)

@@ -58,10 +58,12 @@ def test_build_with_exa(monkeypatch):
 
 
 def test_build_with_exa_emits_no_deprecation_warning(monkeypatch):
-    """The whole point of the migration: no PydanticAIDeprecationWarning."""
+    """The whole point of the migration: no deprecation warning, from either
+    pydantic-ai or pydantic-ai-harness (`num_results` is the harness one)."""
     import warnings
 
     from pydantic_ai._warnings import PydanticAIDeprecationWarning
+    from pydantic_ai_harness import HarnessDeprecationWarning
 
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
     monkeypatch.setenv("OPENAI_API_KEY", "dummy")
@@ -76,7 +78,47 @@ def test_build_with_exa_emits_no_deprecation_warning(monkeypatch):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         agent_mod.build(Settings())
-    assert [w for w in caught if issubclass(w.category, PydanticAIDeprecationWarning)] == []
+    noisy = (PydanticAIDeprecationWarning, HarnessDeprecationWarning)
+    assert [w for w in caught if issubclass(w.category, noisy)] == []
+
+
+def test_exa_arg_name_follows_the_installed_harness():
+    """0.68 me-rename `num_results` -> `max_results`; nama lama masih jalan tapi
+    memunculkan HarnessDeprecationWarning. Bentuk dataclass kedua versi diuji
+    supaya proyek tetap boleh memakai harness >=0.54 (Python 3.10 masih didukung)."""
+    import dataclasses
+
+    from tgagent.agent import EXA_RESULTS, _exa_results_kwargs
+
+    @dataclasses.dataclass
+    class Old:  # 0.54-0.67: hanya num_results
+        num_results: int = 5
+
+    @dataclasses.dataclass
+    class New:  # >=0.68: max_results, alias lama ikut ada
+        max_results: int = 5
+        num_results: int | None = None
+
+    assert _exa_results_kwargs(Old) == {"num_results": EXA_RESULTS}
+    assert _exa_results_kwargs(New) == {"max_results": EXA_RESULTS}
+
+
+def test_exa_search_from_the_installed_harness_is_warning_free():
+    """Bukti langsung: dengan nama argumen hasil introspeksi, ExaSearch yang
+    benar-benar terpasang tidak mengeluh sama sekali."""
+    import warnings
+
+    from pydantic_ai_harness import HarnessDeprecationWarning
+    from pydantic_ai_harness.exa import ExaSearch
+
+    from tgagent.agent import EXA_RESULTS, _exa_results_kwargs
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        cap = ExaSearch(**_exa_results_kwargs(ExaSearch))
+    assert [w for w in caught if issubclass(w.category, HarnessDeprecationWarning)] == []
+    got = getattr(cap, "max_results", None) or getattr(cap, "num_results", None)
+    assert got == EXA_RESULTS
 
 
 def test_build_with_duckduckgo(monkeypatch):

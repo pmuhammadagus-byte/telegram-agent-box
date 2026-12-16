@@ -4,6 +4,8 @@ Regression: the system prompt was passed as `system_prompt`, which pydantic-ai
 skips whenever message_history is given (always, in the bot), and the runtime
 context was sent as the LAST user message, after the real question.
 """
+import pathlib
+
 import os
 
 import pytest
@@ -63,7 +65,7 @@ async def test_enough_history_is_kept(monkeypatch):
 
 
 def test_prompt_has_no_internal_model_names():
-    src = open(agent_mod.__file__).read()
+    src = pathlib.Path(agent_mod.__file__).read_text()
     assert "hy4" not in src
 
 
