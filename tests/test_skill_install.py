@@ -6,7 +6,7 @@ import tarfile
 
 import pytest
 
-from tgagent import paths, runtime, skills
+from tgagent import paths, policy, runtime, skills
 
 
 def _tarball(files: dict[str, str]) -> bytes:
@@ -182,3 +182,86 @@ def test_installed_files_and_dirs_are_private(tmp_path):
     skills.install("obra/superpowers", overwrite=True)
     assert stat.S_IMODE((d / "SKILL.md").stat().st_mode) == 0o600
     assert not (tmp_path / ".systematic-debugging.tmp").exists()
+
+
+# ---- anti-SSRF di _download (temuan audit R-2) -----------------------------
+
+
+# Fixture autouse di atas mengganti `skills._download` dengan tarball buatan;
+# tes anti-SSRF di bawah justru harus memanggil yang asli.
+_REAL_DOWNLOAD = skills._download
+
+
+class _FakeStream:
+    """Konteks `client.stream(...)`: membalas satu "response" buatan."""
+
+    def __init__(self, resp):
+        self.resp = resp
+
+    def __enter__(self):
+        return self.resp
+
+    def __exit__(self, *exc):
+        return False
+
+
+class _FakeClient:
+    def __init__(self, resp, seen, **kw):
+        self.resp, self.seen = resp, seen
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def stream(self, method, url, headers=None):
+        self.seen.append(url)
+        return _FakeStream(self.resp)
+
+
+def _fake_response(url: str):
+    return type("Resp", (), {"url": url, "status_code": 200, "raise_for_status": lambda s: None})()
+
+
+def _patch_httpx(monkeypatch, resp_url: str) -> list[str]:
+    """Ganti httpx.Client supaya `_download` "menerima" redirect ke resp_url."""
+    import httpx
+
+    seen: list[str] = []
+    monkeypatch.setattr(
+        httpx, "Client", lambda **kw: _FakeClient(_fake_response(resp_url), seen, **kw)
+    )
+    return seen
+
+
+def test_download_checks_url_before_and_after_redirect(monkeypatch):
+    """URL awal dan alamat akhir (setelah redirect) dua-duanya lewat check_url.
+
+    Sebelum ini `skills._download` tidak lewat `policy.check_url` sama sekali,
+    padahal kliennya `follow_redirects=True`: redirect (atau proxy di mesin
+    pengguna) bisa mendarat di loopback/metadata."""
+    monkeypatch.setenv("TGAGENT_ALLOW_PRIVATE_NET", "1")  # metadata tetap diblokir
+    seen = _patch_httpx(monkeypatch, "http://169.254.169.254/latest/meta-data/")
+    checked: list[str] = []
+    real = policy.check_url
+
+    def _rec(u):
+        checked.append(u)
+        real(u)
+
+    monkeypatch.setattr(skills.policy, "check_url", _rec)
+    with pytest.raises(policy.PolicyError, match="metadata"):
+        _REAL_DOWNLOAD("obra", "superpowers", "")
+    assert checked[0] == "https://api.github.com/repos/obra/superpowers/tarball"
+    assert checked[-1] == "http://169.254.169.254/latest/meta-data/"
+    assert seen == ["https://api.github.com/repos/obra/superpowers/tarball"]
+
+
+def test_download_blocks_redirect_to_loopback(monkeypatch):
+    """Redirect ke loopback (mis. proxy/sidecar lokal) ditolak sebelum dibaca."""
+    monkeypatch.delenv("TGAGENT_ALLOW_PRIVATE_NET", raising=False)
+    monkeypatch.setattr(policy, "_private_ips", lambda host: [])  # api.github.com: publik
+    _patch_httpx(monkeypatch, "http://127.0.0.1:9222/tarball")
+    with pytest.raises(policy.PolicyError, match="privat/loopback"):
+        _REAL_DOWNLOAD("obra", "superpowers", "")

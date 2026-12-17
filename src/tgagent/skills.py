@@ -25,7 +25,7 @@ import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from tgagent import paths
+from tgagent import paths, policy
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 MAX_BODY = 20000
@@ -211,9 +211,18 @@ def _owner_repos(client, owner: str, headers: dict) -> list[str]:
 
 
 def _download(owner: str, repo: str, ref: str) -> bytes:
+    """Unduh tarball repo dari api.github.com.
+
+    Dua kali lewat `policy.check_url`: URL awal dan alamat akhir (setelah
+    redirect). Sebelumnya jalur ini tidak melewatinya sama sekali; URL-nya
+    memang dibentuk dari owner/repo, tapi redirect GitHub (dan proxy yang
+    dipakai di mesin pengguna) bisa mendarat di loopback/alamat metadata —
+    sama seperti lubang SSRF yang dulu ditutup di tools web dan browser.
+    """
     import httpx
 
     url = f"https://api.github.com/repos/{owner}/{repo}/tarball" + (f"/{ref}" if ref else "")
+    policy.check_url(url)
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "tgagent"}
     token = (
         os.environ.get("GITHUB_TOKEN")
@@ -226,6 +235,7 @@ def _download(owner: str, repo: str, ref: str) -> bytes:
         httpx.Client(timeout=60, follow_redirects=True) as c,
         c.stream("GET", url, headers=headers) as r,
     ):
+        policy.check_url(str(r.url))  # alamat akhir setelah redirect
         if r.status_code == 404:
             hint = _suggest(repo, _owner_repos(c, owner, headers))
             tip = (
