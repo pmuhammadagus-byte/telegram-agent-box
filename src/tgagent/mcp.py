@@ -160,14 +160,35 @@ def _env_lines() -> list[str]:
         return []
 
 
+# Kunci proses-kritis: isinya mengubah cara Python/proses anak berjalan
+# (library yang dimuat, modul yang dicari, printf format `%s`), jadi tidak perlu
+# diambil dari file konfigurasi yang isinya token. Denylist, bukan allowlist,
+# supaya nama token baru tetap langsung terbaca di turn berikutnya.
+PROCESS_KEYS = frozenset({
+    "PATH", "HOME", "SHELL", "IFS", "BASH_ENV", "ENV", "LD_PRELOAD",
+    "LD_LIBRARY_PATH", "LD_AUDIT", "PYTHONPATH", "PYTHONHOME",
+    "PYTHONSTARTUP", "PYTHONEXECUTABLE", "PERL5OPT", "NODE_OPTIONS",
+})
+
+# Kunci yang nilainya datang dari ~/.tgagent/.env (dibaca modul ini atau
+# ditulis `set_env`). Hanya kunci ini yang boleh ditimpa file pada turn
+# berikutnya; kunci dari systemd/host tetap menang.
+_from_env_file: set[str] = set()
+
+
 def load_env_file() -> None:
-    """Load ~/.tgagent/.env into os.environ; the file wins for the keys it has.
+    """Load ~/.tgagent/.env into os.environ; for its own keys the file wins.
 
     Called on every turn (load_toolsets) and by /mcp test, so a token the
     owner rotates in the file is used on the next message, without a restart.
     With setdefault the stale value loaded at startup kept winning, so an
-    expired token stayed in use even after the file was fixed. Keys that are
-    not in the file (e.g. set by systemd/the host) are left alone."""
+    expired token stayed in use even after the file was fixed.
+
+    Yang tidak dilakukan: menimpa variabel yang disetel systemd/host (mis.
+    PROXY, TGAGENT_* atau HOME) dan mengambil kunci proses-kritis seperti
+    PATH/LD_PRELOAD dari file. Dulu file menang atas semuanya, jadi satu baris
+    di ~/.tgagent/.env bisa mengubah lingkungan seluruh proses.
+    """
     for ln in _env_lines():
         ln = ln.strip()
         if not ln or ln.startswith("#") or "=" not in ln:
@@ -176,8 +197,12 @@ def load_env_file() -> None:
         key = key.strip()
         if key.startswith("export "):
             key = key[len("export "):].strip()
-        if key:
-            os.environ[key] = value.strip().strip("\"'")
+        if not key or key in PROCESS_KEYS:
+            continue
+        if key in os.environ and key not in _from_env_file:
+            continue  # disetel systemd/host: jangan disentuh
+        os.environ[key] = value.strip().strip("\"'")
+        _from_env_file.add(key)
 
 
 def _write_env(lines: list[str]) -> None:
@@ -217,6 +242,7 @@ def set_env(key: str, value: str) -> None:
     lines.append(f"{key}={value}")
     _write_env(lines)
     os.environ[key] = value
+    _from_env_file.add(key)
 
 
 def unset_env(key: str) -> None:
@@ -224,6 +250,7 @@ def unset_env(key: str) -> None:
     if paths.ENV.exists():
         _write_env(lines)
     os.environ.pop(key, None)
+    _from_env_file.discard(key)
 
 
 # ---- add / remove -----------------------------------------------------------
