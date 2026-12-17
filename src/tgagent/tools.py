@@ -844,7 +844,12 @@ async def python_security(path: str = ".") -> str:
     p = policy.resolve(path)
     files = sorted(p.rglob("*.py")) if p.is_dir() else [p]
     flags = []
+    scanned = 0
     for f in files[:200]:
+        f = policy.inside_sandbox(f)  # symlink yang keluar sandbox: lewati
+        if f is None:
+            continue
+        scanned += 1
         try:
             tree = ast.parse(f.read_text(errors="replace"), filename=str(f))
         except SyntaxError:
@@ -894,7 +899,7 @@ async def python_security(path: str = ".") -> str:
                                 f"{rel}:{ln} possible hard-coded secret: {t.id} = <{len(v)} chars>"
                             )
     if not flags:
-        return f"no risky patterns found in {len(files)} file(s)"
+        return f"no risky patterns found in {scanned} file(s)"
     return _trim(f"{len(flags)} finding(s):\n" + "\n".join(flags))
 
 
@@ -908,6 +913,9 @@ async def code_stats(path: str = ".") -> str:
     files = sorted(p.rglob("*.py")) if p.is_dir() else [p]
     rows = []
     for f in files[:200]:
+        f = policy.inside_sandbox(f)  # symlink yang keluar sandbox: lewati
+        if f is None:
+            continue
         try:
             src = f.read_text(errors="replace")
             toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
@@ -1372,14 +1380,20 @@ async def regex_replace(pattern: str, repl: str, path: str = ".") -> str:
         return "ERROR: too many files; narrow the path"
     changed = 0
     for f in files:
-        if not f.is_file() or f.suffix not in (
-            ".py",
-            ".js",
-            ".ts",
-            ".json",
-            ".md",
-            ".html",
-            ".css",
+        f = policy.inside_sandbox(f)  # symlink yang keluar sandbox: lewati
+        if (
+            f is None
+            or not f.is_file()
+            or f.suffix
+            not in (
+                ".py",
+                ".js",
+                ".ts",
+                ".json",
+                ".md",
+                ".html",
+                ".css",
+            )
         ):
             continue
         try:

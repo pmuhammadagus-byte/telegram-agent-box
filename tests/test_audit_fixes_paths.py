@@ -92,3 +92,59 @@ async def test_grep_glob_filter_is_validated(sandbox):
     out = await tools.grep(pattern="neodle", glob_filter="../../*")
     assert out.startswith("ERROR")
     assert "neodle" in await tools.grep(pattern="neodle", glob_filter="*.py")
+
+
+# ---- symlink keluar sandbox pada tool yang menelusuri folder -----------------
+# Temuan audit 2026-12-18: glob sudah menolak symlink, tapi regex_replace
+# (menulis!), code_stats, dan python_security menelusuri folder dengan rglob
+# tanpa resolve, jadi satu symlink di dalam sandbox cukup untuk membaca - dan
+# pada regex_replace menimpa - berkas di luar sandbox.
+
+
+async def test_regex_replace_does_not_write_through_symlink(sandbox, tmp_path):
+    outside = tmp_path / "outside.json"
+    outside.write_text('{"key": "rahasia"}\n')
+    (sandbox / "link.json").symlink_to(outside)
+
+    out = await tools.regex_replace(pattern="rahasia", repl="PWNED", path=".")
+
+    assert out == "no matches", out
+    assert outside.read_text() == '{"key": "rahasia"}\n'
+
+
+async def test_regex_replace_still_edits_real_files_in_sandbox(sandbox):
+    (sandbox / "own.json").write_text('{"key": "rahasia"}\n')
+    out = await tools.regex_replace(pattern="rahasia", repl="aman", path=".")
+    assert out == "edited 1 files", out
+    assert (sandbox / "own.json").read_text() == '{"key": "aman"}\n'
+
+
+async def test_code_stats_skips_symlink_out_of_sandbox(sandbox, tmp_path):
+    outside = tmp_path / "outside.py"
+    outside.write_text("a = 1\nb = 2\nc = 3\n")
+    (sandbox / "link.py").symlink_to(outside)
+    (sandbox / "own.py").write_text("d = 4\n")
+
+    out = await tools.code_stats(path=".")
+
+    assert "own.py" in out and "link.py" not in out, out
+
+
+async def test_python_security_skips_symlink_out_of_sandbox(sandbox, tmp_path):
+    outside = tmp_path / "outside.py"
+    outside.write_text("import os\n\nos.system('id')\n")
+    (sandbox / "link.py").symlink_to(outside)
+
+    out = await tools.python_security(path=".")
+
+    assert "link.py" not in out and "no risky patterns" in out, out
+
+
+def test_inside_sandbox_rejects_symlink_and_outside_paths(sandbox, tmp_path):
+    outside = tmp_path / "outside.py"
+    outside.write_text("x = 1\n")
+    (sandbox / "link.py").symlink_to(outside)
+
+    assert policy.inside_sandbox(sandbox / "link.py") is None
+    assert policy.inside_sandbox(outside) is None
+    assert policy.inside_sandbox(sandbox) == sandbox.resolve()

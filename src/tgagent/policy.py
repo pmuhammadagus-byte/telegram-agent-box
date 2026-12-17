@@ -66,6 +66,23 @@ def resolve_under(base: Path, path: str) -> Path:
     return p
 
 
+def inside_sandbox(p) -> Path | None:
+    """`p` as a real file inside ROOT, or None when it must be skipped.
+
+    Tool yang menyusuri isi folder (rglob) tidak lewat resolve(): satu symlink
+    di dalam sandbox bisa menunjuk keluar, sehingga berkas di luar sandbox ikut
+    terbaca - dan regex_replace bahkan menulis lewat symlink itu. Symlink
+    dilewati, dan hasil resolve() yang mendarat di luar ROOT juga.
+    """
+    try:
+        if Path(p).is_symlink():
+            return None
+        real = Path(p).resolve()
+    except OSError:
+        return None
+    return real if real.is_relative_to(ROOT) else None
+
+
 # One safe path component: no separator, no '..', no leading dot/dash.
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
