@@ -19,7 +19,8 @@ from aiogram.types import (
     Message,
 )
 
-from tgagent import humanize, mcp, memory, routines, runtime, self_review, skills, store
+from tgagent import (humanize, mcp, memory, policy, routines, runtime, self_review,
+                     skills, store)
 from tgagent.agent import _split, run_agent
 from tgagent.config import Settings
 from tgagent.runtime import Turn
@@ -483,11 +484,15 @@ def _turn(chat_id: int, user_id: int, send) -> Turn:
             await bot.send_message(chat_id, parts[-1], reply_markup=kb)
         except Exception:
             logger.warning("prompt persetujuan gagal dikirim; dianggap ditolak")
+            policy.audit("approval", {"chat_id": chat_id},
+                         "ditolak: prompt persetujuan gagal dikirim", 0)
             _approvals.pop(token, None)
             return False
         try:
             return await asyncio.wait_for(fut, timeout_s)
         except asyncio.TimeoutError:
+            policy.audit("approval", {"chat_id": chat_id},
+                         "ditolak: tanpa jawaban (timeout)", timeout_s * 1000)
             return False
         finally:
             _approvals.pop(token, None)
@@ -679,16 +684,25 @@ async def handle_confirm(cb: CallbackQuery) -> None:
     must not approve code that will run in the bot process itself.
     """
     if not _is_owner(cb):
+        # Percobaan menekan tombol persetujuan dari akun non-pemilik: layak
+        # tercatat, karena yang disetujui di sini adalah kode yang jalan di
+        # dalam proses bot.
+        policy.audit("approval", {"oleh": getattr(cb.from_user, "id", None)},
+                     "ditolak: bukan pemilik", 0)
         await cb.answer("Hanya pemilik bot yang bisa menyetujui.")
         return
     try:
         _, token, ans = (cb.data or "").split(":")
         fut = _approvals[token]
     except (ValueError, KeyError):
+        policy.audit("approval", {"oleh": getattr(cb.from_user, "id", None)},
+                     "ditolak: tombol kedaluwarsa", 0)
         await cb.answer("Permintaan ini sudah kedaluwarsa.")
         return
     if not fut.done():
         fut.set_result(ans == "y")
+        policy.audit("approval", {"oleh": cb.from_user.id},
+                     "disetujui" if ans == "y" else "ditolak: pemilik menekan Tolak", 0)
     try:
         await cb.message.edit_reply_markup(reply_markup=None)
     except Exception:

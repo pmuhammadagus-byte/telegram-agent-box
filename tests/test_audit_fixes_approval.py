@@ -150,3 +150,104 @@ async def test_confirmed_tool_file_is_private(monkeypatch, tmp_path):
     assert "saved" in out
     f = tmp_path / "fresh_tool.py"
     assert f.stat().st_mode & 0o777 == 0o600, oct(f.stat().st_mode & 0o777)
+
+
+# ---- jejak audit setiap persetujuan (tema 4) --------------------------------
+
+def _rows():
+    import json
+
+    from tgagent import policy
+
+    if not policy.AUDIT.exists():
+        return []
+    return [json.loads(x) for x in policy.AUDIT.read_text().splitlines()]
+
+
+async def test_add_tool_records_request_and_refusal(monkeypatch, tmp_path):
+    """Tanpa jejak ini, tombol yang tidak dijawab atau ditolak tidak meninggalkan apa pun."""
+    monkeypatch.setattr(paths, "TOOLS_DIR", tmp_path)
+    turn = runtime.Turn(1, 7, None, send_choices=None,
+                        confirm=AsyncMock(return_value=False))
+    token = runtime.current.set(turn)
+    try:
+        await tools.add_tool(name="jejak_tool", code=LONG_CODE)
+    finally:
+        runtime.current.reset(token)
+    appr = [r for r in _rows() if r["tool"] == "approval"]
+    assert [r["outcome"] for r in appr] == [
+        "diminta: tool dinamis add_tool", "ditolak: tool tidak ditambahkan"]
+    assert appr[0]["args"]["name"] == "jejak_tool"
+    # policy.audit menyimpan nilai sebagai teks (args tidak pernah JSON mentah).
+    assert appr[0]["args"]["code_chars"] == str(len(LONG_CODE))
+    assert len(appr[0]["args"]["code_sha256"]) == 12
+    assert appr[0]["args"]["usaha_oleh"] == "7"
+    # Baris approval hanya membawa metadata: tidak ada kunci berisi kode.
+    assert all("code" not in r["args"] for r in appr)
+    # Baris tool boleh memuat potongan argumen (dipotong 200 karakter), tapi
+    # kode utuhnya tidak pernah masuk audit log.
+    assert LONG_CODE not in (paths.HOME / "audit.log").read_text()
+    assert not (tmp_path / "jejak_tool.py").exists()
+
+
+async def test_add_tool_records_approval(monkeypatch, tmp_path):
+    monkeypatch.setattr(paths, "TOOLS_DIR", tmp_path)
+    turn = runtime.Turn(1, 1, None, send_choices=None,
+                        confirm=AsyncMock(return_value=True))
+    token = runtime.current.set(turn)
+    try:
+        await tools.add_tool(name="jejak_ok", code=LONG_CODE)
+    finally:
+        runtime.current.reset(token)
+    assert [r["outcome"] for r in _rows() if r["tool"] == "approval"] == [
+        "diminta: tool dinamis add_tool", "disetujui: tool dinamis ditulis"]
+
+
+async def test_owner_refusal_is_not_counted_as_tool_error():
+    """Penolakan pemilik bukan kegagalan teknis (self-review tidak boleh salah lapor)."""
+    assert tools._outcome(
+        "ERROR: Pemilik menolak atau persetujuan kedaluwarsa; tidak ada yang diubah di GitHub."
+    ).startswith("ditolak:")
+    assert tools._outcome("ERROR: 404 Not Found").startswith("error:")
+
+
+async def test_non_owner_tap_is_recorded(monkeypatch):
+    """Non-pemilik tidak bisa menyetujui, dan percobaannya tercatat."""
+    from aiogram.types import CallbackQuery
+
+    monkeypatch.setattr(store, "get_owner", lambda: 1)
+    monkeypatch.setattr(
+        bot_mod, "settings",
+        SimpleNamespace(ALLOWED_USER_IDS=set()),
+    )
+    bot_mod._approvals.clear()
+    cb = _callback(2)
+    await bot_mod.handle_confirm(cb)
+    cb.answer.assert_awaited()
+    assert "Hanya pemilik" in cb.answer.await_args.args[0]
+    assert [r["outcome"] for r in _rows() if r["tool"] == "approval"] == [
+        "ditolak: bukan pemilik"]
+
+
+async def test_expired_button_is_recorded(monkeypatch):
+    monkeypatch.setattr(store, "get_owner", lambda: 1)
+    monkeypatch.setattr(bot_mod, "settings", SimpleNamespace(ALLOWED_USER_IDS=set()))
+    bot_mod._approvals.clear()
+    cb = _callback(1, data="cf:tidakada:n")
+    cb.message = AsyncMock()
+    await bot_mod.handle_confirm(cb)
+    assert "kedaluwarsa" in cb.answer.await_args.args[0]
+    assert [r["outcome"] for r in _rows() if r["tool"] == "approval"] == [
+        "ditolak: tombol kedaluwarsa"]
+
+
+async def test_send_failure_is_recorded(sent, monkeypatch):
+    """Prompt yang gagal dikirim tetap meninggalkan jejak, bukan senyap."""
+    async def boom(*a, **kw):
+        raise RuntimeError("telegram down")
+
+    monkeypatch.setattr(bot_mod, "bot", SimpleNamespace(send_message=boom))
+    turn = bot_mod._turn(99, 1, None)
+    assert await turn.confirm("Setujui?", timeout_s=0.05) is False
+    assert [r["outcome"] for r in _rows() if r["tool"] == "approval"] == [
+        "ditolak: prompt persetujuan gagal dikirim"]

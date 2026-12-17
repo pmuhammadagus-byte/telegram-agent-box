@@ -400,6 +400,8 @@ async def test_pages_request_is_done_not_handed_to_the_owner(world, scripted, gi
     rows = [json.loads(x) for x in log.splitlines()]
     assert [(r["tool"], r["outcome"]) for r in rows] == [
         ("http_request", "http 404"), ("github_api", "http 422"),
+        ("approval", "diminta: aksi GitHub berisiko"),
+        ("approval", "disetujui: aksi GitHub dijalankan"),
         ("github_api", "ok"), ("github_api", "ok")]
     everything = log + reply + json.dumps([str(m) for m in script.seen])
     assert GH_TOKEN not in everything

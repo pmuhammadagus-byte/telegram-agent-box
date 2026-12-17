@@ -120,13 +120,24 @@ def _last_env_hash() -> str:
         return row[0] if row else ""
 
 
+def _like_literal(value: str) -> str:
+    """Nilai untuk pola LIKE sebagai teks harfiah.
+
+    Kunci temuan bisa memuat `_`/`%` (mis. `mcp_token:my_server` dari mcp.json
+    atau `tool:cek_url` dari nama file tool). Tanpa escape, `_` cocok dengan
+    karakter apa pun sehingga penemuan baru ikut ditahan "sudah pernah
+    dilaporkan" dan pemilik tidak pernah diberi tahu.
+    """
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _notified_before(key: str) -> bool:
     """True kalau temuan dengan kunci yang sama sudah dilaporkan dalam 24 jam."""
     with _db() as c:
         row = c.execute(
             "SELECT 1 FROM self_review WHERE severity IN ('warn','critical') "
-            "AND detail LIKE ? AND ts >= ? LIMIT 1",
-            (f"[{key}]%", time.time() - NOTIFY_COOLDOWN_S)).fetchone()
+            "AND detail LIKE ? ESCAPE '\\' AND ts >= ? LIMIT 1",
+            (f"[{_like_literal(key)}]%", time.time() - NOTIFY_COOLDOWN_S)).fetchone()
         return row is not None
 
 
@@ -196,7 +207,9 @@ def _error_stats(rows: list[dict]) -> dict[str, list[int]]:
     stats: dict[str, list[int]] = {}
     for r in rows:
         tool = str(r.get("tool", ""))
-        if not tool or tool == "self_review":
+        # "approval" bukan tool: barisnya hanya jejak permintaan/putusan
+        # persetujuan, bukan keberhasilan atau kegagalan sebuah tool.
+        if not tool or tool in ("self_review", "approval"):
             continue
         out = str(r.get("outcome", ""))
         st = stats.setdefault(tool, [0, 0])

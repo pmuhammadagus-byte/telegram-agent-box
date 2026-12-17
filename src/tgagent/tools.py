@@ -3,6 +3,7 @@
 import asyncio
 import ast
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -146,7 +147,13 @@ def _outcome(out) -> str:
     if m and not 200 <= int(m.group(1)) < 400:
         return f"http {m.group(1)}"
     if s.lstrip().startswith("ERROR"):
-        return "error: " + s.strip().splitlines()[0][7:].strip()[:200]
+        # Penolakan pemilik disengaja, bukan kegagalan teknis: kalau dicatat
+        # sebagai error, self-review akan melaporkan tool bawaan "gagal
+        # berulang" hanya karena pemilik beberapa kali menekan Tolak.
+        first = s.strip().splitlines()[0][7:].strip()
+        if first.startswith(("Pemilik menolak", "Ditolak pemilik")):
+            return "ditolak: " + first[:200]
+        return "error: " + first[:200]
     return "ok"
 
 
@@ -515,8 +522,21 @@ async def add_tool(name: str, code: str) -> str:
     # Pratinjau penuh: pemilik menyetujui kode yang benar-benar akan ditulis,
     # bukan 1500 karakter pertamanya (pesan panjang dipecah oleh bot.confirm).
     preview = code
+    # Jejak persetujuan ditulis sebelum dan sesudah tombol ditekan: baris audit
+    # tool (setelah fungsi ini kembali) baru ada kalau prosesnya hidup terus.
+    # Isi kode tidak dimasukkan; sidik jarinya cukup untuk mencocokkan apa yang
+    # disetujui dengan berkas yang benar-benar tertulis.
+    approval_args = {"name": name, "code_chars": len(code),
+                     "code_sha256": hashlib.sha256(code.encode()).hexdigest()[:12],
+                     "usaha_oleh": turn.user_id}
+    t_appr = time.monotonic()
+    policy.audit("approval", approval_args, "diminta: tool dinamis add_tool", 0)
     if not await turn.confirm(f"Tambah tool '{name}' yang jalan di proses bot?\n\n{preview}"):
+        policy.audit("approval", approval_args, "ditolak: tool tidak ditambahkan",
+                     int((time.monotonic() - t_appr) * 1000))
         return "Pemilik menolak; tool tidak ditambahkan."
+    policy.audit("approval", approval_args, "disetujui: tool dinamis ditulis",
+                 int((time.monotonic() - t_appr) * 1000))
     path = paths.private_file(paths.TOOLS_DIR / f"{name}.py")
     path.write_text(code)
     # invalidate agent singleton so new tool is picked up without restart
@@ -748,8 +768,15 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
             secret = os.environ.get(secret_var, "").strip()
             if secret:
                 question = question.replace(secret, "***")
+        appr_args = {"method": method, "path": path, "alasan": why, "usaha_oleh": turn.user_id}
+        t_appr = time.monotonic()
+        policy.audit("approval", appr_args, "diminta: aksi GitHub berisiko", 0)
         if not await turn.confirm(question[:1000]):
+            policy.audit("approval", appr_args, "ditolak: aksi GitHub tidak dijalankan",
+                         int((time.monotonic() - t_appr) * 1000))
             return "ERROR: Pemilik menolak atau persetujuan kedaluwarsa; tidak ada yang diubah di GitHub."
+        policy.audit("approval", appr_args, "disetujui: aksi GitHub dijalankan",
+                     int((time.monotonic() - t_appr) * 1000))
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "tgagent",
                "X-GitHub-Api-Version": "2022-11-28", "Authorization": f"Bearer {token}"}
     try:
