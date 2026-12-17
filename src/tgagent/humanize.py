@@ -36,6 +36,7 @@ _INFO: dict[str, tuple[str, str]] = {
     "run_target": ("menjalankan program", "{d}"),
     "run_pytest": ("menjalankan test", "{d}"),
     "web_fetch": ("membaca halaman web", "{d}"),
+    "web_search": ("mencari di web", '"{d}"'),
     "http_request": ("memanggil API", "{d}"),
     "browser_screenshot": ("membuka halaman di browser", "{d}"),
     "github_api": ("mengakses GitHub", "{d}"),

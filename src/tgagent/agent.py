@@ -204,16 +204,24 @@ def _model(settings: Settings):
 
 
 def _search_tool(settings: Settings) -> list:
-    """Tool-style web search, for the backends pydantic-ai still ships as a tool.
+    """Web search for the backends that are still a tool (DuckDuckGo).
 
     Exa is a capability now (`_search_capabilities`): pydantic-ai deprecated
     `exa_search_tool` in favour of `ExaSearch` from pydantic-ai-harness.
+
+    The DuckDuckGo tool is `tgagent.search`, not
+    `pydantic_ai.common_tools.duckduckgo`: that one let
+    `DDGSException("No results found.")` escape and killed the whole turn,
+    then told the owner to check API key / MODEL / base URL for a search that
+    simply found nothing.
     """
     if settings.WEB_SEARCH == "exa":
         return []
-    from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
+    from pydantic_ai.tools import Tool
 
-    return [duckduckgo_search_tool(max_results=5)]
+    from tgagent import search
+
+    return [Tool(search.web_search, name="web_search")]
 
 
 # Jumlah hasil Exa per pencarian (dipakai `web_search` dan `get_page`).
@@ -694,6 +702,35 @@ def _is_model_error(exc: BaseException) -> bool:
     return isinstance(exc, kinds)
 
 
+# Modul dari mana galat "berbau model" datang: lapisan penyedia model dan HTTP.
+_MODEL_MODULES = ("pydantic_ai", "httpx", "httpcore", "openai", "anthropic")
+
+
+# Kata yang menandakan galatnya menyangkut model/kredensial, walau kelasnya
+# polos (bot ini juga melempar RuntimeError saat penyedia model bermasalah).
+_MODEL_WORDS = re.compile(
+    r"\b(llm|model|openai|anthropic|gpt|api[-_ ]?key|base[-_ ]?url|unauthorized)\b",
+    re.IGNORECASE,
+)
+
+
+def _tool_failure(exc: BaseException) -> bool:
+    """True kalau galat datang dari tool/konektor/mesin bot, bukan dari penyedia model.
+
+    Kategorinya dipisah karena saran "cek API key / MODEL / base URL dengan
+    tgagent doctor" menyesatkan untuk kegagalan tool: itu yang dulu terjadi pada
+    `DDGSException - No results found.` (kredensialnya sehat, yang gagal cuma
+    pencarian web). Batas giliran dan galat model tetap ditangani jalur di atas.
+    """
+    if _is_model_error(exc) or _is_usage_limit(exc):
+        return False
+    if type(exc).__module__.split(".", 1)[0] in _MODEL_MODULES:
+        return False
+    # Ragu-ragu = tetap pakai pesan lama: salah menuduh perkakas lebih baik
+    # daripada menyembunyikan masalah kredensial dari pemilik.
+    return not _MODEL_WORDS.search(str(exc))
+
+
 def _error_kind(exc: BaseException) -> str:
     """'usage', 'transient', 'context', 'auth', 'quota', 'notfound' or ''.
     Reads pydantic-ai's error categories when the installed version has them,
@@ -785,6 +822,17 @@ def _error_reply(exc: BaseException, calls=None) -> str:
             f"Model sedang sibuk atau bermasalah{code} dan masih gagal setelah "
             f"{MODEL_RETRIES + 1} percobaan. Bot tetap hidup; kirim ulang pesannya "
             "beberapa menit lagi."
+        )
+    elif _tool_failure(exc):
+        # Tool/konektor/lingkungan yang gagal, bukan kredensial: saran
+        # "cek API key / MODEL / base URL dengan: tgagent doctor" di sini
+        # menyesatkan, jadi kategori ini punya pesannya sendiri.
+        detail = _safe_text(exc)
+        msg = (
+            f"Maaf, ada perkakas internal yang gagal: {type(exc).__name__}"
+            + (f" - {detail}" if detail else "")
+            + ". API key, MODEL, dan base URL tidak terlibat. Kirim ulang pesannya; "
+            "kalau berulang, cek koneksi internet mesin bot."
         )
     else:
         # Sebut penyebabnya (yang bisa ditindaklanjuti), tapi tanpa rahasia.

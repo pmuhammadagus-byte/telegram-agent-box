@@ -145,7 +145,7 @@ def _build_tools() -> list[tuple[str, list[tuple[str, str]]]]:
             continue
         desc = getattr(f, "description", None) or (f.__doc__ or "").strip().split("\n")[0]
         reg[name] = desc or name
-    # web_search is supplied by the pydantic-ai toolset, not tools.ALL.
+    # web_search comes from tgagent.search (the DuckDuckGo tool), not tools.ALL.
     reg.setdefault("web_search", "pencarian web (duckduckgo/exa)")
     known = {n for _, ns in groups for n in ns}
     extra = sorted(n for n in reg if n not in known)

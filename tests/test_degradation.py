@@ -99,7 +99,10 @@ def test_error_reply_keeps_the_real_cause():
     """A generic failure is not hidden behind 'terjadi error' alone."""
     out = agent._error_reply(RuntimeError("schema JSON tidak cocok di baris 12"))
     assert "schema JSON tidak cocok di baris 12" in out
-    assert "tgagent doctor" in out
+    # Galat yang bukan dari lapisan model (17 Des 2026): saran "cek API key /
+    # MODEL / base URL dengan tgagent doctor" hanya menyesatkan, jadi tidak lagi
+    # dipasang untuk kegagalan perkakas. Detail penyebabnya tetap ditampilkan.
+    assert "doctor" not in out
 
 
 def test_safe_text_strips_control_characters():

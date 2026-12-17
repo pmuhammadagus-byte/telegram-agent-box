@@ -615,6 +615,12 @@ File & shell:
 
 Web & data:
 - `web_fetch` · `web_search` · `http_request` (tanpa token)
+- `web_search` tidak pernah menggagalkan satu giliran hanya karena hasilnya kosong:
+  kueri tanpa hasil dibalas "tidak ada hasil ditemukan untuk: ..." sebagai jawaban
+  biasa, dan sebelum menyerah pencarian diulang sekali dengan mesin pencari lain
+  (rate limit satu penyedia bukan alasan). Galat pencarian teknis pun dibedakan dari
+  galat kredensial: sarannya bukan `tgagent doctor`, karena API key, `MODEL`, dan base
+  URL tidak terlibat
 - `github_api` — GitHub REST dengan token pemilik; aksi tak bisa dibatalkan minta persetujuan
 - `json_query` · `code_stats`
 
@@ -777,6 +783,8 @@ Atau langsung dari repo: `pip install "git+https://github.com/pmuhammadagus-byte
 | Tidak ada systemd (root via SSH, Termux, container) | `tgagent service` langsung menjalankan bot di background (log: `~/.tgagent/bot.log`) |
 | Token dipakai aplikasi lain (OpenClaw, bot lama) | matikan aplikasi itu atau buat token baru di @BotFather; `tgagent doctor` mendeteksinya |
 | Bot membalas "Maaf, model tidak menjawab" / "terjadi error: ..." | API key, `MODEL` atau base URL salah; `tgagent doctor` mengetes model langsung |
+| Bot bilang "tidak ada hasil ditemukan untuk: ..." | pencarian jalan, hasilnya memang kosong (mesin pencari sedang membatasi atau kata kuncinya terlalu khusus): pakai kata kunci lain |
+| Bot bilang "ada perkakas internal yang gagal" / "Pencarian web sedang tidak bisa dipakai" | bukan soal API key, `MODEL`, atau base URL: yang gagal tool-nya. Kirim ulang; kalau berulang, cek koneksi internet mesin bot |
 | Bot membalas "Model sedang sibuk" / "Kuota/saldo habis" | limit atau gangguan di provider: bot sudah mencoba ulang sendiri. Tunggu, isi saldo, atau isi `FALLBACK_MODEL` |
 | Bot bilang "sempat restart saat mengerjakan pesanmu" | bot mati/di-update di tengah tugas; kirim ulang pesannya |
 | Bot bilang "berhenti karena sudah memakai batas N permintaan (REQUEST_LIMIT)" | pekerjaan diulang-ulang sampai batas tercapai; kirim ulang dengan bagian yang lebih spesifik, atau naikkan `REQUEST_LIMIT` di `~/.tgagent/.env` (mis. `80`) lalu restart bot |
