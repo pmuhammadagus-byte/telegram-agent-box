@@ -454,8 +454,12 @@ MAX_PENDING_CHOICES = 200
 _approvals: dict[str, "asyncio.Future[bool]"] = {}
 
 
-def _turn(chat_id: int, user_id: int, send) -> Turn:
-    """A Turn wired to this chat: text, files and buttons."""
+def _turn(chat_id: int, user_id: int, send, is_owner: bool = True) -> Turn:
+    """A Turn wired to this chat: text, files and buttons.
+
+    `is_owner` decides whether this turn gets tools at all (see
+    runtime.Turn.is_owner): only the machine's owner does.
+    """
 
     async def send_file(path: str, caption: str = "") -> None:
         from pathlib import Path
@@ -527,7 +531,13 @@ def _turn(chat_id: int, user_id: int, send) -> Turn:
             _approvals.pop(token, None)
 
     return Turn(
-        chat_id, user_id, send, send_file=send_file, send_choices=send_choices, confirm=confirm
+        chat_id,
+        user_id,
+        send,
+        send_file=send_file,
+        send_choices=send_choices,
+        confirm=confirm,
+        is_owner=is_owner,
     )
 
 
@@ -549,7 +559,9 @@ async def run_routine(r: "routines.Routine") -> None:
         await send(f"⏰ Routine #{r.id}\n{reply}")
 
 
-async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> None:
+async def _process(
+    chat_id: int, user_id: int, text: str, send, images=None, is_owner: bool = True
+) -> None:
     """Run one user turn: history, agent, store, reply. Shared by text, files and buttons.
 
     The turn is marked in-flight until its reply is out, so a crash or restart
@@ -570,7 +582,7 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
     async with lock:
         try:
             store.inflight_begin(chat_id, text)
-            await _run_turn(chat_id, user_id, text, send, images)
+            await _run_turn(chat_id, user_id, text, send, images, is_owner)
         except asyncio.CancelledError:
             raise  # shutdown: the marker stays, the next start tells the chat
         except Exception as exc:
@@ -589,12 +601,14 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
             logger.exception("could not clear in-flight marker")
 
 
-async def _run_turn(chat_id: int, user_id: int, text: str, send, images=None) -> None:
+async def _run_turn(
+    chat_id: int, user_id: int, text: str, send, images=None, is_owner: bool = True
+) -> None:
     """History, agent, store, reply: the body of one turn (see _process)."""
     # History is the chat's transcript (tool calls and results included),
     # loaded inside run_agent; the text log stays for /reset and the TUI.
     await store.call(store.add, chat_id, "user", text)
-    token = runtime.current.set(_turn(chat_id, user_id, send))
+    token = runtime.current.set(_turn(chat_id, user_id, send, is_owner=is_owner))
     typing = asyncio.create_task(_keep_typing(chat_id))
     # created after the turn is set, so the task sees the turn's steps
     progress = asyncio.create_task(_progress_after(chat_id, send))
@@ -691,7 +705,14 @@ async def handle_message(message: Message) -> None:
             "Maaf, jenis pesan ini belum bisa saya proses. Kirim teks, foto, atau dokumen."
         )
         return
-    await _process(message.chat.id, message.from_user.id, text, send, images)
+    await _process(
+        message.chat.id,
+        message.from_user.id,
+        text,
+        send,
+        images,
+        is_owner=_is_owner(message),
+    )
 
 
 @dp.callback_query(lambda c: (c.data or "").startswith("ch:"))
@@ -714,7 +735,7 @@ async def handle_choice(cb: CallbackQuery) -> None:
     except Exception as e:  # noqa: BLE001 - tombol lama gagal dihapus: pilihan tetap jalan
         logger.debug("bersihkan tombol pilihan gagal: %s: %s", type(e).__name__, e)
 
-    await _process(chat_id, cb.from_user.id, label, _chat_sender(chat_id))
+    await _process(chat_id, cb.from_user.id, label, _chat_sender(chat_id), is_owner=_is_owner(cb))
 
 
 @dp.callback_query(lambda c: (c.data or "").startswith("cf:"))

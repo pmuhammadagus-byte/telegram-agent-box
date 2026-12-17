@@ -149,3 +149,63 @@ def test_auth_hint_catches_github_invalid_token_400():
     assert "kedaluwarsa" in mcp.auth_hint(
         "HTTP 400 invalid token: Server returned an error response"
     )
+
+
+# ---- AUTH_CODE membuka chat, bukan tool (audit 2026-12-18) -------------------
+
+
+async def test_guest_turn_runs_without_any_tool(scripted):
+    """Satu kode /auth yang dibagikan dulu memberi bash, github_api, dan
+    write_file dengan token pemilik. Sekarang giliran tamu tidak punya tool."""
+    from pydantic_ai.messages import ModelResponse, TextPart
+
+    from tgagent import runtime
+
+    seen = []
+
+    def fn(messages, info):
+        seen.append(info)
+        return ModelResponse(parts=[TextPart("Halo, saya hanya bisa mengobrol di sini.")])
+
+    scripted(fn)
+    turn = runtime.Turn(1, 999, is_owner=False)
+    token = runtime.current.set(turn)
+    try:
+        reply = await agent.run_agent("tolong jalankan ls di mesin", use_history=False)
+    finally:
+        runtime.current.reset(token)
+
+    assert seen, "model tidak pernah dipanggil"
+    assert list(seen[0].function_tools) == [], "giliran tamu masih mendapat tool"
+    assert "mengobrol" in reply
+
+
+async def test_owner_turn_still_gets_tools(scripted):
+    from pydantic_ai.messages import ModelResponse, TextPart
+
+    from tgagent import runtime
+
+    seen = []
+
+    def fn(messages, info):
+        seen.append(info)
+        return ModelResponse(parts=[TextPart("Siap.")])
+
+    scripted(fn)
+    turn = runtime.Turn(1, 1)  # is_owner default True
+    token = runtime.current.set(turn)
+    try:
+        await agent.run_agent("halo", use_history=False)
+    finally:
+        runtime.current.reset(token)
+
+    assert len(seen[0].function_tools) > 10, "giliran pemilik kehilangan tool"
+
+
+def test_guest_instructions_say_no_machine_access():
+    from tgagent.config import Settings
+
+    guest = agent._instructions(Settings(validate=False), guest=True)
+    owner = agent._instructions(Settings(validate=False))
+    assert "TAMU" in guest and "TIDAK punya" in guest
+    assert "TAMU" not in owner

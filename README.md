@@ -281,6 +281,12 @@ Kalau `ALLOWED_USER_IDS` kosong tapi `AUTH_CODE` diisi, **orang pertama yang
 berhasil `/auth <kode>`** menjadi pemilik. Pesan biasa tidak pernah membuat
 seseorang jadi pemilik. Orang lain setelah itu juga harus `/auth <kode>`.
 
+`/auth` hanya membuka **percakapan**, bukan tool. Pengguna yang masuk lewat kode
+bersama itu dilayani tanpa tool sama sekali (tanpa berkas, shell, GitHub, konektor
+MCP, memori, atau routine), karena tool-tool itu berjalan dengan token dan berkas
+pemilik. Hanya ID di `ALLOWED_USER_IDS` dan akun yang mengklaim bot lewat `/auth`
+pertama yang mendapat tool, dan hanya mereka yang bisa menyetujui `add_tool`.
+
 Kalau keduanya kosong, pengirim pesan pertama otomatis jadi pemilik (perilaku
 lama), dan bot menulis peringatan di log saat start. Jangan biarkan bot hidup
 dalam kondisi ini.

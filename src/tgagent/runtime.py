@@ -39,6 +39,12 @@ class Turn:
     # Hitungan panggilan tool giliran ini, kunci = nama+argumen (fingerprint):
     # dipakai tgagent.loopguard untuk menghentikan pengulangan yang sama.
     tool_calls: dict[str, int] = field(default_factory=dict)
+    # True hanya untuk pemilik bot. Pengguna yang masuk lewat AUTH_CODE (/auth)
+    # boleh mengobrol, tetapi tidak mendapat tool: bash, github_api, dan
+    # write_file berjalan dengan token dan berkas pemilik, jadi satu kode
+    # bersama tidak boleh membukanya. Default True supaya TUI/CLI/routine
+    # (yang jalan di mesin pemilik) tidak berubah.
+    is_owner: bool = True
 
 
 current: ContextVar[Turn | None] = ContextVar("tgagent_turn", default=None)

@@ -362,3 +362,31 @@ async def test_help_escapes_the_workspace_path(monkeypatch):
     await bot_mod.cmd_start(m)
     assert "&lt;b&gt;" in m.answer.await_args.args[0]
     assert "<b>&</b>" not in m.answer.await_args.args[0]
+
+
+# ---- tamu vs pemilik (audit 2026-12-18) --------------------------------------
+
+
+def test_only_the_owner_gets_tools():
+    """_is_owner menentukan giliran itu bertool atau tidak.
+
+    Fixture autouse di berkas ini menetapkan pemilik = ID 1 dan allowlist {1};
+    ID lain adalah tamu yang masuk lewat AUTH_CODE.
+    """
+
+    class U:
+        def __init__(self, uid):
+            self.from_user = type("F", (), {"id": uid})()
+
+    assert bot_mod._is_owner(U(1)) is True
+    assert bot_mod._is_owner(U(2)) is False  # tamu lewat /auth
+
+
+def test_turn_carries_owner_flag():
+    from tgagent import bot
+
+    async def send(text):
+        return None
+
+    assert bot._turn(1, 2, send, is_owner=False).is_owner is False
+    assert bot._turn(1, 2, send).is_owner is True

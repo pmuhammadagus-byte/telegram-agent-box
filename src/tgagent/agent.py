@@ -139,6 +139,20 @@ GAYA JAWABAN (Telegram)
   lalu ringkas 3-5 baris di chat.
 """
 
+# Giliran tamu (pengguna yang masuk lewat AUTH_CODE, bukan pemilik): tanpa tool
+# sama sekali. bash, github_api, dan write_file berjalan dengan token dan berkas
+# pemilik, jadi satu kode bersama tidak boleh membukanya; tamu tetap bisa
+# mengobrol dan bertanya.
+GUEST_LINE = """KAMU SEDANG MELAYANI TAMU, BUKAN PEMILIK BOT.
+- Tamu ini masuk lewat kode akses bersama, jadi dia tidak mendapat tool: kamu TIDAK punya
+  akses ke berkas, shell, GitHub, konektor MCP, memori, routine, atau apa pun di mesin ini.
+- Jawab pertanyaan umum dan bantu berpikir. Jangan mengaku sudah membaca file, menjalankan
+  perintah, atau mengubah sesuatu: kamu tidak bisa melakukannya di giliran ini.
+- Kalau tamu meminta aksi di mesin (menjalankan perintah, mengubah repo, memasang sesuatu),
+  katakan satu baris bahwa itu hanya bisa dilakukan pemilik bot, lalu tawarkan bantuan yang
+  memang mungkin tanpa tool.
+"""
+
 SCIENCE_LINE = (
     "- Riset mendalam sains/teori/fakta teknis yang bisa berubah: science_research(topic).\n"
 )
@@ -272,6 +286,7 @@ def build(settings: Settings | None = None, model=None) -> Agent:
         settings = settings or Settings(validate=model is None)
         _built_model = model or _model(settings)
         _bare = None  # built on demand, from the same model and settings
+        _guest = None
         agent = Agent(
             _built_model,
             instructions=_instructions(settings),
@@ -286,9 +301,9 @@ def build(settings: Settings | None = None, model=None) -> Agent:
     return _agent
 
 
-def _instructions(settings: Settings) -> str:
+def _instructions(settings: Settings, guest: bool = False) -> str:
     science = SCIENCE_LINE if (settings.SCIENCE_RESEARCH and not settings.FAST_MODE) else ""
-    return SYSTEM_PROMPT.format(science=science)
+    return SYSTEM_PROMPT.format(science=science) + (GUEST_LINE if guest else "")
 
 
 def _bare_agent() -> Agent:
@@ -306,6 +321,27 @@ def _bare_agent() -> Agent:
         )
         _bare.output_validator(_verify_reply)
     return _bare
+
+
+_guest: Agent | None = None
+
+
+def _guest_agent() -> Agent:
+    """The agent for a guest turn: same model and verification, no tools.
+
+    A guest (anyone who only typed the shared AUTH_CODE) must not reach bash,
+    github_api, or the file tools: those run with the owner's token and files.
+    """
+    global _guest
+    if _guest is None:
+        _guest = Agent(
+            _built_model,
+            instructions=_instructions(Settings(validate=False), guest=True),
+            tools=[],
+            retries={"output": MAX_VERIFY_RETRIES + 1},
+        )
+        _guest.output_validator(_verify_reply)
+    return _guest
 
 
 # ---- LLM ke-2: sarjana sains & teknik -------------------------------------
@@ -584,7 +620,11 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
 
     # A broken mcp.json must not fail the turn: servers_or_error() reports the
     # reason instead of raising (it used to look like a model/API-key failure).
-    mcp_servers, mcp_error = mcp_mod.servers_or_error()
+    turn_at_start = runtime.current.get()
+    if turn_at_start is not None and not turn_at_start.is_owner:
+        mcp_servers, mcp_error = {}, None  # tamu: tanpa tool, jadi tanpa konektor
+    else:
+        mcp_servers, mcp_error = mcp_mod.servers_or_error()
     st = _Check(len(msgs), prompt, _known(msgs), list(mcp_servers))
     token = _check.set(st)
     holder: dict = {}
@@ -596,27 +636,37 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
             f"tidak dipakai kali ini. Perbaiki filenya lewat terminal. {mcp_error})"
         )
     try:
+        turn_now = runtime.current.get()
+        guest = turn_now is not None and not turn_now.is_owner
         try:
-            toolsets = mcp_mod.load_toolsets()
+            toolsets = [] if guest else mcp_mod.load_toolsets()
         except Exception as exc:  # noqa: BLE001 - config rusak: jangan gagalkan turn
             logger.warning("toolsets MCP tidak bisa dimuat (%s); jalan tanpa MCP", _safe_text(exc))
             toolsets = []
         # Rungs, tried in order while nothing has run yet: (MCP toolsets, agent,
         # note for the owner when this rung is skipped).
-        ladder: list[tuple[list | None, Callable | None, str]] = [
-            (toolsets or None, None, ""),
-            (
-                None,
-                None,
-                ("konektor MCP gagal dipakai kali ini, dijawab tanpa MCP. Cek: /mcp test <nama>."),
-            ),
-            (
-                None,
-                _bare_agent,
-                "pencarian web gagal dipakai kali ini, dijawab tanpa pencarian web.",
-            ),
-        ]
-        if not toolsets:
+        ladder: list[tuple[list | None, Callable | None, str]] = (
+            [
+                (None, _guest_agent, ""),
+            ]
+            if guest
+            else [
+                (toolsets or None, None, ""),
+                (
+                    None,
+                    None,
+                    (
+                        "konektor MCP gagal dipakai kali ini, dijawab tanpa MCP. Cek: /mcp test <nama>."
+                    ),
+                ),
+                (
+                    None,
+                    _bare_agent,
+                    "pencarian web gagal dipakai kali ini, dijawab tanpa pencarian web.",
+                ),
+            ]
+        )
+        if not toolsets and not guest:
             del ladder[1]  # tidak ada MCP: rung 1 tidak ada bedanya
         skipped: list[str] = []
         err: BaseException | None = None
