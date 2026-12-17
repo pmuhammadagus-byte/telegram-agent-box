@@ -22,9 +22,9 @@ from dataclasses import dataclass, fields
 
 logger = logging.getLogger(__name__)
 
-from pydantic_ai import Agent, ModelRetry, RunContext  # noqa: E402
+from pydantic_ai import Agent, ModelRetry, RunContext, UsageLimits  # noqa: E402
 
-from tgagent import humanize, store, tools, verify  # noqa: E402
+from tgagent import humanize, loopguard, runtime, store, tools, verify  # noqa: E402
 from tgagent.config import Settings  # noqa: E402
 
 SYSTEM_PROMPT = """Kamu engineer senior yang bekerja untuk pemilik bot ini lewat Telegram, di mesin Linux miliknya.
@@ -507,8 +507,19 @@ def _is_timeout(exc: BaseException) -> bool:
     return isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or "Timeout" in type(exc).__name__
 
 
+def _usage_limits(settings: Settings | None = None) -> UsageLimits:
+    """Batas satu giliran: REQUEST_LIMIT permintaan ke model (default 50, sama
+    dengan bawaan pydantic-ai, jadi perilakunya tidak berubah diam-diam).
+
+    Sebelumnya batas ini tidak bisa diatur dari .env dan pelanggarannya muncul
+    sebagai "terjadi error dari luar: UsageLimitExceeded" tanpa penjelasan."""
+    s = settings or Settings(validate=False)
+    return UsageLimits(request_limit=s.REQUEST_LIMIT)
+
+
 async def _drive(user_prompt, msgs, ctx, toolsets, holder, agent=None):
     kw = {"message_history": msgs, "instructions": ctx,
+          "usage_limits": _usage_limits(),
           "model_settings": {"timeout": REQUEST_TIMEOUT_S}}
     if toolsets:
         kw["toolsets"] = toolsets
@@ -577,8 +588,8 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
                 # Sudah ada tool yang jalan: efek samping mungkin sudah terjadi,
                 # jadi turn TIDAK diulang dari awal, cukup dilaporkan.
                 done = verify.ledger(_partial(holder, len(msgs)))
-                if (_is_timeout(exc) or _is_model_error(exc) or done
-                        or i + 1 >= len(ladder)):
+                if (_is_timeout(exc) or _is_model_error(exc) or _is_usage_limit(exc)
+                        or done or i + 1 >= len(ladder)):
                     raise
                 logger.warning("turn gagal di tingkat %d/%d (%s: %s); coba lagi dengan "
                                "bagian eksternal lebih sedikit", i + 1, len(ladder),
@@ -590,6 +601,11 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
             new = list(result.new_messages())
             for n in skipped:
                 note += f"\n\n(Catatan: {n})"
+            turn_now = runtime.current.get()
+            if turn_now is not None and loopguard.OWNER_NOTE in turn_now.steps:
+                note += ("\n\n(Catatan: bot menghentikan langkah yang diulang-ulang; "
+                         "jatah permintaan ke model dibatasi supaya giliran ini tetap "
+                         "selesai dengan laporan.)")
             return _Outcome(str(result.output) + note, new, verify.ledger(new))
         else:
             raise _TurnFailed(err or RuntimeError("tidak ada tingkat yang berhasil"), [])
@@ -613,6 +629,16 @@ RETRY_BACKOFF_S = (5, 15, 40)
 MAX_RETRY_WAIT_S = 60
 
 
+def _is_usage_limit(exc: BaseException) -> bool:
+    """Batas giliran (request_limit/tool_calls_limit) - bukan gangguan model.
+
+    Turn TIDAK diulang setelah ini: mengulanginya hanya menghabiskan jatah yang
+    sama dua kali, dan efek samping tool sudah mungkin terjadi."""
+    from pydantic_ai import exceptions as E
+
+    return isinstance(exc, getattr(E, "UsageLimitExceeded", ()))
+
+
 def _is_model_error(exc: BaseException) -> bool:
     """Raised by the model provider, not by a tool or an MCP connector."""
     from pydantic_ai import exceptions as E
@@ -623,7 +649,7 @@ def _is_model_error(exc: BaseException) -> bool:
 
 
 def _error_kind(exc: BaseException) -> str:
-    """'transient', 'context', 'auth', 'quota', 'notfound' or '' (unknown).
+    """'usage', 'transient', 'context', 'auth', 'quota', 'notfound' or ''.
     Reads pydantic-ai's error categories when the installed version has them,
     else the HTTP status, else the message text."""
     from pydantic_ai import exceptions as E
@@ -638,6 +664,9 @@ def _error_kind(exc: BaseException) -> str:
 
     status = getattr(exc, "status_code", None)
     text = f"{exc} {getattr(exc, 'body', '')}".lower()
+    if isa("UsageLimitExceeded"):
+        # Batas giliran, bukan gangguan penyedia model.
+        return "usage"
     if isa("ModelQuotaExceededError") or "insufficient_quota" in text or status == 402:
         return "quota"
     if isa("ModelAuthenticationError") or status in (401, 403):
@@ -677,6 +706,13 @@ def _error_reply(exc: BaseException, calls=None) -> str:
     elif kind == "context":
         msg = ("Percakapan ini terlalu panjang untuk model, juga setelah riwayat dipendekkan. "
                "Kirim /reset lalu ulangi permintaannya.")
+    elif kind == "usage":
+        limit = Settings(validate=False).REQUEST_LIMIT
+        msg = (f"Giliran ini berhenti karena sudah memakai batas {limit} permintaan ke model "
+               "(REQUEST_LIMIT). Biasanya ini tanda pekerjaan yang diulang-ulang, bukan tanda "
+               "bot rusak: kalau perlu, kirim lagi permintaannya dengan bagian yang lebih "
+               "spesifik. Batasnya bisa dinaikkan di ~/.tgagent/.env, mis. REQUEST_LIMIT=80, "
+               "lalu restart bot.")
     elif kind == "transient":
         msg = (f"Model sedang sibuk atau bermasalah{code} dan masih gagal setelah "
                f"{MODEL_RETRIES + 1} percobaan. Bot tetap hidup; kirim ulang pesannya "

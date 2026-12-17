@@ -314,6 +314,9 @@ Disimpan di `~/.tgagent/.env`. Isinya secret: amankan dengan `chmod 600 ~/.tgage
 | `SELF_REVIEW_INTERVAL_H` | `6` | jarak review periodik dalam jam (minimal 1) |
 | `MAX_FETCH_BYTES` | `2097152` (2 MiB) | batas byte yang dibaca `web_fetch` dan `http_request` dari satu respons; sisanya dilaporkan terpotong |
 | `MAX_READ_BYTES` | `2097152` (2 MiB) | batas byte yang dibaca `read_file` dari satu file; sisanya dilaporkan terpotong |
+| `REQUEST_LIMIT` | `50` | batas permintaan ke model per pesan pemilik (minimal 5); kelewat batas dijawab dengan penjelasan, bukan galat |
+| `TOOL_REPEAT_LIMIT` | `3` | satu tool dengan argumen sama boleh jalan sebanyak ini per pesan; selebihnya ditolak (minimal 2) |
+| `TOOL_CALL_LIMIT` | `60` | batas total panggilan tool per pesan; `0` = tanpa batas |
 
 Isi folder `~/.tgagent`:
 
@@ -619,6 +622,16 @@ Web & data:
 `MAX_FETCH_BYTES` (default 2 MiB) supaya satu file, halaman, atau respons besar tidak
 menghabiskan RAM VPS; hasil yang terpotong menyebut batasnya.
 
+Satu pesan pemilik juga punya batas kerja (`REQUEST_LIMIT`, `TOOL_REPEAT_LIMIT`,
+`TOOL_CALL_LIMIT`). Pagar utamanya anti-loop: kalau model memanggil tool yang sama
+dengan argumen yang sama lebih dari tiga kali - persis yang dulu terjadi pada konektor
+GitHub, dua belas panggilan sampai jatah `request_limit of 50` habis - panggilan
+berikutnya tidak dijalankan. Model menerima penolakan yang menyuruhnya memakai hasil
+yang sudah ada atau ganti pendekatan, dan penolakan itu masuk `audit.log`. Kalau batas
+permintaan tetap tercapai, bot menjawab dengan penjelasan dan cara menaikkan batasnya,
+bukan dengan galat teknis. Pagar ini tidak menyentuh pemeriksaan keamanan: yang dibatasi
+pengulangan, bukan izin.
+
 Python (semua AST / compile, tidak pernah mengeksekusi):
 - `python_ast` — kelas/fungsi/import/call/top-level
 - `python_check` — syntax-check
@@ -766,6 +779,8 @@ Atau langsung dari repo: `pip install "git+https://github.com/pmuhammadagus-byte
 | Bot membalas "Maaf, model tidak menjawab" / "terjadi error: ..." | API key, `MODEL` atau base URL salah; `tgagent doctor` mengetes model langsung |
 | Bot membalas "Model sedang sibuk" / "Kuota/saldo habis" | limit atau gangguan di provider: bot sudah mencoba ulang sendiri. Tunggu, isi saldo, atau isi `FALLBACK_MODEL` |
 | Bot bilang "sempat restart saat mengerjakan pesanmu" | bot mati/di-update di tengah tugas; kirim ulang pesannya |
+| Bot bilang "berhenti karena sudah memakai batas N permintaan (REQUEST_LIMIT)" | pekerjaan diulang-ulang sampai batas tercapai; kirim ulang dengan bagian yang lebih spesifik, atau naikkan `REQUEST_LIMIT` di `~/.tgagent/.env` (mis. `80`) lalu restart bot |
+| Bot bilang "bot menghentikan langkah yang diulang-ulang" | pagar anti-loop menyala; tidak perlu tindakan, tapi kalau maksudmu memang mengulang langkah yang sama, sebutkan itu di pesan berikutnya |
 | Bot membalas "Akses ditolak" | ID-mu belum di `ALLOWED_USER_IDS`, atau kirim `/auth <kode>` |
 | Tool `bash` tidak tersedia | pasang bubblewrap lalu restart bot |
 | Tool `grep`/`symbols` membalas `ripgrep (rg) belum terpasang` | `sudo apt install ripgrep` (Fedora: `sudo dnf install ripgrep`); `tgagent doctor` menampilkan baris `ripgrep` |
@@ -780,7 +795,7 @@ cd telegram-agent-box
 python3 -m venv .venv && . .venv/bin/activate
 pip install --no-deps -e . && pip install -r requirements.lock   # versi terkunci
 pip install -e ".[dev]"                                          # atau: versi terbaru
-pytest -q                 # 546 test + 10 skip, tanpa API key
+pytest -q                 # 563 test + 10 skip, tanpa API key
 uv sync --frozen --extra dev && pytest -q   # uji ulang pakai versi terkunci
 pytest -q tests/test_scenarios.py   # kegagalan nyata 13 Des diputar ulang ke inti agent
 python -m build --wheel

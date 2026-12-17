@@ -27,6 +27,25 @@ load_dotenv(ENV)
 DEFAULT_MAX_FETCH_BYTES = 2 * 1024 * 1024
 DEFAULT_MAX_READ_BYTES = 2 * 1024 * 1024
 
+# Batas pekerjaan satu giliran (satu pesan pemilik). request_limit juga batas
+# pydantic-ai; nilainya sama dengan bawaan supaya perilakunya tidak berubah
+# diam-diam, tapi sekarang bisa diatur dari .env dan pesan saat kena batasnya
+# menjelaskan penyebabnya (dulu: "terjadi error dari luar: UsageLimitExceeded").
+DEFAULT_REQUEST_LIMIT = 50
+DEFAULT_TOOL_REPEAT_LIMIT = 3
+DEFAULT_TOOL_CALL_LIMIT = 60
+
+
+def int_setting(name: str, default: int, minimum: int = 1) -> int:
+    """Angka dari environment. Nilai yang bukan angka, atau lebih kecil dari
+    `minimum`, jatuh ke default: satu salah ketik di .env tidak boleh membuat
+    bot menolak semua pekerjaan (atau tanpa batas sama sekali)."""
+    try:
+        n = int(os.getenv(name, "").strip())
+    except ValueError:
+        return default
+    return n if n >= minimum else default
+
 
 def bytes_setting(name: str, default: int, minimum: int = 4096) -> int:
     """Byte limit from the environment. A value that is not a number, or is
@@ -59,6 +78,9 @@ class Settings:
     TIMEZONE: str
     MAX_FETCH_BYTES: int
     MAX_READ_BYTES: int
+    REQUEST_LIMIT: int
+    TOOL_REPEAT_LIMIT: int
+    TOOL_CALL_LIMIT: int
 
     @staticmethod
     def _ids(raw: str) -> tuple[set[int], list[str]]:
@@ -116,6 +138,12 @@ class Settings:
         self.TIMEZONE = os.getenv("TIMEZONE", "Asia/Jakarta")
         self.MAX_FETCH_BYTES = bytes_setting("MAX_FETCH_BYTES", DEFAULT_MAX_FETCH_BYTES)
         self.MAX_READ_BYTES = bytes_setting("MAX_READ_BYTES", DEFAULT_MAX_READ_BYTES)
+        # Batas giliran: permintaan ke model (REQUEST_LIMIT) dan panggilan tool
+        # yang sama berulang (TOOL_REPEAT_LIMIT) / total (TOOL_CALL_LIMIT,
+        # 0 = tanpa batas). Lihat tgagent.loopguard.
+        self.REQUEST_LIMIT = int_setting("REQUEST_LIMIT", DEFAULT_REQUEST_LIMIT, minimum=5)
+        self.TOOL_REPEAT_LIMIT = int_setting("TOOL_REPEAT_LIMIT", DEFAULT_TOOL_REPEAT_LIMIT, minimum=2)
+        self.TOOL_CALL_LIMIT = int_setting("TOOL_CALL_LIMIT", DEFAULT_TOOL_CALL_LIMIT, minimum=0)
         # Webhook mode (tgagent webhook): Telegram's delivery wakes a paused
         # InstaBox machine; polling cannot. Empty URL = polling as before.
         self.WEBHOOK_URL = os.getenv("WEBHOOK_URL", "").strip()

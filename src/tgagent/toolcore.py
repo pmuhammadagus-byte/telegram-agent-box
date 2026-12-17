@@ -18,7 +18,7 @@ import time
 from collections.abc import Awaitable, Callable
 from functools import wraps
 
-from tgagent import humanize, policy, runtime
+from tgagent import humanize, loopguard, policy, runtime
 
 # Batas panjang keluaran tool yang dikirim ke model (byte/karakter).
 OUT_MAX = 8000
@@ -94,6 +94,12 @@ def _logged(name: str):
 
             audit_args = {k: safe(v) for k, v in kwargs.items()} if secrets else kwargs
             turn = runtime.current.get()
+            # Pagar anti-loop: panggilan yang sama berulang tidak dijalankan dan
+            # tidak menghabiskan satu permintaan ke model (audit + catatan
+            # progres ditulis oleh loopguard.guard).
+            stop = loopguard.guard(name, audit_args)
+            if stop:
+                return f"ERROR: {stop}"
             if turn is not None:
                 # Catatan progres untuk pemilik, bukan untuk mesin: kalimat
                 # Indonesia tanpa nama tool/parameter (16 Des: "github_api

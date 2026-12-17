@@ -338,6 +338,8 @@ def _guard_url(entry: dict) -> None:
 def _toolset(name: str, entry: dict):
     from pydantic_ai.mcp import MCPToolset
 
+    from tgagent import loopguard
+
     entry = _expand(entry)
     _guard_url(entry)
     if "command" in entry:
@@ -347,9 +349,10 @@ def _toolset(name: str, entry: dict):
             command=entry["command"], args=list(entry.get("args") or []),
             env=entry.get("env"), cwd=entry.get("cwd"),
         )
-        return MCPToolset(transport, id=name).prefixed(name)
+        return loopguard.guard_toolset(MCPToolset(transport, id=name).prefixed(name))
     if "url" in entry:
-        return MCPToolset(entry["url"], id=name, headers=entry.get("headers")).prefixed(name)
+        return loopguard.guard_toolset(
+            MCPToolset(entry["url"], id=name, headers=entry.get("headers")).prefixed(name))
     raise ValueError("entry needs `url` or `command`")
 
 

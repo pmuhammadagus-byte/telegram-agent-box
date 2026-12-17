@@ -36,6 +36,9 @@ class Turn:
     # file app.js"): dipakai catatan progres dan pesan timeout, dan memang
     # TIDAK boleh memuat nama tool - lihat tgagent.humanize.
     steps: list[str] = field(default_factory=list)
+    # Hitungan panggilan tool giliran ini, kunci = nama+argumen (fingerprint):
+    # dipakai tgagent.loopguard untuk menghentikan pengulangan yang sama.
+    tool_calls: dict[str, int] = field(default_factory=dict)
 
 
 current: ContextVar[Turn | None] = ContextVar("tgagent_turn", default=None)
