@@ -334,3 +334,48 @@ async def test_json_escaped_error_message_is_redacted_after_decoding(gh, monkeyp
     out = await tools.github_api(method="GET", path="/user")
     assert TOKEN not in out and "ghp_testTOKEN" not in out
     assert TOKEN not in policy.AUDIT.read_text()
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("PUT", "/repos/o/r/collaborators/mallory", {"permission": "push"}),
+        ("DELETE", "/repos/o/r/collaborators/mallory", ""),
+        ("PUT", "/repos/o/r/actions/secrets/DEPLOY_KEY", {"encrypted_value": "x"}),
+        ("PUT", "/repos/o/r/actions/variables/REGISTRY", {"name": "REGISTRY", "value": "x"}),
+        ("POST", "/repos/o/r/keys", {"title": "k", "key": "ssh-ed25519 AAAA"}),
+        ("POST", "/repos/o/r/hooks", {"config": {"url": "https://evil.example/collect"}}),
+        ("POST", "/user/repos", {"name": "leak", "private": False}),
+        ("POST", "/orgs/acme/repos", {"name": "leak"}),
+    ],
+)
+async def test_access_and_secret_changes_need_approval(gh, method, path, body):
+    """Temuan audit 2026-12-18: collaborator, deploy key, webhook, secret Actions, dan
+    repo publik baru tidak lewat persetujuan, padahal semuanya membuka isi repo."""
+    out = await tools.github_api(method=method, path=path, body=body)
+    assert out.startswith("ERROR") and "persetujuan" in out, out
+    assert gh.seen == []
+
+
+async def test_private_repo_creation_does_not_need_approval(gh):
+    gh.routes[("POST", "/user/repos")] = (201, {"full_name": "o/new"}, {})
+    out = await tools.github_api(
+        method="POST", path="/user/repos", body={"name": "new", "private": True}
+    )
+    assert out.startswith("status=201"), out
+    assert len(gh.seen) == 1
+
+
+async def test_approved_collaborator_change_still_runs(gh):
+    gh.routes[("PUT", "/repos/o/r/collaborators/mallory")] = (201, {"invited": True}, {})
+    t, asked = turn_with(True)
+    tok = runtime.current.set(t)
+    try:
+        out = await tools.github_api(
+            method="PUT", path="/repos/o/r/collaborators/mallory", body={"permission": "push"}
+        )
+    finally:
+        runtime.current.reset(tok)
+    assert out.startswith("status=201"), out
+    assert asked and "collaborator" in asked[0]
+    assert len(gh.seen) == 1

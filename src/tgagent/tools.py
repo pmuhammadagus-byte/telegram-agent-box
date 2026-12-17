@@ -654,6 +654,24 @@ def _gh_risky(method: str, path: str, data) -> str:
         return "mengubah nama/arsip repo"
     if method == "POST" and bare.endswith("/transfer"):
         return "memindahkan repo"
+    # Akses ke repo: satu panggilan cukup untuk membocorkan isi repo private
+    # (collaborator, deploy key, webhook penerima isi repo).
+    if method in ("PUT", "POST", "PATCH", "DELETE") and re.search(
+        r"/collaborators?(/|$)|/invitations(/|$)|/(keys|hooks)(/|$)", bare
+    ):
+        return "memberi atau mencabut akses ke repo (collaborator/deploy key/webhook)"
+    # Secret dan variabel Actions bisa menjalankan apa pun di runner repo itu.
+    if method in ("PUT", "POST", "PATCH", "DELETE") and re.search(
+        r"/actions/(secrets|variables)(/|$)", bare
+    ):
+        return "menulis secret/variabel Actions"
+    # Repo baru yang publik langsung membuka isinya ke siapa pun.
+    if (
+        method == "POST"
+        and re.fullmatch(r"/user/repos|/orgs/[^/]+/repos", bare)
+        and (not isinstance(data, dict) or data.get("private") is not True)
+    ):
+        return "membuat repo publik"
     return ""
 
 
