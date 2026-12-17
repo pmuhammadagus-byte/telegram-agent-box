@@ -504,17 +504,20 @@ async def add_tool(name: str, code: str) -> str:
         return f"ERROR: SyntaxError line {e.lineno}: {e.msg}"
     if "async def tool(" not in code:
         return "ERROR: code must define 'async def tool(...)'"
-    # Dynamic tools run inside the bot process, so the owner approves each one.
+    # Dynamic tools run inside the bot process: only the owner may approve one
+    # (bot._is_owner) and the file is written 0600 (paths.private_file).
     from tgagent import runtime
 
     turn = runtime.current.get()
     if turn is None or turn.confirm is None:
         return ("ERROR: add_tool butuh persetujuan pemilik lewat tombol di chat bot; "
                 "tidak bisa dari routine/CLI.")
-    preview = code if len(code) <= 1500 else code[:1500] + "\n..."
+    # Pratinjau penuh: pemilik menyetujui kode yang benar-benar akan ditulis,
+    # bukan 1500 karakter pertamanya (pesan panjang dipecah oleh bot.confirm).
+    preview = code
     if not await turn.confirm(f"Tambah tool '{name}' yang jalan di proses bot?\n\n{preview}"):
         return "Pemilik menolak; tool tidak ditambahkan."
-    path = paths.TOOLS_DIR / f"{name}.py"
+    path = paths.private_file(paths.TOOLS_DIR / f"{name}.py")
     path.write_text(code)
     # invalidate agent singleton so new tool is picked up without restart
     try:

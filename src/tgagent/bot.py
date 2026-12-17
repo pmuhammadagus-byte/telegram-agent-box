@@ -70,6 +70,24 @@ def _allowed(message: Message) -> bool:
     return store.is_authed(uid)
 
 
+def _is_owner(update) -> bool:
+    """Who may approve something that runs *inside* the bot process (add_tool).
+
+    A dynamic tool is written to ~/.tgagent/tools and later runs with the bot's
+    own tokens, files and network access, so approving one is not a chat
+    permission. It belongs to the machine's owner: the account that claimed the
+    bot (`store.get_owner()`, i.e. the /auth flow) or an ID the owner wrote in
+    ALLOWED_USER_IDS. With ALLOWED_USER_IDS set nobody else can even talk to the
+    bot, so that allowlist *is* the owner (there is no separate claim). A user
+    who only typed the shared /auth code passes `_allowed` but never approves:
+    that is the gap this check closes.
+    """
+    uid = update.from_user.id
+    if store.get_owner() == uid:
+        return True
+    return uid in (getattr(settings, "ALLOWED_USER_IDS", None) or ())
+
+
 # Failed /auth attempts per user (monotonic timestamps), in memory. Enough to
 # stop someone guessing the code by spamming /auth; resets on restart.
 AUTH_MAX_FAILS = 5
@@ -447,8 +465,15 @@ def _turn(chat_id: int, user_id: int, send) -> Turn:
             InlineKeyboardButton(text="Tolak", callback_data=f"cf:{token}:n"),
         ]])
         try:
-            await bot.send_message(chat_id, html.escape(question), reply_markup=kb)
+            # A full code preview (add_tool) has to reach the owner, not the
+            # first 1500 characters of it: long questions are split exactly like
+            # replies are and the buttons ride on the last part.
+            parts = _split(html.escape(question))
+            for part in parts[:-1]:
+                await bot.send_message(chat_id, part)
+            await bot.send_message(chat_id, parts[-1], reply_markup=kb)
         except Exception:
+            logger.warning("prompt persetujuan gagal dikirim; dianggap ditolak")
             _approvals.pop(token, None)
             return False
         try:
@@ -639,9 +664,13 @@ async def handle_choice(cb: CallbackQuery) -> None:
 
 @dp.callback_query(lambda c: (c.data or "").startswith("cf:"))
 async def handle_confirm(cb: CallbackQuery) -> None:
-    """Owner taps Setujui/Tolak on an approval request (e.g. add_tool)."""
-    if not _allowed(cb):
-        await cb.answer("Akses ditolak.")
+    """Owner taps Setujui/Tolak on an approval request (e.g. add_tool).
+
+    Only the owner: a user who merely passed /auth may chat with the agent, but
+    must not approve code that will run in the bot process itself.
+    """
+    if not _is_owner(cb):
+        await cb.answer("Hanya pemilik bot yang bisa menyetujui.")
         return
     try:
         _, token, ans = (cb.data or "").split(":")
