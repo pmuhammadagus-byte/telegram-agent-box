@@ -32,7 +32,7 @@ def _ruff() -> list[str]:
         if not exe:
             continue
         try:
-            probe = subprocess.run([*cmd, "--version"], capture_output=True, text=True)
+            probe = subprocess.run([*cmd, "--version"], capture_output=True, text=True, check=False)
         except OSError:
             continue
         if probe.returncode == 0:
@@ -47,6 +47,7 @@ def test_src_has_no_dead_code_or_broken_names():
         cwd=SRC.parent,
         capture_output=True,
         text=True,
+        check=False,
     )
     assert p.returncode == 0, "temuan ruff:\n" + (p.stdout or "") + (p.stderr or "")
 

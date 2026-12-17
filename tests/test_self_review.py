@@ -11,7 +11,7 @@ import os
 import time
 from pathlib import Path
 
-from tgagent import memory, mcp, paths, policy, self_review
+from tgagent import mcp, memory, paths, policy, self_review
 
 
 async def _run(notify=None, trigger="periodic"):

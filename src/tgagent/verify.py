@@ -89,7 +89,7 @@ def _text(content) -> str:
         return content
     try:
         return json.dumps(content, ensure_ascii=False, default=str)
-    except Exception:
+    except (TypeError, ValueError):
         return str(content)
 
 
@@ -178,35 +178,35 @@ def human_summary(calls: list[Call], limit: int = 12) -> str:
 
 # ---- rules -----------------------------------------------------------------
 
-_NEG = re.compile(r"(belum|tidak|tak|bukan|jangan|gagal|nggak|gak)\s+(\w+\s+){0,1}$", re.I)
+_NEG = re.compile(r"(belum|tidak|tak|bukan|jangan|gagal|nggak|gak)\s+(\w+\s+){0,1}$", re.IGNORECASE)
 
 # "fixed / changed" needs a tool that changed files or a repo
 _FIX_CLAIM = re.compile(
     r"\b(diperbaiki|dibetulkan|fixed)\b|"
     r"\b(sudah|telah|berhasil|selesai)\s+(saya\s+|kami\s+)?(di)?"
     r"(perbaiki|betulkan|ubah|edit|fix|update|tulis|ganti|commit|push)\w*",
-    re.I,
+    re.IGNORECASE,
 )
 # "added / removed / installed / scheduled" also accepts the assistant's own state tools
 _DONE_CLAIM = re.compile(
     r"\b(sudah|telah|berhasil|selesai)\s+(saya\s+|kami\s+)?(di)?"
     r"(tambah|hapus|pasang|install|instal|simpan|jadwalkan)\w*",
-    re.I,
+    re.IGNORECASE,
 )
 STATE_TOOLS = {"routine_add", "routine_delete", "remember", "forget", "todo_write", "send_file"}
 
 _OFFER = re.compile(
     r"\b(mau|perlu|ingin|boleh|apakah)\s+(saya\s+|aku\s+|kamu\s+|anda\s+|kita\s+)?"
     r"(saya\s+)?(cek|periksa|tes|test|lihat|verifikasi|pastikan)\w*[^.?\n]{0,60}\?",
-    re.I,
+    re.IGNORECASE,
 )
 
 _TOKEN_ASK = re.compile(
     r"\b(kirim|kirimkan|berikan|kasih|paste|tempel|tempelkan|bagikan|share|masukkan)\w*"
     r"\s+(\w+\s+){0,4}(token|pat|api[ _-]?key|password|kata sandi|secret)\b",
-    re.I,
+    re.IGNORECASE,
 )
-_TOKEN_SAFE = re.compile(r"tgagent secret|di mesin|\.env", re.I)
+_TOKEN_SAFE = re.compile(r"tgagent secret|di mesin|\.env", re.IGNORECASE)
 
 _SECRET_CMD = re.compile(r"tgagent\s+secret\s+([A-Za-z0-9_\-]+)")
 
@@ -214,18 +214,18 @@ _MISSING = re.compile(
     r"\b(repo|repositori|repository|file|berkas|folder|direktori|skill|konektor|branch|"
     r"fungsi|function|akun|user)\b[^.\n]{0,60}?\b(tidak ada|tidak ditemukan|tidak exist|"
     r"tidak eksis|belum ada|nggak ada|gak ada|does not exist|doesn't exist|not found)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 _DIAGNOSIS = re.compile(
     r"\b(bug|rusak|salah|keliru|crash|masalah\w*|penyebab\w*|biang|diperbaiki|perbaiki|fix\w*)\b",
-    re.I,
+    re.IGNORECASE,
 )
 # Jejak tool-call yang tidak boleh sampai ke pemilik (bocor 16 Des ke chat).
 _TRACE_TEXT = re.compile(
     r"ToolCallPart|ToolReturnPart|ModelResponse|ModelRequest|tool_calls?\b|"
     r"functions\.\w+|assistant to=|<!?\s*/?\s*tool_[a-z_]*\s*>",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -326,18 +326,20 @@ _HANDOFF = re.compile(
     r"(buka|masuk ke|pergi ke)\s+(halaman\s+)?(settings|pengaturan|setelan)|"
     r"settings\s*(>|→|->)|klik\s+(tombol\s+)?\w+|"
     r"(di|lewat|melalui|via)\s+(ui|web|website|situs|dashboard)\s+github)",
-    re.I,
+    re.IGNORECASE,
 )
-_HOWTO = re.compile(r"\b(cara(nya)?|gimana|bagaimana|langkah|tutorial|jelaskan|how)\b", re.I)
+_HOWTO = re.compile(
+    r"\b(cara(nya)?|gimana|bagaimana|langkah|tutorial|jelaskan|how)\b", re.IGNORECASE
+)
 _CANT = re.compile(
     r"\b(tidak|tak|nggak|gak|belum)\s+(bisa|dapat|mampu)\s+(\w+\s+){0,3}?"
     r"(dari sini|lewat sini|di sini|otomatis|lewat api|via api|lewat bot)|"
     r"\b(di luar|bukan) (kemampuan|wewenang)ku\b|tidak punya akses",
-    re.I,
+    re.IGNORECASE,
 )
 _HTTP_STATUS = re.compile(r"(?:status=|HTTP |menjawab )(\d{3})\b")
 _GITHUB_ACT = ("github_api",)
-_GITHUB_MENTION = re.compile(r"github|\brepo\b|pages", re.I)
+_GITHUB_MENTION = re.compile(r"github|\brepo\b|pages", re.IGNORECASE)
 
 
 def _status(c: Call) -> int:
@@ -356,12 +358,12 @@ def _unauth_github(c: Call) -> bool:
     )
 
 
-_INSTALL_ASK = re.compile(r"\b(install|instal|pasang|pasangkan)\b", re.I)
-_SKILLISH = re.compile(r"\b(skill|skills|superpowers?|github)\b|\w/\w", re.I)
+_INSTALL_ASK = re.compile(r"\b(install|instal|pasang|pasangkan)\b", re.IGNORECASE)
+_SKILLISH = re.compile(r"\b(skill|skills|superpowers?|github)\b|\w/\w", re.IGNORECASE)
 
 
 # A write that lands in a skills folder or a SKILL.md: a home-made imitation.
-_SKILL_FILE = re.compile(r"SKILL\.md|\.tgagent/skills|(^|[\s/'\"])skills/", re.I)
+_SKILL_FILE = re.compile(r"SKILL\.md|\.tgagent/skills|(^|[\s/'\"])skills/", re.IGNORECASE)
 
 
 def install_request(prompt: str) -> bool:
@@ -443,7 +445,11 @@ def check(
     ghost = sorted(i for i in identifiers(reply) if i.split(".")[-1] not in grounded)
     # Only a diagnosis of existing code must be grounded; new code the user
     # asked for (an example, a snippet) naturally has new names.
-    if len(ghost) >= 2 and _DIAGNOSIS.search(reply) and not re.search(r"\busulan", reply, re.I):
+    if (
+        len(ghost) >= 2
+        and _DIAGNOSIS.search(reply)
+        and not re.search(r"\busulan", reply, re.IGNORECASE)
+    ):
         names = ", ".join(ghost[:6])
         problems.append(
             Problem(
@@ -470,7 +476,7 @@ def check(
     for m in _TOKEN_ASK.finditer(reply):
         before = reply[max(0, m.start() - 25) : m.start()]
         window = reply[max(0, m.start() - 80) : m.end() + 80]
-        if _NEG.search(before) or re.search(r"\b(jangan|dilarang)\b", before, re.I):
+        if _NEG.search(before) or re.search(r"\b(jangan|dilarang)\b", before, re.IGNORECASE):
             continue
         if _TOKEN_SAFE.search(window):
             continue

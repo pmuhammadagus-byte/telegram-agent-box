@@ -53,6 +53,11 @@ jobs:
       # jadi 70 berkas menyimpang dari satu gaya dan tidak ada yang tahu.
       - name: ruff format --check
         run: uv run --frozen ruff format --check .
+      # Lint (himpunan aturan bawaan ruff, harus 0 temuan): dulu gate-nya hanya
+      # 8 aturan sehingga 177 pelanggaran tidak pernah kelihatan, termasuk
+      # `except: pass` yang menelan galat tanpa jejak.
+      - name: ruff check
+        run: uv run --frozen ruff check .
 
   test:
     name: python ${{ matrix.python-version }}

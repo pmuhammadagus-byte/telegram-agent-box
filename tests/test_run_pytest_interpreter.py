@@ -8,7 +8,6 @@ dan kalau tidak ada satu pun yang bisa, jawabannya satu pesan yang jelas.
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -22,16 +21,17 @@ def _run_shell(script: str, cwd: Path, path_env: str | None = None):
     env = dict(os.environ)
     if path_env is not None:
         env["PATH"] = path_env
-    return subprocess.run([BASH, "-c", script], cwd=cwd, env=env, capture_output=True, text=True)
+    return subprocess.run(
+        [BASH, "-c", script], cwd=cwd, env=env, capture_output=True, text=True, check=False
+    )
 
 
 def _fake_python(bin_dir: Path, name: str = "python3", *, has_pytest: bool) -> Path:
     """Skrip kecil yang meniru interpreter; `-c "import pytest"` bisa berhasil/gagal."""
     bin_dir.mkdir(parents=True, exist_ok=True)
     f = bin_dir / name
-    body = '#!/bin/sh\ncase "$*" in *"import pytest"*) exit %d;; esac\nexit 0\n' % (
-        0 if has_pytest else 1
-    )
+    code = 0 if has_pytest else 1
+    body = f'#!/bin/sh\ncase "$*" in *"import pytest"*) exit {code};; esac\nexit 0\n'
     f.write_text(body)
     f.chmod(0o755)
     return f

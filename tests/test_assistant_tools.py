@@ -51,7 +51,7 @@ async def test_routine_tools(turn, monkeypatch):
 
 
 async def test_send_update_limited(turn):
-    t, sent = turn
+    _t, sent = turn
     for i in range(at.MAX_UPDATES_PER_TURN):
         assert await at.send_update(text=f"langkah {i}") == "sent"
     assert (await at.send_update(text="lagi")).startswith("ERROR")
@@ -64,7 +64,7 @@ async def test_tools_need_a_turn():
 
 async def test_skill_install_from_chat_is_disabled(turn):
     """skill_install via chat ditolak; jalur resminya terminal."""
-    t, _ = turn
+    _t, _sent = turn
     out = await at.skill_install(source="obra/superpowers")
     assert out.startswith("DITOLAK") and "tgagent skill install" in out
 

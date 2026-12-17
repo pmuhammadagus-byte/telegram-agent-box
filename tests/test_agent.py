@@ -46,4 +46,4 @@ def test_no_model_name_in_core():
     import re
 
     src = pathlib.Path(agent_mod.__file__).read_text()
-    assert not re.search(r"gpt-|claude|sonnet|hy4", src, re.I)
+    assert not re.search(r"gpt-|claude|sonnet|hy4", src, re.IGNORECASE)

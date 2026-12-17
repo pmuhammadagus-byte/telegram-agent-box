@@ -1,7 +1,5 @@
 """Build tests: both web-search backends must construct without error."""
 
-import os
-
 
 def test_run_agent_injects_context(scripted):
     """Every prompt must carry GitHub user + live context, question last."""

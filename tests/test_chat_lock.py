@@ -4,7 +4,7 @@ import asyncio
 from types import SimpleNamespace
 
 import tgagent.bot as bot_mod
-import tgagent.store as store
+from tgagent import store
 
 
 async def test_same_chat_messages_are_serialized(monkeypatch):

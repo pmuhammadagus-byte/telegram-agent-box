@@ -16,7 +16,9 @@ INSTALL = Path(__file__).resolve().parents[1] / "install.sh"
 
 
 def _bash(script: str, **kw):
-    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=120, **kw)
+    return subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, timeout=120, check=False, **kw
+    )
 
 
 def _fn(name: str) -> str:
@@ -57,7 +59,7 @@ def test_tree_hash_matches_git_archive(tmp_path):
     got = _bash(script)
     assert got.returncode == 0, got.stderr
     expected = subprocess.run(
-        "git -C %s archive --format=tar HEAD | sha256sum | cut -d' ' -f1" % repo,
+        f"git -C {repo} archive --format=tar HEAD | sha256sum | cut -d' ' -f1",
         shell=True,
         capture_output=True,
         text=True,
@@ -95,7 +97,7 @@ def test_install_stops_on_wrong_fingerprint(tmp_path):
     }
     (tmp_path / "home").mkdir()
     out = subprocess.run(
-        ["bash", str(INSTALL)], capture_output=True, text=True, env=env, timeout=120
+        ["bash", str(INSTALL)], capture_output=True, text=True, env=env, timeout=120, check=False
     )
     assert out.returncode != 0
     assert "sidik jari tidak cocok" in out.stdout + out.stderr

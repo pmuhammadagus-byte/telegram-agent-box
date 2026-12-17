@@ -39,10 +39,7 @@ def test_requirements_lock_pins_exact_versions():
     """Bentuk pip dari uv.lock: yang dipakai install.sh di mesin pengguna."""
     req = ROOT / "requirements.lock"
     assert req.is_file(), "requirements.lock hilang: install.sh kembali pakai versi terbaru"
-    baris = [
-        ln for ln in req.read_text().splitlines()
-        if ln and not ln.startswith(("#", " ", "-"))
-    ]
+    baris = [ln for ln in req.read_text().splitlines() if ln and not ln.startswith(("#", " ", "-"))]
     assert baris, "requirements.lock kosong"
     longgar = [ln for ln in baris if "==" not in ln.split(";")[0]]
     assert longgar == [], f"tidak dipin ke versi persis: {longgar}"

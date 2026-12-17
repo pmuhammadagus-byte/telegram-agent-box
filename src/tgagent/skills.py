@@ -55,7 +55,7 @@ def _check(name: str) -> str:
 
 def _front(text: str) -> tuple[dict[str, str], str]:
     """Frontmatter keys (single-line, quoted or folded `|`/`>` values) and body."""
-    m = re.match(r"^---\r?\n(.*?)\r?\n---\r?\n?(.*)$", text, re.S)
+    m = re.match(r"^---\r?\n(.*?)\r?\n---\r?\n?(.*)$", text, re.DOTALL)
     if not m:
         return {}, text
     out: dict[str, str] = {}
@@ -205,7 +205,7 @@ def _owner_repos(client, owner: str, headers: dict) -> list[str]:
             names += batch
             if len(batch) < 100:
                 break
-    except Exception:
+    except Exception:  # noqa: BLE001 - klien disuntikkan; galat apa pun -> daftar kosong
         return names
     return names
 
@@ -222,28 +222,30 @@ def _download(owner: str, repo: str, ref: str) -> bytes:
     )
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    with httpx.Client(timeout=60, follow_redirects=True) as c:
-        with c.stream("GET", url, headers=headers) as r:
-            if r.status_code == 404:
-                hint = _suggest(repo, _owner_repos(c, owner, headers))
-                tip = (
-                    (f" Mungkin maksudnya: {owner}/{hint} ? Coba: /skills install {owner}/{hint}")
-                    if hint
-                    else ""
-                )
-                raise RepoNotFound(
-                    f"repo {owner}/{repo}{'@' + ref if ref else ''} tidak ditemukan di GitHub "
-                    "(404: salah nama, atau private tanpa akses)." + tip,
-                    hint,
-                )
-            if r.status_code in (401, 403):
-                raise PermissionError(f"GitHub menolak ({r.status_code}): rate limit atau token")
-            r.raise_for_status()
-            buf = io.BytesIO()
-            for chunk in r.iter_bytes():
-                buf.write(chunk)
-                if buf.tell() > MAX_DOWNLOAD:
-                    raise ValueError("repo terlalu besar untuk dipasang sebagai skill")
+    with (
+        httpx.Client(timeout=60, follow_redirects=True) as c,
+        c.stream("GET", url, headers=headers) as r,
+    ):
+        if r.status_code == 404:
+            hint = _suggest(repo, _owner_repos(c, owner, headers))
+            tip = (
+                (f" Mungkin maksudnya: {owner}/{hint} ? Coba: /skills install {owner}/{hint}")
+                if hint
+                else ""
+            )
+            raise RepoNotFound(
+                f"repo {owner}/{repo}{'@' + ref if ref else ''} tidak ditemukan di GitHub "
+                "(404: salah nama, atau private tanpa akses)." + tip,
+                hint,
+            )
+        if r.status_code in (401, 403):
+            raise PermissionError(f"GitHub menolak ({r.status_code}): rate limit atau token")
+        r.raise_for_status()
+        buf = io.BytesIO()
+        for chunk in r.iter_bytes():
+            buf.write(chunk)
+            if buf.tell() > MAX_DOWNLOAD:
+                raise ValueError("repo terlalu besar untuk dipasang sebagai skill")
     return buf.getvalue()
 
 
@@ -360,7 +362,7 @@ def cli(argv: list[str]) -> int:
         except (ValueError, FileNotFoundError, PermissionError) as exc:
             print(f"Gagal: {exc}")
             return 1
-        except Exception as exc:  # network etc.
+        except Exception as exc:  # noqa: BLE001 - galat jaringan/izin jadi pesan 'Gagal mengunduh'
             print(f"Gagal mengunduh: {type(exc).__name__}: {exc}")
             return 1
         for name, status in res:

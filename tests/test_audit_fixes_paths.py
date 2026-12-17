@@ -5,8 +5,6 @@ divalidasi: key="../skills/evil/SKILL" menimpa SKILL.md, glob("../*") membaca
 ~/.tgagent dari dalam sandbox.
 """
 
-from pathlib import Path
-
 import pytest
 
 from tgagent import paths, policy, tools

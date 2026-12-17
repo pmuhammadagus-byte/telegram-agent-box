@@ -87,14 +87,18 @@ def _xlsx_text(p: Path) -> str:
         shared = []
         if "xl/sharedStrings.xml" in z.namelist():
             s = z.read("xl/sharedStrings.xml").decode("utf8", "replace")
-            shared = [re.sub(r"<[^>]+>", "", x) for x in re.findall(r"<si>(.*?)</si>", s, re.S)]
+            shared = [
+                re.sub(r"<[^>]+>", "", x) for x in re.findall(r"<si>(.*?)</si>", s, re.DOTALL)
+            ]
         out = []
         for name in sorted(n for n in z.namelist() if n.startswith("xl/worksheets/sheet")):
             out.append(f"# {Path(name).stem}")
             xml = z.read(name).decode("utf8", "replace")
-            for row in re.findall(r"<row[^>]*>(.*?)</row>", xml, re.S):
+            for row in re.findall(r"<row[^>]*>(.*?)</row>", xml, re.DOTALL):
                 cells = []
-                for attrs, val in re.findall(r"<c([^>]*)>(?:.*?<v>(.*?)</v>)?.*?</c>", row, re.S):
+                for attrs, val in re.findall(
+                    r"<c([^>]*)>(?:.*?<v>(.*?)</v>)?.*?</c>", row, re.DOTALL
+                ):
                     if 't="s"' in attrs and val.isdigit() and int(val) < len(shared):
                         val = shared[int(val)]
                     cells.append(val or "")
@@ -332,7 +336,7 @@ async def system_status() -> str:
     if turn is not None:
         try:
             out.append(f"- routine aktif di chat ini: {len(routines.active(turn.chat_id))}")
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - ringkasan konteks: bagian yang gagal cukup ditandai
             out.append("- routine aktif: tidak bisa dibaca")
     out.append(f"- self-review: {'aktif' if self_review.enabled() else 'mati'}")
     return "\n".join(out)

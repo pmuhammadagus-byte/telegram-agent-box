@@ -15,7 +15,10 @@ Modul ini satu tempat untuk itu:
 
 from __future__ import annotations
 
+import logging
 import re
+
+logger = logging.getLogger(__name__)
 
 # (frasa umum, cetakan detail) per tool. Cetakan kosong = tanpa detail.
 # Detail selalu disaring: hanya nama file/repo/host/pola yang aman, bukan
@@ -100,12 +103,12 @@ _HOST = re.compile(r"^[a-z]+://([^/?#]+)")
 _TRACE_LINE = re.compile(
     r"(ToolCallPart|ToolReturnPart|ModelRequest|ModelResponse|tool_calls?\b|functions\.\w+|"
     r"assistant to=|<\s*/?\s*tool_[a-z_]*\s*>|\bToolCall\b)",
-    re.I,
+    re.IGNORECASE,
 )
 _TRACE_INLINE = re.compile(
     r"(ToolCallPart\([^\n]*|ToolReturnPart\([^\n]*|<\s*/?\s*tool_[a-z_]*\s*>|"
     r"assistant to=functions\.\w+|functions\.\w+\([^\n]*|\{\s*\"tool_call[a-z_]*\"[^\n]*)",
-    re.I,
+    re.IGNORECASE,
 )
 
 _TOOL_NAMES: set[str] | None = None
@@ -123,8 +126,8 @@ def tool_names() -> set[str]:
 
         names |= {getattr(t, "__name__", "") for t in tools.ALL}
         names |= {getattr(t, "__name__", "") for t in getattr(tools, "DYNAMIC", []) or []}
-    except Exception:  # noqa: BLE001 - daftar cadangan sudah cukup
-        pass
+    except Exception as e:  # noqa: BLE001 - daftar cadangan (_INFO) sudah cukup
+        logger.debug("daftar nama tool tidak bisa dibaca: %s: %s", type(e).__name__, e)
     _TOOL_NAMES = {n for n in names if n and len(n) > 2}
     return _TOOL_NAMES
 

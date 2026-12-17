@@ -7,7 +7,7 @@ import time
 
 logger = logging.getLogger(__name__)
 
-from aiogram import Bot, Dispatcher  # noqa: E402
+from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ChatAction, ParseMode
 from aiogram.filters import Command
@@ -105,8 +105,10 @@ def startup_warnings(s) -> list[str]:
         return []
     if not store.get_owner():
         return [
-            "ALLOWED_USER_IDS dan AUTH_CODE kosong: siapa pun yang pertama kirim "
-            "pesan akan jadi pemilik bot. Isi ALLOWED_USER_IDS dengan ID Telegram-mu."
+            (
+                "ALLOWED_USER_IDS dan AUTH_CODE kosong: siapa pun yang pertama kirim "
+                "pesan akan jadi pemilik bot. Isi ALLOWED_USER_IDS dengan ID Telegram-mu."
+            )
         ]
     return []
 
@@ -165,8 +167,8 @@ async def _progress_after(
                     f"{WORST_CASE_S // 60} menit; lewat itu saya laporkan yang sudah selesai."
                 )
             await send(note + stamp)
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - kabar progres bukan hal krusial
+            logger.debug("kabar progres gagal dikirim: %s: %s", type(e).__name__, e)
         await asyncio.sleep(every_s if i + 1 < slow_after else slow_every_s)
 
 
@@ -175,8 +177,8 @@ async def _keep_typing(chat_id: int) -> None:
     while True:
         try:
             await bot.send_chat_action(chat_id, ChatAction.TYPING)
-        except Exception:
-            pass  # a network blip must not end the indicator for the whole turn
+        except Exception as e:  # noqa: BLE001 - gangguan jaringan tidak boleh mematikan indikator
+            logger.debug("send_chat_action gagal: %s: %s", type(e).__name__, e)
         await asyncio.sleep(4)
 
 
@@ -186,8 +188,8 @@ def _strip_md(text: str) -> str:
     text = re.sub(r"`([^`]*)`", r"\1", text)  # inline code
     text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)  # bold
     text = re.sub(r"(?<!\w)\*([^*]+)\*(?!\w)", r"\1", text)  # italic
-    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.M)  # headers
-    text = re.sub(r"^\s*[-*]\s+", "• ", text, flags=re.M)  # bullets
+    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.MULTILINE)  # headers
+    text = re.sub(r"^\s*[-*]\s+", "• ", text, flags=re.MULTILINE)  # bullets
     return text
 
 
@@ -228,7 +230,7 @@ async def _deliver(send, chunk: str) -> bool:
             wait = SEND_BACKOFF_S[min(attempt, len(SEND_BACKOFF_S) - 1)]
             logger.warning("Telegram send failed (%s), retry in %ss", e, wait)
             await asyncio.sleep(wait)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - Telegram bisa melempar galat tak terduga; balasan tetap harus terkirim
             if kw:
                 logger.error("reply rejected even as plain text: %s", e)
                 return False
@@ -429,7 +431,7 @@ async def cmd_mcp(message: Message) -> None:
             try:
                 await message.delete()
                 note = " Pesanmu sudah saya hapus; anggap token itu bocor dan buat yang baru."
-            except Exception:
+            except Exception:  # noqa: BLE001 - gagal hapus pesan token: pemilik tetap diberi tahu
                 note = " Pesanmu GAGAL dihapus, hapus sendiri sekarang."
                 logger.info("could not delete /mcp add message")
         await message.answer(html.escape(mcp.MCP_TERMINAL_ONLY + note))
@@ -504,7 +506,7 @@ def _turn(chat_id: int, user_id: int, send) -> Turn:
             for part in parts[:-1]:
                 await bot.send_message(chat_id, part)
             await bot.send_message(chat_id, parts[-1], reply_markup=kb)
-        except Exception:
+        except Exception:  # noqa: BLE001 - prompt persetujuan gagal terkirim = dianggap ditolak (fail closed)
             logger.warning("prompt persetujuan gagal dikirim; dianggap ditolak")
             policy.audit(
                 "approval", {"chat_id": chat_id}, "ditolak: prompt persetujuan gagal dikirim", 0
@@ -563,8 +565,8 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
                 "Pesan sebelumnya masih saya kerjakan, jadi pesan ini saya proses "
                 "setelah itu selesai (biasanya di bawah satu menit)."
             )
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - pesan antre tetap diproses apa pun yang terjadi
+            logger.debug("kabar antre gagal dikirim: %s: %s", type(e).__name__, e)
     async with lock:
         try:
             store.inflight_begin(chat_id, text)
@@ -709,8 +711,8 @@ async def handle_choice(cb: CallbackQuery) -> None:
     try:
         await cb.message.edit_reply_markup(reply_markup=None)
         await bot.send_message(chat_id, html.escape(f"Dipilih: {label}"))
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001 - tombol lama gagal dihapus: pilihan tetap jalan
+        logger.debug("bersihkan tombol pilihan gagal: %s: %s", type(e).__name__, e)
 
     await _process(chat_id, cb.from_user.id, label, _chat_sender(chat_id))
 
@@ -753,16 +755,16 @@ async def handle_confirm(cb: CallbackQuery) -> None:
         )
     try:
         await cb.message.edit_reply_markup(reply_markup=None)
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001 - tombol ikut hilang setelah keputusan dicatat
+        logger.debug("bersihkan tombol persetujuan gagal: %s: %s", type(e).__name__, e)
     await cb.answer("Disetujui." if ans == "y" else "Ditolak.")
 
 
 async def _close_session() -> None:
     try:
         await bot.session.close()
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001 - sesi yang gagal ditutup tidak menghalangi keluar
+        logger.debug("tutup sesi Telegram gagal: %s: %s", type(e).__name__, e)
 
 
 async def notify_interrupted() -> int:
@@ -870,7 +872,7 @@ async def main() -> int:
                 BotCommand(command="help", description="Bantuan"),
             ]
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - setMyCommands tidak krusial bagi jalannya bot
         logger.info("set_my_commands skipped")
     webhook_mode = bool(getattr(settings, "WEBHOOK_URL", ""))
     if not webhook_mode:
@@ -878,7 +880,7 @@ async def main() -> int:
         # would run but never see a message. Polling needs it gone.
         try:
             await bot.delete_webhook(drop_pending_updates=False)
-        except Exception:
+        except Exception:  # noqa: BLE001 - webhook sisa aplikasi lain: cukup diperingatkan
             logger.warning("delete_webhook failed; if the bot stays silent run: tgagent doctor")
     from aiogram.exceptions import TelegramUnauthorizedError
 
@@ -892,7 +894,7 @@ async def main() -> int:
             f"Telegram menolak TELEGRAM_BOT_TOKEN ({e}). Ganti token: "
             "tgagent setup, lalu tgagent doctor."
         ) from None
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - Telegram belum terjangkau: polling tetap mencoba
         logger.warning(
             "Telegram belum bisa dihubungi (%s); polling terus mencoba. "
             "Kalau lama: cek internet server / tgagent doctor",

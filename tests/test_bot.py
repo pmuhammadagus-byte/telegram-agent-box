@@ -3,8 +3,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-import tgagent.store as store
 import tgagent.bot as bot_mod
+from tgagent import store
 
 
 @pytest.fixture(autouse=True)
@@ -104,6 +104,10 @@ async def test_reply_escapes_html(monkeypatch):
     assert m.answer.await_args.args[0] == "x &lt; 5 &amp; y &gt; 3"
 
 
+class _ParseRejected(Exception):
+    """Pengganti TelegramBadRequest: yang diuji cuma jalur 'parse gagal'."""
+
+
 async def test_reply_fallback_strips_parse_mode(monkeypatch):
     """If HTML parse still fails, resend raw with parse_mode=None."""
     m = MagicMock()
@@ -112,7 +116,7 @@ async def test_reply_fallback_strips_parse_mode(monkeypatch):
     async def answer(text, **kw):
         calls.append((text, kw))
         if len(calls) == 1:
-            raise Exception("can't parse entities")
+            raise _ParseRejected("can't parse entities")
 
     m.answer = answer
     await bot_mod._reply(m, "plain < text")

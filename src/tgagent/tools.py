@@ -1,27 +1,30 @@
 """Agent tools. Every filesystem access goes through policy.resolve()."""
 
-import asyncio
 import ast
+import asyncio
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import re
 import shlex
 import signal
 import time
 from pathlib import Path
-
-import httpx
 from urllib.parse import parse_qs, urlparse
 
+import httpx
+
 from tgagent import config, policy, runtime
+
+logger = logging.getLogger(__name__)
 from tgagent.toolcore import (
     GITHUB_TOKEN_VARS,
     OUT_MAX,
     _logged,
-    _trim,
     _outcome,  # noqa: F401 - dipakai tes & modul lain lewat tgagent.tools
+    _trim,
     github_token,
 )
 
@@ -330,7 +333,7 @@ async def web_fetch(url: str) -> str:
     except LookupError:  # charset ngawur dari server
         text = body.decode("utf-8", errors="replace")
     if "<html" in text[:500].lower():
-        text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", text, flags=re.S | re.I)
+        text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", text, flags=re.DOTALL | re.IGNORECASE)
         text = re.sub(r"<[^>]+>", " ", text)
         text = re.sub(r"\s+", " ", text)
     out = f"status={status}\n{text.strip()}"
@@ -499,16 +502,16 @@ async def add_tool(name: str, code: str) -> str:
         from tgagent import agent as _a
 
         _a._agent = None
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001 - tool-nya sudah tersimpan; cache saja yang gagal
+        logger.debug("invalidasi cache agent gagal: %s: %s", type(e).__name__, e)
     # komposisi baru masuk sistem: jalankan siklus self-review
     try:
         from tgagent import self_review
 
         notify = turn.send if turn is not None else None
         self_review.on_event("tool_added", notify)
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001 - self-review tidak boleh membatalkan tool baru
+        logger.debug("self-review tool_added gagal: %s: %s", type(e).__name__, e)
     return f"tool '{name}' saved to {path}; available immediately (agent cache invalidated)"
 
 
@@ -561,7 +564,8 @@ def load_dynamic_tools() -> list:
             fn = getattr(mod, "tool", None)
             if callable(fn) and getattr(fn, "__doc__", None):
                 out.append(fn)
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - satu plugin rusak bukan alasan gagal semua
+            logger.debug("plugin %s dilewati: %s: %s", f, type(e).__name__, e)
             continue
     return out
 
@@ -582,8 +586,9 @@ async def http_request(url: str, method: str = "GET", body: str = "") -> str:
     # untuk mematikan bot di VPS kecil.
     limit = config.bytes_setting("MAX_FETCH_BYTES", config.DEFAULT_MAX_FETCH_BYTES)
     try:
-        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
-            async with c.stream(
+        async with (
+            httpx.AsyncClient(timeout=20, follow_redirects=False) as c,
+            c.stream(
                 method,
                 url,
                 content=body or None,
@@ -591,10 +596,11 @@ async def http_request(url: str, method: str = "GET", body: str = "") -> str:
                     "User-Agent": "Mozilla/5.0 telegram-agent",
                     "Content-Type": "application/json",
                 },
-            ) as r:
-                status, reason = r.status_code, r.reason_phrase
-                encoding = getattr(r, "charset_encoding", None) or "utf-8"
-                raw, cut = await _read_capped(r, limit)
+            ) as r,
+        ):
+            status, reason = r.status_code, r.reason_phrase
+            encoding = getattr(r, "charset_encoding", None) or "utf-8"
+            raw, cut = await _read_capped(r, limit)
     except (httpx.HTTPError, OSError) as e:
         return _net_error(url, e)
     try:
@@ -639,9 +645,13 @@ def _gh_risky(method: str, path: str, data) -> str:
         vis = data.get("visibility") or ("private" if data.get("private") else "public")
         return f"mengubah visibilitas repo menjadi {vis}"
     bare = path.split("?")[0].rstrip("/")
-    if method == "PATCH" and re.fullmatch(r"/repos/[^/]+/[^/]+", bare) and isinstance(data, dict):
-        if "archived" in data or "name" in data:
-            return "mengubah nama/arsip repo"
+    if (
+        method == "PATCH"
+        and re.fullmatch(r"/repos/[^/]+/[^/]+", bare)
+        and isinstance(data, dict)
+        and ("archived" in data or "name" in data)
+    ):
+        return "mengubah nama/arsip repo"
     if method == "POST" and bare.endswith("/transfer"):
         return "memindahkan repo"
     return ""
@@ -697,8 +707,7 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
     if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         return "ERROR: method harus GET/POST/PUT/PATCH/DELETE"
     path = path or ""
-    if path.startswith(GITHUB_API):
-        path = path[len(GITHUB_API) :]
+    path = path.removeprefix(GITHUB_API)
     if (
         not path.startswith("/")
         or path.startswith("//")
@@ -718,7 +727,7 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
             data = json.loads(body)
         except ValueError as e:
             return f"ERROR: body bukan JSON yang valid: {e}"
-    var, token = github_token()
+    _var, token = github_token()
     if not token:
         return (
             "ERROR: token GitHub belum dipasang di mesin bot. Pemilik jalankan di mesin: "
@@ -766,7 +775,7 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
             r = await c.request(
                 method, GITHUB_API + path, headers=headers, json=data if data is not None else None
             )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - galat jaringan/URL jadi pesan ERROR, bukan bot mati
         return f"ERROR: {type(e).__name__}: {str(e).replace(token, '***')}"
 
     def redact(value: str) -> str:
@@ -812,7 +821,7 @@ async def json_query(path: str, query: str = "") -> str:
     p = policy.resolve(path)
     try:
         data = json.loads(p.read_text())
-    except Exception as e:
+    except (OSError, ValueError) as e:
         return f"ERROR: {type(e).__name__}: {e}"
     if query:
         for part in query.split("."):
@@ -862,9 +871,13 @@ async def python_security(path: str = ".") -> str:
                     "execfile",
                 ):
                     flags.append(f"{rel}:{ln} call {name}()")
-                if name in ("loads", "load") and isinstance(fn, ast.Attribute):
-                    if isinstance(fn.value, ast.Name) and fn.value.id == "pickle":
-                        flags.append(f"{rel}:{ln} unsafe pickle.deserialize {name}()")
+                if (
+                    name in ("loads", "load")
+                    and isinstance(fn, ast.Attribute)
+                    and isinstance(fn.value, ast.Name)
+                    and fn.value.id == "pickle"
+                ):
+                    flags.append(f"{rel}:{ln} unsafe pickle.deserialize {name}()")
             elif isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
                 base, name = n.value.id, n.attr
                 if base in ("os", "subprocess") and name in ("system", "popen"):
@@ -875,7 +888,7 @@ async def python_security(path: str = ".") -> str:
                 if isinstance(v, str) and 4 <= len(v) <= 64:
                     for t in n.targets:
                         if isinstance(t, ast.Name) and re.search(
-                            r"pass|secret|token|key|password|auth|credential", t.id, re.I
+                            r"pass|secret|token|key|password|auth|credential", t.id, re.IGNORECASE
                         ):
                             flags.append(
                                 f"{rel}:{ln} possible hard-coded secret: {t.id} = <{len(v)} chars>"
@@ -912,7 +925,8 @@ async def code_stats(path: str = ".") -> str:
                 )
             )
             rows.append((code, str(f).replace(str(policy.ROOT) + "/", "")))
-        except Exception:
+        except Exception as e:  # noqa: BLE001 - berkas biner/tak terbaca: lewati saja
+            logger.debug("code_stats lewati %s: %s: %s", f, type(e).__name__, e)
             continue
     rows.sort(reverse=True)
     total = sum(r[0] for r in rows)
@@ -1164,11 +1178,7 @@ async def python_imports(path: str, check_undefined: bool = True) -> str:
             for t in targets:
                 if isinstance(t, ast.Name):
                     bound.add(t.id)
-        elif isinstance(n, ast.comprehension):
-            for tgt in ast.walk(n.target):
-                if isinstance(tgt, ast.Name):
-                    bound.add(tgt.id)
-        elif isinstance(n, (ast.For, ast.AsyncFor)):
+        elif isinstance(n, (ast.comprehension, ast.For, ast.AsyncFor)):
             for tgt in ast.walk(n.target):
                 if isinstance(tgt, ast.Name):
                     bound.add(tgt.id)
@@ -1177,9 +1187,8 @@ async def python_imports(path: str, check_undefined: bool = True) -> str:
                 for tgt in ast.walk(it.optional_vars):
                     if isinstance(tgt, ast.Name):
                         bound.add(tgt.id)
-        elif isinstance(n, (ast.ExceptHandler,)):
-            if n.name:
-                bound.add(n.name)
+        elif isinstance(n, ast.ExceptHandler) and n.name:
+            bound.add(n.name)
 
     if check_undefined:
         # Only flag names never bound anywhere: they are undefined in every scope.
@@ -1446,11 +1455,11 @@ ALL = [
 # dari modul ini, supaya tidak ada siklus impor: dulu `import
 # tgagent.assistant_tools` sebagai impor pertama langsung gagal dengan
 # "partially initialized module".
-from tgagent import assistant_tools as _assistant  # noqa: E402
+from tgagent import assistant_tools as _assistant
 
 ALL += _assistant.ALL
 
 # Coworker tools (files, buttons, vision, documents, sub-agent, browser, MCP).
-from tgagent import viktor_tools as _viktor  # noqa: E402
+from tgagent import viktor_tools as _viktor
 
 ALL += _viktor.ALL

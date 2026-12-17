@@ -8,22 +8,24 @@ import contextlib
 import os
 import sys
 from pathlib import Path
+from typing import ClassVar
 
-from tgagent import paths
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import (
     Footer,
     Input,
-    RichLog,
     Label,
     ListItem,
     ListView,
+    RichLog,
     Static,
     TabbedContent,
     TabPane,
 )
+
+from tgagent import paths
 
 ENV = paths.ENV
 
@@ -271,11 +273,11 @@ def banner_markup(text: str = BANNER_TEXT):
 
 
 def _version() -> str:
-    try:
-        from importlib.metadata import version
+    from importlib.metadata import PackageNotFoundError, version
 
+    try:
         return version("telegram-agent-box")
-    except Exception:
+    except PackageNotFoundError:
         return "dev"
 
 
@@ -315,14 +317,14 @@ def _mcp_rows() -> list[tuple[str, str]]:
                 (name, target + ("  · token" if entry.get("headers") or entry.get("env") else ""))
             )
         return out
-    except Exception as exc:  # tampilkan, jangan sembunyikan config rusak
+    except Exception as exc:  # noqa: BLE001 - tampilkan, jangan sembunyikan config rusak
         return [("mcp.json", f"ERROR: {str(exc)[:80]}")]
 
 
 def _skill_count() -> int:
     try:
         return sum(1 for p in paths.SKILLS_DIR.glob("*/SKILL.md"))
-    except Exception:
+    except OSError:
         return 0
 
 
@@ -385,7 +387,7 @@ class AgentApp(App):
     #chat-input:focus { border: tall #5eead4; }
     Footer { background: #0f1527; }
     """
-    BINDINGS = [
+    BINDINGS: ClassVar[list[Binding]] = [
         Binding("q", "quit", "Keluar"),
         Binding("s", "save", "Simpan"),
         Binding("r", "run_bot", "Jalankan bot"),
@@ -409,7 +411,7 @@ class AgentApp(App):
         self._hello_done = False
 
     # -- layout --
-    def _meta_text(self):  # noqa: C901
+    def _meta_text(self):
         from rich.text import Text
 
         checks = config_checks(self.values)
@@ -627,7 +629,7 @@ class AgentApp(App):
 
         try:
             msg = doctor.start_background()
-        except Exception as e:  # pragma: no cover - depends on the machine
+        except Exception as e:  # noqa: BLE001 - tergantung mesin; galat apa pun ditampilkan  # pragma: no cover
             msg = f"gagal menjalankan bot: {e}"
         self.query_one("#status", Static).update(msg)
         self.set_timer(2, self._refresh_summary)
@@ -654,7 +656,7 @@ def _bot_status() -> tuple[bool, str]:
         from tgagent import doctor
 
         return doctor.bot_status()
-    except Exception:
+    except Exception:  # noqa: BLE001 - bot_status tidak boleh menjatuhkan TUI
         return False, "status tidak diketahui"
 
 

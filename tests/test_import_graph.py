@@ -27,7 +27,11 @@ MODULES = [
 def test_module_imports_first_in_fresh_interpreter(module):
     """Impor modul itu sendiri, tanpa modul tgagent lain dimuat lebih dulu."""
     out = subprocess.run(
-        [sys.executable, "-c", f"import {module}"], capture_output=True, text=True, timeout=120
+        [sys.executable, "-c", f"import {module}"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
     )
     assert out.returncode == 0, f"{module}:\n{out.stderr}"
 

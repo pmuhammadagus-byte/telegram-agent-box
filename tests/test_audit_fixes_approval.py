@@ -15,8 +15,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 import tgagent.bot as bot_mod
-import tgagent.store as store
-from tgagent import paths, runtime, tools
+from tgagent import paths, runtime, store, tools
 
 
 def _callback(user_id: int, data: str = "cf:tok:y"):
@@ -220,7 +219,6 @@ async def test_owner_refusal_is_not_counted_as_tool_error():
 
 async def test_non_owner_tap_is_recorded(monkeypatch):
     """Non-pemilik tidak bisa menyetujui, dan percobaannya tercatat."""
-    from aiogram.types import CallbackQuery
 
     monkeypatch.setattr(store, "get_owner", lambda: 1)
     monkeypatch.setattr(

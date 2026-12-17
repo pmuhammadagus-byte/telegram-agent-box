@@ -36,7 +36,7 @@ def test_bwrap_argv_unshares_pid():
 
 @pytest.mark.skipif(not policy.have_bwrap(), reason="bwrap not installed")
 async def test_sandbox_cannot_see_host_processes(sandbox):
-    victim = subprocess.Popen(["sleep", "300"])
+    victim = subprocess.Popen(["sleep", "300"])  # noqa: ASYNC220 - proses host sengaja dibuat
     try:
         out = await tools.bash(command=f"ls /proc/{victim.pid} 2>&1", cwd=".")
         assert "No such file" in out, out
@@ -48,7 +48,7 @@ async def test_sandbox_cannot_see_host_processes(sandbox):
 @pytest.mark.skipif(not policy.have_bwrap(), reason="bwrap not installed")
 async def test_sandbox_cannot_signal_host_process(sandbox):
     """Eksploit lama: `kill -STOP 1` / SIGSTOP ke PID bot = bot menggantung."""
-    victim = subprocess.Popen(["sleep", "300"])
+    victim = subprocess.Popen(["sleep", "300"])  # noqa: ASYNC220 - proses host sengaja dibuat
     try:
         out = await tools.bash(command=f"kill -STOP {victim.pid} 2>&1; echo rc=$?", cwd=".")
         assert "rc=0" not in out, out

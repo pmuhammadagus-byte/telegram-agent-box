@@ -30,7 +30,7 @@ def turn(tmp_path, monkeypatch):
 
 
 async def test_send_file(turn):
-    t, files, _, root = turn
+    _t, files, _, root = turn
     (root / "laporan.csv").write_text("a,b\n1,2\n")
     assert await vt.send_file(path="laporan.csv", caption="ini") == "sent laporan.csv"
     assert files == [(str(root / "laporan.csv"), "ini")]
@@ -63,8 +63,10 @@ def _pdf_with_text(path, text):
     objs = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
-        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+            b"/Resources << /Font << /F1 5 0 R >> >> >>"
+        ),
         b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]

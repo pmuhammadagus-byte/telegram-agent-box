@@ -799,12 +799,18 @@ pytest -q                 # 563 test + 10 skip, tanpa API key
 uv sync --frozen --extra dev && pytest -q   # uji ulang pakai versi terkunci
 pytest -q tests/test_scenarios.py   # kegagalan nyata 13 Des diputar ulang ke inti agent
 ruff format .                        # gaya kode: 100 kolom, satu format untuk semua berkas
+ruff check .                         # lint: harus 0 temuan (himpunan aturan bawaan ruff)
 python -m build --wheel
 ```
 
-Gaya kode dipegang `ruff format` (lebar 100 kolom, diatur di `pyproject.toml`);
-CI menjalankan `ruff format --check .` di job **gaya kode**, jadi berkas yang
-menyimpang ketahuan sebelum masuk `main`.
+Gaya dan lint dipegang `ruff` (lebar 100 kolom, diatur di `pyproject.toml`); CI
+menjalankan `ruff format --check .` **dan** `ruff check .` di job **gaya kode**,
+jadi berkas yang menyimpang atau pelanggaran baru ketahuan sebelum masuk `main`.
+Gate lint-nya sengaja memakai himpunan aturan bawaan ruff apa adanya, bukan
+sebagian: gate lama hanya 8 aturan dan itu membuat 177 pelanggaran (termasuk
+`except: pass` yang menelan galat tanpa jejak) tidak pernah terlihat. Versi ruff
+dipin di extra `dev` (`ruff>=0.17.7,<0.18`) supaya aturan itu tidak berubah
+sendiri saat CI memasang versi baru.
 
 Struktur `src/tgagent/`: `bot.py` (handler Telegram + scheduler), `agent.py`
 (inti agent: prompt, konteks, giliran, batas waktu), `verify.py` (cek jawaban terhadap

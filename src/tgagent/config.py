@@ -195,7 +195,7 @@ class Settings:
             from zoneinfo import ZoneInfo
 
             ZoneInfo(self.TIMEZONE)
-        except Exception:
+        except (ValueError, KeyError):
             import logging
 
             logging.getLogger("tgagent.config").warning(

@@ -22,10 +22,10 @@ from dataclasses import dataclass, fields
 
 logger = logging.getLogger(__name__)
 
-from pydantic_ai import Agent, ModelRetry, RunContext, UsageLimits  # noqa: E402
+from pydantic_ai import Agent, ModelRetry, RunContext, UsageLimits
 
-from tgagent import humanize, loopguard, runtime, store, tools, verify  # noqa: E402
-from tgagent.config import Settings  # noqa: E402
+from tgagent import humanize, loopguard, runtime, store, tools, verify
+from tgagent.config import Settings
 
 SYSTEM_PROMPT = """Kamu engineer senior yang bekerja untuk pemilik bot ini lewat Telegram, di mesin Linux miliknya.
 Kamu punya tool sungguhan: file dan shell di workspace, git, web, konektor MCP (mis. GitHub),
@@ -195,7 +195,7 @@ def _model(settings: Settings):
 
     try:
         return FallbackModel(main, _one_model(settings, fallback))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - FALLBACK_MODEL salah tulis: jalan tanpa fallback
         # A typo in the optional fallback must not take the main model down.
         logger.warning(
             "FALLBACK_MODEL '%s' tidak bisa dipakai (%s); jalan tanpa fallback", fallback, exc
@@ -422,7 +422,7 @@ def _assistant_context(s) -> dict[str, str]:
 
     try:
         tz = ZoneInfo(s.TIMEZONE)
-    except Exception:
+    except (ValueError, KeyError):
         tz = ZoneInfo("UTC")
     turn = runtime.current.get()
     mems = memory.render(turn.user_id) if turn else ""
@@ -553,7 +553,7 @@ def _partial(holder, start: int) -> list:
         return []
     try:
         return list(run.all_messages())[start:]
-    except Exception:
+    except Exception:  # noqa: BLE001 - riwayat pydantic-ai tidak selalu bisa dibaca: mulai dari kosong
         return []
 
 
@@ -579,7 +579,7 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
     try:
         try:
             toolsets = mcp_mod.load_toolsets()
-        except Exception as exc:  # config rusak: jangan gagalkan turn
+        except Exception as exc:  # noqa: BLE001 - config rusak: jangan gagalkan turn
             logger.warning("toolsets MCP tidak bisa dimuat (%s); jalan tanpa MCP", _safe_text(exc))
             toolsets = []
         # Rungs, tried in order while nothing has run yet: (MCP toolsets, agent,
@@ -647,8 +647,7 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
                     "selesai dengan laporan.)"
                 )
             return _Outcome(str(result.output) + note, new, verify.ledger(new))
-        else:
-            raise _TurnFailed(err or RuntimeError("tidak ada tingkat yang berhasil"), [])
+        raise _TurnFailed(err or RuntimeError("tidak ada tingkat yang berhasil"), [])
     except Exception as exc:
         new = _partial(holder, len(msgs))
         if not _is_timeout(exc):
@@ -873,8 +872,8 @@ async def _attempt_retrying(user_prompt, msgs, ctx, prompt, budget_s: float) -> 
                     await turn.send(
                         f"Model sedang sibuk/limit, saya coba lagi dalam {wait:.0f} detik."
                     )
-                except Exception:
-                    pass
+                except Exception as e:  # noqa: BLE001 - pesan tunggu tidak menghalangi percobaan ulang
+                    logger.debug("kabar tunggu gagal dikirim: %s: %s", type(e).__name__, e)
             await asyncio.sleep(wait)
     raise AssertionError("unreachable")
 

@@ -8,6 +8,7 @@ the same token -> model answers. Each failed check prints its fix.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import shutil
 import subprocess
@@ -15,6 +16,8 @@ import sys
 from pathlib import Path
 
 from tgagent import paths
+
+logger = logging.getLogger(__name__)
 
 UNIT_NAME = "tgagent-bot.service"
 PID_FILE = paths.HOME / "bot.pid"
@@ -64,7 +67,7 @@ def service_state(run=subprocess.run) -> str:
             text=True,
             timeout=5,
         )
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return ""
     return (r.stdout or "").strip() or "unknown"
 
@@ -86,7 +89,10 @@ def start_background(popen=subprocess.Popen) -> str:
     """Start `tgagent --bot` detached, logging to ~/.tgagent/bot.log."""
     if service_state() and unit_path().exists():
         r = subprocess.run(
-            ["systemctl", "--user", "restart", UNIT_NAME], capture_output=True, text=True
+            ["systemctl", "--user", "restart", UNIT_NAME],
+            capture_output=True,
+            text=True,
+            check=False,  # returncode diperiksa sendiri di bawah
         )
         if r.returncode == 0:
             return "bot di-restart lewat service systemd"
@@ -168,8 +174,8 @@ def recent_log(lines: int = 15, run=subprocess.run) -> str:
             )
             if r.stdout.strip():
                 return r.stdout.strip()
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001 - journalctl bisa absen: pakai bot.log
+            logger.debug("journalctl gagal: %s: %s", type(e).__name__, e)
     if LOG_FILE.exists():
         return "\n".join(LOG_FILE.read_text(errors="replace").splitlines()[-lines:])
     return "(belum ada log)"
@@ -191,7 +197,7 @@ async def telegram_checks(token: str, bot_running: bool, client=None) -> list[Ch
             me = await bot.get_me()
         except TelegramUnauthorizedError:
             return [(False, "Token bot", "ditolak Telegram: salin ulang token dari @BotFather")]
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - Telegram tidak terjangkau: laporkan sebagai temuan
             return [(False, "Token bot", f"tidak bisa menghubungi Telegram: {e}")]
         out.append((True, "Token bot", f"@{me.username}"))
         hook = await bot.get_webhook_info()
@@ -212,8 +218,10 @@ async def telegram_checks(token: str, bot_running: bool, client=None) -> list[Ch
                     (
                         False,
                         "Webhook",
-                        f"Telegram mengirim ke {hook.url}, bukan {full_url(want)}: "
-                        "restart bot, atau matikan aplikasi lain yang memakai token ini",
+                        (
+                            f"Telegram mengirim ke {hook.url}, bukan {full_url(want)}: "
+                            "restart bot, atau matikan aplikasi lain yang memakai token ini"
+                        ),
                     )
                 )
             elif hook.last_error_message:
@@ -221,8 +229,10 @@ async def telegram_checks(token: str, bot_running: bool, client=None) -> list[Ch
                     (
                         False,
                         "Webhook",
-                        f"error terakhir: {hook.last_error_message} "
-                        f"({hook.pending_update_count} pesan antre)",
+                        (
+                            f"error terakhir: {hook.last_error_message} "
+                            f"({hook.pending_update_count} pesan antre)"
+                        ),
                     )
                 )
             else:
@@ -232,8 +242,10 @@ async def telegram_checks(token: str, bot_running: bool, client=None) -> list[Ch
                 (
                     False,
                     "Webhook",
-                    f"terpasang ke {hook.url}: bot menghapusnya saat start, "
-                    "atau matikan aplikasi lain yang memakai token ini",
+                    (
+                        f"terpasang ke {hook.url}: bot menghapusnya saat start, "
+                        "atau matikan aplikasi lain yang memakai token ini"
+                    ),
                 )
             )
         else:
@@ -247,12 +259,14 @@ async def telegram_checks(token: str, bot_running: bool, client=None) -> list[Ch
                     (
                         False,
                         "Bot lain",
-                        "token ini dipakai proses lain (OpenClaw/bot lama?). "
-                        "Matikan itu, atau buat token baru di @BotFather",
+                        (
+                            "token ini dipakai proses lain (OpenClaw/bot lama?). "
+                            "Matikan itu, atau buat token baru di @BotFather"
+                        ),
                     )
                 )
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - galat lain: bukan bukti ada bot lain
+                logger.debug("get_updates probe gagal: %s: %s", type(e).__name__, e)
     finally:
         if client is None:
             await bot.session.close()
@@ -268,7 +282,7 @@ async def model_check(timeout: float = 60) -> Check:
         return True, "Model", f"menjawab: {str(res.output).strip()[:40]}"
     except asyncio.TimeoutError:
         return False, "Model", f"tidak menjawab dalam {int(timeout)} detik: cek base URL / model"
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - penyebab bisa API key/model/base URL: tampilkan apa adanya
         return False, "Model", f"{type(e).__name__}: {str(e)[:160]} (cek API key, MODEL, base URL)"
 
 
@@ -372,7 +386,7 @@ async def mcp_checks() -> list[Check]:
 
     try:
         return await mcp.check_all()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 - cek MCP gagal: laporkan, jangan jatuhkan doctor
         return [(False, "MCP", f"cek konektor gagal: {type(e).__name__}")]
 
 

@@ -1,13 +1,14 @@
 """Regression tests for bridge-validated tool vulnerabilities."""
 
 import pytest
+
 from tgagent import tools
 
 
 @pytest.mark.asyncio
 async def test_grep_flag_injection_blocked(monkeypatch, tmp_path):
     """Pattern starting with '-' must be treated as a pattern, not an rg flag."""
-    from tgagent import paths, policy
+    from tgagent import policy
 
     monkeypatch.setattr(policy, "ROOT", tmp_path.resolve())
     (tmp_path / "f.txt").write_text("hello -n world\n")
@@ -57,7 +58,7 @@ async def test_add_tool_requires_owner_approval(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 async def test_add_tool_rejected_by_owner(monkeypatch, tmp_path):
-    from tgagent import agent, paths, runtime
+    from tgagent import paths, runtime
 
     monkeypatch.setattr(paths, "TOOLS_DIR", tmp_path)
 

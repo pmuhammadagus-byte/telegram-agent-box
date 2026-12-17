@@ -47,7 +47,7 @@ def _slim_content(content, limit: int):
         import json
 
         return _cut(json.dumps(content, ensure_ascii=False, default=str), limit)
-    except Exception:
+    except (TypeError, ValueError):
         return _cut(str(content), limit)
 
 
@@ -172,7 +172,7 @@ def load(chat_id: int, budget: int = BUDGET_CHARS) -> list:
     for i, blob in enumerate(rows):  # newest first
         try:
             msgs = ModelMessagesTypeAdapter.validate_json(blob)
-        except Exception:
+        except Exception:  # noqa: BLE001 - riwayat rusak/format lama dilewati, bukan mematikan bot
             logger.warning("skipping unreadable stored turn")
             continue
         msgs = compact(msgs, RECENT_CHARS if i < RECENT_TURNS else OLD_CHARS)

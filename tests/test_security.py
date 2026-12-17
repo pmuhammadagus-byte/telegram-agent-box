@@ -22,7 +22,7 @@ async def test_bash_cannot_see_home(_sandbox):
 
 @pytest.mark.skipif(not policy.have_bwrap(), reason="bwrap not installed")
 async def test_bash_cannot_write_outside_root(_sandbox):
-    out = await tools.bash(command="touch /opt/pwned.txt 2>&1; echo rc=$?")
+    await tools.bash(command="touch /opt/pwned.txt 2>&1; echo rc=$?")
     assert not (_sandbox.parent / "pwned.txt").exists()
 
 

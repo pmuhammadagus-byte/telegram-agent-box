@@ -50,9 +50,11 @@ dev = [
     # belum tersentuh tes, bukan sebagai ambang yang memblokir commit.
     "pytest-cov>=5",
     "build>=1.2",
-    # Dipakai tests/test_code_quality.py: bug yang tidak terlihat mata (nama tak
-    # terdefinisi, kode mati, file handle bocor) ikut gagal di CI.
-    "ruff>=0.6",
+    # Dipakai tests/test_code_quality.py dan job CI "gaya kode": bug yang tidak
+    # terlihat mata (nama tak terdefinisi, kode mati, file handle bocor) ikut
+    # gagal di CI. Batas atas dipasang supaya himpunan aturan bawaan ruff tidak
+    # berubah sendiri saat CI memasang versi yang lebih baru.
+    "ruff>=0.17.7,<0.18",
 ]
 browser = ["playwright>=1.40"]
 
@@ -69,6 +71,26 @@ packages = ["src/tgagent"]
 # sintaks yang belum ada di Python 3.10.
 line-length = 100
 target-version = "py310"
+
+[tool.ruff.lint]
+# Himpunan aturan yang dipakai == himpunan bawaan ruff apa adanya (0 temuan
+# diwajibkan oleh job CI "gaya kode"), jadi TIDAK ada aturan yang dimatikan di
+# sini: 177 pelanggaran yang dulu tersembunyi sudah dibereskan di kode.
+# (Gate lama hanya 8 aturan: F401,F811,F821,F823,F841,B007,B904,SIM115.)
+#
+# Yang sengaja TIDAK dipersempit lewat `select`, dan alasannya:
+# - memilih sebagian aturan = menyembunyikan sisanya; itu yang membuat temuan
+#   R-3 lama tak terlihat.
+# - `select = ["ALL"]` justru memperluas ke aturan gaya/dokumentasi (D, ANN,
+#   COM, T20, PTH, RET, ...) yang bukan bug dan bukan urusan proyek ini.
+# Karena itu himpunan bawaannya dipakai apa adanya, dan versi ruff-nya dipin di
+# extra "dev" (ruff>=0.17.7,<0.18) supaya aturan itu tidak berubah sendiri saat
+# CI memasang versi baru. Naik versi ruff = sadar, lalu beresi yang baru.
+#
+# BLE001 (catch-all) dan S110 (try/except/pass) tetap AKTIF: tiap tempat yang
+# memang sengaja menangkap luas diberi `# noqa: BLE001 - <alasan>` di barisnya
+# dan penanganan yang bisa dipersempit sudah dipersempit (ZoneInfo, json,
+# subprocess, importlib.metadata, glob). Tidak ada `ignore` untuk keduanya.
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

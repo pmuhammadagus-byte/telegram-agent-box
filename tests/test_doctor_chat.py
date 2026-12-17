@@ -184,7 +184,8 @@ def test_unit_check_flags_old_unit(tmp_path):
 
 
 def test_unit_check_accepts_fresh_unit(tmp_path):
-    from tgagent import doctor, setup_wizard as sw
+    from tgagent import doctor
+    from tgagent import setup_wizard as sw
 
     unit = tmp_path / ".config/systemd/user/tgagent-bot.service"
     unit.parent.mkdir(parents=True)

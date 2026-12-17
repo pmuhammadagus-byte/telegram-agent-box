@@ -13,7 +13,6 @@ from pydantic_ai.messages import ModelResponse, TextPart
 
 from tgagent import agent, mcp, paths, policy, store, viktor_tools
 
-
 # ---- SEDANG: izin file state ------------------------------------------------
 
 

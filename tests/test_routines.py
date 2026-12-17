@@ -89,5 +89,5 @@ def test_describe():
     r = routines.add(99, 1, "cek harga", "daily 07:00", TZ, now=NOW)
     assert (
         routines.describe(r, TZ)
-        == "#%d [tiap hari 07:00] berikutnya 2026-12-08 07:00: cek harga" % r.id
+        == f"#{r.id} [tiap hari 07:00] berikutnya 2026-12-08 07:00: cek harga"
     )

@@ -13,12 +13,13 @@ Yang dijaga di sini:
   yang menjelaskan penyebabnya, bukan galat teknis;
 - turn tidak diulang dari awal setelah kena batas.
 """
+
 import asyncio
 
 import pytest
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 
-from tgagent import agent, config, loopguard, policy, runtime, tools
+from tgagent import agent, config, loopguard, policy, runtime
 
 CHAT = 6206096363
 
@@ -132,17 +133,22 @@ def test_connector_tools_are_guarded_too(turn):
                 return ModelResponse(parts=[TextPart("selesai")])
 
             res = await Agent(FunctionModel(model), toolsets=[guarded]).run("halo")
-            outs += [p.content for m in res.new_messages() for p in m.parts
-                     if isinstance(p, ToolReturnPart)]
+            outs += [
+                p.content
+                for m in res.new_messages()
+                for p in m.parts
+                if isinstance(p, ToolReturnPart)
+            ]
         return outs
 
     outs = asyncio.run(main())
-    assert executed == ["q", "q", "q"]          # hanya tiga yang benar-benar jalan
+    assert executed == ["q", "q", "q"]  # hanya tiga yang benar-benar jalan
     assert outs[:3] == ["hasil"] * 3
     assert all(o.startswith("ERROR: ") and "Jangan ulangi lagi" in o for o in outs[3:])
 
 
 # ---- REQUEST_LIMIT yang bisa diatur + pesan yang jelas ----------------------
+
 
 def test_request_limit_comes_from_env(monkeypatch):
     assert config.Settings(validate=False).REQUEST_LIMIT == 50
@@ -157,7 +163,7 @@ def test_junk_or_tiny_request_limit_falls_back(monkeypatch):
     assert config.int_setting("REQUEST_LIMIT", 50, minimum=5) == 50
     monkeypatch.setenv("REQUEST_LIMIT", "1")
     assert config.int_setting("REQUEST_LIMIT", 50, minimum=5) == 50
-    monkeypatch.setenv("TOOL_REPEAT_LIMIT", "1")       # 1 = setiap panggilan ditolak
+    monkeypatch.setenv("TOOL_REPEAT_LIMIT", "1")  # 1 = setiap panggilan ditolak
     assert config.int_setting("TOOL_REPEAT_LIMIT", 3, minimum=2) == 3
 
 

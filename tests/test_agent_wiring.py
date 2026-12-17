@@ -5,9 +5,8 @@ skips whenever message_history is given (always, in the bot), and the runtime
 context was sent as the LAST user message, after the real question.
 """
 
-import pathlib
-
 import os
+import pathlib
 
 import pytest
 from pydantic_ai.messages import ModelResponse, TextPart

@@ -43,12 +43,20 @@ class FakeTelegram:
         self.calls.append(method)
         ok = lambda result: web.json_response({"ok": True, "result": result})
         if method == "getMe":
-            flags = (
-                "can_join_groups can_read_all_group_messages supports_guest_queries "
-                "supports_inline_queries needs_inline_query_location can_connect_to_business "
-                "has_main_web_app has_topics_enabled allows_users_to_create_topics "
-                "has_topic_sidebar can_manage_bots supports_join_request_queries"
-            ).split()
+            flags = [
+                "can_join_groups",
+                "can_read_all_group_messages",
+                "supports_guest_queries",
+                "supports_inline_queries",
+                "needs_inline_query_location",
+                "can_connect_to_business",
+                "has_main_web_app",
+                "has_topics_enabled",
+                "allows_users_to_create_topics",
+                "has_topic_sidebar",
+                "can_manage_bots",
+                "supports_join_request_queries",
+            ]
             return ok(
                 {
                     "id": 42,

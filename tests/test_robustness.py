@@ -274,7 +274,7 @@ async def test_internal_error_gets_a_reply_not_silence(chat, monkeypatch):
 
 
 async def test_restart_mid_turn_is_reported_after_start(chat, monkeypatch):
-    sent, send = chat
+    _sent, send = chat
     started = asyncio.Event()
 
     async def slow(*a, **k):
@@ -509,6 +509,7 @@ def _install(w):
         text=True,
         stdin=subprocess.DEVNULL,
         timeout=120,
+        check=False,
     )
 
 
@@ -521,7 +522,9 @@ def test_update_survives_local_edits_and_restarts_the_bot(install_world):
     r = _install(w)
     assert r.returncode == 0, r.stdout + r.stderr
     assert (w.app / "app.py").read_text() == "v = 2\n"
-    stash = subprocess.run(["git", "stash", "list"], cwd=w.app, capture_output=True, text=True)
+    stash = subprocess.run(
+        ["git", "stash", "list"], cwd=w.app, capture_output=True, text=True, check=False
+    )
     assert "tgagent update" in stash.stdout  # the edit is kept, not lost
     assert "tgagent restart" in w.log.read_text()
 

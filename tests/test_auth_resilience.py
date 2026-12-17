@@ -91,6 +91,7 @@ async def test_doctor_reports_expired_mcp_token(monkeypatch):
 
 def test_progress_note_matches_real_worst_case():
     import inspect
+
     from tgagent import bot
 
     src = inspect.getsource(bot._progress_after)

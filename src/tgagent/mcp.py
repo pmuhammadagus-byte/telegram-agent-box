@@ -432,7 +432,7 @@ def load_toolsets() -> list:
 
 
 def _mask_url(url: str) -> str:
-    return re.sub(r"(token|key|secret)=[^&]+", r"\1=***", url, flags=re.I)
+    return re.sub(r"(token|key|secret)=[^&]+", r"\1=***", url, flags=re.IGNORECASE)
 
 
 def describe() -> str:
@@ -457,8 +457,8 @@ async def test(name: str) -> str:
     out = await _test(name)
     try:
         self_review.note_mcp_test(name, out.startswith("OK"))
-    except Exception:  # noqa: BLE001 - self-review must never break /mcp test
-        pass
+    except Exception as e:  # noqa: BLE001 - self-review tidak boleh merusak /mcp test
+        logger.debug("catat hasil tes MCP gagal: %s: %s", type(e).__name__, e)
     return out
 
 
@@ -482,7 +482,7 @@ async def _test(name: str) -> str:
                 return await inner.list_tools()
 
         tools = await asyncio.wait_for(_list(), TEST_TIMEOUT_S)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - server MCP milik pengguna: galat apa pun jadi pesan status
         msg = str(exc) or type(exc).__name__
         status = await _http_status(entry)
         if status:
@@ -526,7 +526,7 @@ async def _http_status(entry: dict) -> str | None:
         if "invalid_token" in r.headers.get("www-authenticate", ""):
             return f"{r.status_code} invalid token"
         return str(r.status_code)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - probe status HTTP best-effort: tanpa status lebih baik daripada gagal
         return None
 
 
@@ -545,7 +545,7 @@ async def check_all(timeout_s: float = TEST_TIMEOUT_S) -> list[tuple[bool, str, 
             continue
         try:
             msg = await asyncio.wait_for(test(name), timeout_s + 5)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - satu konektor rusak tidak boleh menggagalkan cek konektor lain
             msg = f"ERROR: {name} gagal konek: {type(exc).__name__}"
         out.append((msg.startswith("OK"), f"MCP {name}", msg))
     return out

@@ -24,8 +24,8 @@ SELF_REVIEW_INTERVAL_H (jam, default 6).
 
 from __future__ import annotations
 
-import asyncio
 import ast
+import asyncio
 import contextlib
 import hashlib
 import json
@@ -37,7 +37,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from tgagent import memory, mcp, paths, policy, store
+from tgagent import mcp, memory, paths, policy, store
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +73,7 @@ class Finding:
     kind: str
     severity: str  # "safe" (boleh diterapkan otomatis) | "warn" | "critical"
     detail: str  # teks Indonesia untuk laporan pemilik
-    fix: "callable" | None = None  # dijalankan hanya untuk severity "safe"
+    fix: callable | None = None  # dijalankan hanya untuk severity "safe"
     path: Path | None = None  # diperiksa gate sebelum fix dijalankan
     key: str = ""  # kunci dedupe notifikasi (default: kind)
     action: str = ""
@@ -162,7 +162,7 @@ def note_mcp_test(name: str, ok: bool) -> None:
                 c.execute("DELETE FROM mcp_fails WHERE name=?", (name,))
             else:
                 c.execute("INSERT INTO mcp_fails VALUES (?,?)", (name, time.time()))
-    except Exception:  # noqa: BLE001 - self-review tidak boleh merusak /mcp test
+    except Exception:
         logger.exception("note_mcp_test failed")
 
 
@@ -454,7 +454,7 @@ def collect() -> list[Finding]:
     # konektor MCP
     try:
         mcp_entries = mcp.servers()
-    except Exception as exc:  # config rusak: laporkan, jangan gagalkan review
+    except Exception as exc:  # noqa: BLE001 - config rusak: laporkan, jangan gagalkan review
         mcp_entries = {}
         out.append(
             Finding(
@@ -595,7 +595,7 @@ async def run_review(trigger: str = "periodic", notify=None) -> str | None:
     t0 = time.monotonic()
     try:
         findings = collect()
-    except Exception:  # noqa: BLE001 - review tidak boleh merusak bot
+    except Exception:
         logger.exception("self-review collect failed")
         return None
     fixed, pending = [], []
@@ -608,15 +608,14 @@ async def run_review(trigger: str = "periodic", notify=None) -> str | None:
                 continue
             try:
                 f.action = f.fix()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - fix() dari modul pengguna: satu fix gagal jangan hentikan review
                 f.action = f"fix gagal: {type(exc).__name__}: {exc}"
             if f.action:
                 fixed.append(f)
                 _record(f.kind, "fixed", f.detail, f.action)
-        elif f.severity in ("warn", "critical"):
-            if not _notified_before(f.key or f.kind):
-                pending.append(f)
-                _record(f.kind, f.severity, f"[{f.key or f.kind}] {f.detail}")
+        elif f.severity in ("warn", "critical") and not _notified_before(f.key or f.kind):
+            pending.append(f)
+            _record(f.kind, f.severity, f"[{f.key or f.kind}] {f.detail}")
     h = _env_hash()
     if h:
         _record("env_hash", "info", h)
@@ -624,7 +623,7 @@ async def run_review(trigger: str = "periodic", notify=None) -> str | None:
     if notify and pending:
         try:
             await notify(report)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - notifikasi review tidak boleh menggagalkan review
             logger.warning("self-review notify failed")
     policy.audit(
         "self_review",
@@ -675,7 +674,7 @@ async def scheduler(notify, stop: asyncio.Event) -> None:
     while not stop.is_set():
         try:
             await run_review("startup" if _last_run == 0.0 else "periodic", notify)
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("self-review scheduler failed")
         try:
             await asyncio.wait_for(stop.wait(), timeout=_interval_h() * 3600)

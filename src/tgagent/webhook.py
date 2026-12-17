@@ -162,8 +162,8 @@ def bind_host() -> str:
 
 
 async def serve(dp, bot, settings, stop: asyncio.Event) -> None:
-    from aiohttp import web
     from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+    from aiohttp import web
 
     url = full_url(settings.WEBHOOK_URL)
     app = web.Application()
@@ -221,7 +221,7 @@ async def keep_awake(ttl: int = 300, client=None):
                 r = await http.put(url, headers=headers, json={"ttlSeconds": ttl})
                 if r.status_code >= 400:
                     logger.warning("instabox lease %s: %s", r.status_code, r.text[:120])
-            except Exception as e:  # never break a turn over a lease
+            except Exception as e:  # noqa: BLE001 - lease Instabox tidak boleh menggagalkan turn
                 logger.warning("instabox lease failed: %s", e)
             await asyncio.sleep(ttl // 2)
 

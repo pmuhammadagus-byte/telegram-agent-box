@@ -119,7 +119,7 @@ def _logged(name: str):
                     name, audit_args, f"blocked: {safe(e)}", int((time.monotonic() - t0) * 1000)
                 )
                 return f"ERROR: {safe(e)}"
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - tool apa pun boleh gagal: jadi pesan ERROR + baris audit
                 policy.audit(
                     name, audit_args, f"error: {safe(e)}", int((time.monotonic() - t0) * 1000)
                 )

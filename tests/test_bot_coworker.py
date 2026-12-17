@@ -13,9 +13,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 import tgagent.bot as bot_mod
-import tgagent.mcp as mcp
-import tgagent.store as store
-from tgagent import paths
+from tgagent import mcp, paths, store
 
 
 @pytest.fixture(autouse=True)

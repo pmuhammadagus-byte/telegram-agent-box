@@ -1,7 +1,6 @@
 """python_security tool: bandit-lite AST scan, never executes code."""
 
 import asyncio
-import os
 import textwrap
 
 import pytest
@@ -28,7 +27,7 @@ CLEAN = textwrap.dedent("""
 def scan(tmp_path, monkeypatch):
     # tool resolves paths against SANDBOX_ROOT; point it at the temp dir
     monkeypatch.setenv("SANDBOX_ROOT", str(tmp_path))
-    import tgagent.policy as policy
+    from tgagent import policy
 
     monkeypatch.setattr(policy, "ROOT", tmp_path.resolve())
 

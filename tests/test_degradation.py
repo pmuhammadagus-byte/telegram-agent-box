@@ -7,7 +7,6 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 
 from tgagent import agent, tools
 
-
 # ---- degradation ladder -------------------------------------------------------
 
 
@@ -15,7 +14,7 @@ async def test_search_backend_failure_degrades_to_bare_agent(scripted, monkeypat
     """Search API down: the reply still arrives, from the agent without search."""
     from tgagent import mcp
 
-    monkeypatch.setattr(mcp, "load_toolsets", lambda: [])
+    monkeypatch.setattr(mcp, "load_toolsets", list)
     calls = []
 
     def model(messages, info):
