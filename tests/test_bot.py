@@ -325,3 +325,35 @@ async def test_run_routine_posts_result(monkeypatch):
     r = routines.Routine(3, 55, 7, "ringkas berita", "daily", "07:00", 0.0)
     await bot_mod.run_routine(r)
     assert sent == [(55, "⏰ Routine #3\n3 berita AI hari ini")]
+
+
+# ---- temuan audit R-3: /start & /help tidak boleh bocorkan path sandbox ----
+
+async def test_help_hides_the_workspace_from_strangers(monkeypatch):
+    """Orang lain tidak perlu tahu folder kerja, ~/.tgagent, atau daftar tool.
+
+    Teks /start dulu menyebut <code>{SANDBOX_ROOT}</code> dan seluruh daftar
+    perintah, jadi siapa pun yang menemukan botnya bisa memetakan mesin.
+    """
+    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", {42})
+    m = make_message(user_id=7)
+    await bot_mod.cmd_start(m)
+    text = m.answer.await_args.args[0]
+    assert "/tmp" not in text and "workspace" not in text
+    assert "/mcp" not in text and "/skills" not in text
+    assert "/auth" in text, "yang bukan pemilik tetap diberi jalan untuk /auth"
+
+
+async def test_help_shows_the_workspace_to_the_owner():
+    m = make_message()
+    await bot_mod.cmd_start(m)
+    assert "/tmp" in m.answer.await_args.args[0]
+
+
+async def test_help_escapes_the_workspace_path(monkeypatch):
+    """HTML default aiogram: path aneh tidak boleh jadi markup rusak."""
+    monkeypatch.setattr(bot_mod.settings, "SANDBOX_ROOT", "/tmp/<b>&</b>")
+    m = make_message()
+    await bot_mod.cmd_start(m)
+    assert "&lt;b&gt;" in m.answer.await_args.args[0]
+    assert "<b>&</b>" not in m.answer.await_args.args[0]

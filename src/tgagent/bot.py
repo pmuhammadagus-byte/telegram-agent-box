@@ -263,9 +263,18 @@ async def _self_review_notify(text: str) -> None:
 
 @dp.message(Command("start", "help"))
 async def cmd_start(message: Message) -> None:
+    if not _allowed(message):
+        # Orang lain tidak perlu tahu folder kerja, struktur ~/.tgagent, atau
+        # bahkan nama tool yang ada: teks ini dulu membocorkan path sandbox ke
+        # siapa pun yang menemukan botnya.
+        await message.answer(
+            "Halo. Saya asisten pribadi yang hanya melayani pemiliknya.\n"
+            "Kalau kamu pemiliknya, kirim /auth &lt;kode&gt; untuk membuka akses."
+        )
+        return
     await message.answer(
         "Selamat datang. Saya asisten AI engineering Anda, bekerja langsung di "
-        f"dalam workspace <code>{settings.SANDBOX_ROOT}</code>.\n\n"
+        f"dalam workspace <code>{html.escape(str(settings.SANDBOX_ROOT))}</code>.\n\n"
         "Sampaikan tujuannya — debugging, refactor, menulis kode, membaca "
         "repositori, atau menjalankan tes — dan saya kerjakan langsung.\n\n"
         "Saya ingat preferensimu, memakai skill yang kamu pasang dari GitHub, "
