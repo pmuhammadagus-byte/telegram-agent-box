@@ -430,6 +430,7 @@ def set_secret(name: str, ask=None, out=print) -> int:
 
 
 def main_doctor() -> None:
+    paths.ensure_home()
     from tgagent.tui import load_env
 
     print("== tgagent doctor ==")

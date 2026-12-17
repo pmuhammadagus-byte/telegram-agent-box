@@ -148,3 +148,41 @@ def test_inside_sandbox_rejects_symlink_and_outside_paths(sandbox, tmp_path):
     assert policy.inside_sandbox(sandbox / "link.py") is None
     assert policy.inside_sandbox(outside) is None
     assert policy.inside_sandbox(sandbox) == sandbox.resolve()
+
+
+def test_import_does_not_create_the_tgagent_home(tmp_path):
+    """Audit 2026-12-18: paths.py membuat ~/.tgagent saat diimpor, jadi sekadar
+    mengimpor paket (atau menjalankan `tgagent doctor` di mesin yang belum
+    disetel) sudah menulis ke home pengguna."""
+    import os
+    import pathlib
+    import subprocess
+    import sys
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    env = {k: v for k, v in os.environ.items() if k != "TGAGENT_HOME"}
+    env["HOME"] = str(tmp_path)
+
+    subprocess.run(
+        [sys.executable, "-c", "import tgagent.paths, tgagent.policy, tgagent.store"],
+        cwd=str(root),
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    assert not (tmp_path / ".tgagent").exists()
+
+
+def test_ensure_home_creates_what_the_bot_needs(tmp_path, monkeypatch):
+    from tgagent import paths
+
+    monkeypatch.setattr(paths, "HOME", tmp_path / ".tgagent")
+    monkeypatch.setattr(paths, "TOOLS_DIR", paths.HOME / "tools")
+    monkeypatch.setattr(paths, "SKILLS_DIR", paths.HOME / "skills")
+    monkeypatch.setattr(paths, "AUDIT", paths.HOME / "audit.log")
+    monkeypatch.setattr(paths, "ENV", paths.HOME / ".env")
+
+    home = paths.ensure_home()
+
+    assert home.is_dir() and (home / "tools").is_dir() and (home / "skills").is_dir()
+    assert (home / "audit.log").exists()

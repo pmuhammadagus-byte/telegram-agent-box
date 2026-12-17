@@ -58,8 +58,19 @@ def private_file(path, mode: int = FILE_MODE) -> Path:
     return path
 
 
-private_dir(HOME)
-private_dir(TOOLS_DIR)
-private_dir(SKILLS_DIR)
-private_file(AUDIT)  # 0600: baris audit memuat command line
-restrict(ENV)  # jangan dibuat kalau belum ada, hanya dikencangkan
+def ensure_home() -> Path:
+    """Siapkan ~/.tgagent dan isinya, saat benar-benar dipakai.
+
+    Dulu modul ini membuat direktori dan berkas saat diimpor, jadi `import
+    tgagent` (termasuk `tgagent doctor` di mesin yang belum disetel, atau tes
+    yang cuma mengimpor paket) sudah menulis ke home pengguna. Pemanggil yang
+    tahu dirinya butuh folder itu sekarang yang memanggil fungsi ini; pembuatan
+    berkas lain (store.db, tools/, skills/, todos/) sudah malas di modulnya
+    masing-masing.
+    """
+    private_dir(HOME)
+    private_dir(TOOLS_DIR)
+    private_dir(SKILLS_DIR)
+    private_file(AUDIT)  # 0600: baris audit memuat command line
+    restrict(ENV)  # jangan dibuat kalau belum ada, hanya dikencangkan
+    return HOME

@@ -747,6 +747,9 @@ def run_bot(values: dict[str, str]) -> None:
 
 
 def main() -> None:
+    from tgagent import paths
+
+    paths.ensure_home()
     if len(sys.argv) > 1 and sys.argv[1] == "setup":
         from tgagent.setup_wizard import main_setup
 

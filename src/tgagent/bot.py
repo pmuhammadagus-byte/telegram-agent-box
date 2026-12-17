@@ -41,6 +41,9 @@ def _chat_lock(chat_id: int) -> asyncio.Lock:
 def setup() -> None:
     global settings, bot
     if bot is None:
+        from tgagent import paths
+
+        paths.ensure_home()  # lock, audit, dan .env tinggal di sini
         settings = Settings()
         bot = Bot(
             settings.TELEGRAM_BOT_TOKEN,

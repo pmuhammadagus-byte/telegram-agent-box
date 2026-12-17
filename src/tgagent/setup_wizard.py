@@ -170,6 +170,7 @@ def install_service(
 
 
 def main_setup() -> None:
+    paths.ensure_home()
     from tgagent.tui import load_env, save_env
 
     existing = load_env()
@@ -181,4 +182,5 @@ def main_setup() -> None:
 
 
 def main_service() -> None:
+    paths.ensure_home()
     print(install_service())
