@@ -4,7 +4,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-207%20passed-brightgreen.svg)](#pengembangan)
+[![Tests](https://img.shields.io/badge/tests-607%20passed-brightgreen.svg)](#pengembangan)
 [![Tools](https://img.shields.io/badge/tools-49-blueviolet.svg)](#tool)
 [![aiogram](https://img.shields.io/badge/aiogram-3.x-2CA5E0.svg)](https://docs.aiogram.dev/)
 [![pydantic-ai](https://img.shields.io/badge/pydantic--ai-2.x-E92063.svg)](https://ai.pydantic.dev/)
@@ -32,7 +32,7 @@ Bot Telegram biasa lupa semuanya setelah membalas. Yang ini bekerja seperti reka
 | 📚 **Skill** | pasang skill asli dari GitHub lewat terminal (`tgagent skill install obra/superpowers`) lalu dipakai saat tugasnya cocok; bot tidak membuat skill sendiri |
 | ⏰ **Jalan sendiri** | "tiap hari jam 7" jadi routine yang mengirim hasil |
 | 💬 **Mengabari** | update progres saat tugas panjang |
-| 🛠️ **Bisa kerja beneran** | 50 tool: file, shell, git, test, web, analisa kode |
+| 🛠️ **Bisa kerja beneran** | 49 tool: file, shell, git, test, web, analisa kode (+ `web_search`) |
 | 🔌 **Konektor MCP** | edit `~/.tgagent/mcp.json` + `tgagent secret` di terminal, tool server itu langsung bisa dipakai |
 | 📎 **Kirim & terima file** | baca foto, PDF, DOCX, XLSX; kirim balik laporan, CSV, gambar |
 | 🔘 **Tombol pilihan** | keputusan cukup sekali tap |
@@ -113,7 +113,7 @@ TGAGENT_SHA256=<sha256-isi-kode> bash install.sh
 ```
 
 Setiap push dan pull request diuji otomatis (GitHub Actions, `.github/workflows/tests.yml`):
-test suite di Python 3.10 dan 3.12, `compileall`, dan `bash -n install.sh`.
+test suite di Python 3.10, 3.11, dan 3.12, `compileall`, dan `bash -n install.sh`.
 
 Installer akan:
 
@@ -186,7 +186,7 @@ Menaikkan versi (denyut rutin):
 pip install "uv>=0.9,<1"
 uv lock --upgrade                 # hitung ulang uv.lock
 uv export --format requirements-txt --no-emit-project --no-dev --output-file requirements.lock
-uv sync --frozen --extra dev && pytest -q   # buktikan dulu: 546 test hijau
+uv sync --frozen --extra dev && pytest -q   # buktikan dulu: 607 test hijau
 ```
 
 CI menolak commit yang mengubah `pyproject.toml` tanpa memperbarui `uv.lock`
@@ -269,7 +269,8 @@ dilewati, tidak dikirim beruntun.
 
 Selain itu, kirim teks biasa, foto, atau dokumen (PDF, DOCX, XLSX, CSV; maks 20 MB).
 File masuk ke `uploads/<tanggal>/` di sandbox; foto langsung dilihat model (butuh model
-yang mendukung gambar, mis. gpt-4o / Claude). Agent menyimpan 30 pesan terakhir per chat.
+yang mendukung gambar, mis. gpt-4o / Claude). Agent menyimpan sampai 60 giliran terakhir per
+chat dan memutar ulang 12 giliran terbaru (batas 48.000 karakter) ke model.
 
 ## Pemilik bot & akses
 
@@ -660,7 +661,8 @@ Coworker (kirim/terima file, tombol, sub-agent, MCP):
 
 Asisten (v2):
 - `remember` · `forget` · `list_memories` — memori per pengguna
-- `skill_list` · `skill_read` · `skill_install` — skill terpasang; pasang dari GitHub dengan persetujuan pemilik
+- `skill_list` · `skill_read` — skill terpasang dan isinya; `skill_install` selalu menolak di
+  chat dan mengarahkan ke terminal (`tgagent skill install`), sama seperti `/skills install`
 - `routine_add` · `routine_list` · `routine_delete` — tugas terjadwal
 - `send_update` — kabar progres di tengah tugas panjang
 
@@ -806,7 +808,7 @@ cd telegram-agent-box
 python3 -m venv .venv && . .venv/bin/activate
 pip install --no-deps -e . && pip install -r requirements.lock   # versi terkunci
 pip install -e ".[dev]"                                          # atau: versi terbaru
-pytest -q                 # 563 test + 10 skip, tanpa API key
+pytest -q                 # 607 test + 2 skip, tanpa API key
 uv sync --frozen --extra dev && pytest -q   # uji ulang pakai versi terkunci
 pytest -q tests/test_scenarios.py   # kegagalan nyata 13 Des diputar ulang ke inti agent
 ruff format .                        # gaya kode: 100 kolom, satu format untuk semua berkas
