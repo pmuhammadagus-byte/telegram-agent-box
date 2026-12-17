@@ -4,7 +4,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-607%20passed-brightgreen.svg)](#pengembangan)
+[![Tests](https://img.shields.io/badge/tests-627%20passed-brightgreen.svg)](#pengembangan)
 [![Tools](https://img.shields.io/badge/tools-49-blueviolet.svg)](#tool)
 [![aiogram](https://img.shields.io/badge/aiogram-3.x-2CA5E0.svg)](https://docs.aiogram.dev/)
 [![pydantic-ai](https://img.shields.io/badge/pydantic--ai-2.x-E92063.svg)](https://ai.pydantic.dev/)
@@ -186,7 +186,7 @@ Menaikkan versi (denyut rutin):
 pip install "uv>=0.9,<1"
 uv lock --upgrade                 # hitung ulang uv.lock
 uv export --format requirements-txt --no-emit-project --no-dev --output-file requirements.lock
-uv sync --frozen --extra dev && pytest -q   # buktikan dulu: 607 test hijau
+uv sync --frozen --extra dev && pytest -q   # buktikan dulu: 627 test hijau
 ```
 
 CI menolak commit yang mengubah `pyproject.toml` tanpa memperbarui `uv.lock`
@@ -814,7 +814,7 @@ cd telegram-agent-box
 python3 -m venv .venv && . .venv/bin/activate
 pip install --no-deps -e . && pip install -r requirements.lock   # versi terkunci
 pip install -e ".[dev]"                                          # atau: versi terbaru
-pytest -q                 # 607 test + 2 skip, tanpa API key
+pytest -q                 # 627 test + 2 skip, tanpa API key
 uv sync --frozen --extra dev && pytest -q   # uji ulang pakai versi terkunci
 pytest -q tests/test_scenarios.py   # kegagalan nyata 13 Des diputar ulang ke inti agent
 ruff format .                        # gaya kode: 100 kolom, satu format untuk semua berkas
