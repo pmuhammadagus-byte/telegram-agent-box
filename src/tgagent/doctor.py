@@ -283,7 +283,16 @@ async def model_check(timeout: float = 60) -> Check:
     except asyncio.TimeoutError:
         return False, "Model", f"tidak menjawab dalam {int(timeout)} detik: cek base URL / model"
     except Exception as e:  # noqa: BLE001 - penyebab bisa API key/model/base URL: tampilkan apa adanya
-        return False, "Model", f"{type(e).__name__}: {str(e)[:160]} (cek API key, MODEL, base URL)"
+        # Teks galat penyedia bisa memuat potongan key; lewat penyaring rahasia
+        # yang sama dengan pesan error chat, bukan dicetak mentah.
+        return (
+            False,
+            "Model",
+            (
+                f"{type(e).__name__}: {agent._safe_text(e, limit=160)} "
+                "(cek API key, MODEL, base URL)"
+            ),
+        )
 
 
 def config_check(values: dict[str, str]) -> list[Check]:

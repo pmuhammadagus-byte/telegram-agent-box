@@ -220,3 +220,20 @@ def test_installer_warns_about_missing_ripgrep():
     text = (Path(__file__).resolve().parents[1] / "install.sh").read_text()
     assert "command -v rg" in text
     assert "apt install ripgrep" in text
+
+
+async def test_model_check_does_not_print_the_key(monkeypatch):
+    """Audit 2026-12-18: doctor mencetak teks exception mentah dari provider."""
+    from tgagent import agent, doctor
+
+    key = "sk-live-abcdef1234567890"
+
+    def boom(*a, **kw):
+        raise RuntimeError(f"401 Incorrect API key provided: {key}")
+
+    monkeypatch.setattr(agent, "build", boom)
+    ok, label, detail = await doctor.model_check(timeout=1)
+
+    assert ok is False and label == "Model"
+    assert key not in detail
+    assert "RAHASIA" in detail
