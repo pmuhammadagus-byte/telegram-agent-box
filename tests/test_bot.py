@@ -390,3 +390,33 @@ def test_turn_carries_owner_flag():
 
     assert bot._turn(1, 2, send, is_owner=False).is_owner is False
     assert bot._turn(1, 2, send).is_owner is True
+
+
+async def test_choice_button_is_bound_to_the_requester(monkeypatch):
+    """Audit 2026-12-18: tombol pilihan hanya dijaga allowlist, jadi di chat
+    yang dipakai lebih dari satu orang, orang lain bisa menjawab pilihan orang
+    pertama. Approval add_tool sudah dijaga _is_owner, pilihan belum."""
+    monkeypatch.setattr(bot_mod.settings, "ALLOWED_USER_IDS", {1, 2})
+    bot_mod._choices["tok123"] = (1, ["opsi A", "opsi B"])
+    processed = []
+    monkeypatch.setattr(
+        bot_mod, "_process", AsyncMock(side_effect=lambda *a, **kw: processed.append(a))
+    )
+
+    def callback(uid, data="ch:tok123:0"):
+        cb = AsyncMock()
+        cb.data = data
+        cb.from_user.id = uid
+        cb.message.chat.id = 99
+        return cb
+
+    stranger = callback(2)
+    await bot_mod.handle_choice(stranger)
+    assert "bukan untukmu" in stranger.answer.await_args.args[0]
+    assert processed == [], "pilihan orang lain tidak boleh dijalankan"
+    assert "tok123" in bot_mod._choices, "tombolnya harus tetap ada untuk pemiliknya"
+
+    owner_cb = callback(1)
+    await bot_mod.handle_choice(owner_cb)
+    assert processed and processed[0][2] == "opsi A"
+    assert "tok123" not in bot_mod._choices

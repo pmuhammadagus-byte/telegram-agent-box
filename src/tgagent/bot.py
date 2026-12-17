@@ -446,9 +446,12 @@ async def cmd_mcp(message: Message) -> None:
     await _reply(message, MCP_HELP)
 
 
-# Pending button choices: token -> options. callback_data is capped at 64 bytes,
-# so buttons carry "ch:<token>:<index>" and the label is looked up here.
-_choices: dict[str, list[str]] = {}
+# Pending button choices: token -> (user_id yang bertanya, options).
+# callback_data dibatasi 64 byte, jadi tombolnya membawa "ch:<token>:<index>" dan
+# labelnya dicari di sini. user_id-nya ikut disimpan: kalau satu chat dipakai
+# lebih dari satu orang, tombol pilihan orang pertama tidak boleh dijawab orang
+# lain (approval add_tool sudah dijaga _is_owner, pilihan belum).
+_choices: dict[str, tuple[int, list[str]]] = {}
 MAX_PENDING_CHOICES = 200
 # Pending yes/no approvals (add_tool): token -> Future[bool].
 _approvals: dict[str, "asyncio.Future[bool]"] = {}
@@ -476,7 +479,7 @@ def _turn(chat_id: int, user_id: int, send, is_owner: bool = True) -> Turn:
         token = secrets.token_hex(4)
         if len(_choices) >= MAX_PENDING_CHOICES:
             _choices.pop(next(iter(_choices)))
-        _choices[token] = options
+        _choices[token] = (user_id, options)
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
                 [InlineKeyboardButton(text=o, callback_data=f"ch:{token}:{i}")]
@@ -723,10 +726,16 @@ async def handle_choice(cb: CallbackQuery) -> None:
         return
     try:
         _, token, idx = (cb.data or "").split(":")
-        label = _choices.pop(token)[int(idx)]
+        asked_by, options = _choices[token]
+        label = options[int(idx)]
     except (ValueError, KeyError, IndexError):
         await cb.answer("Pilihan ini sudah kedaluwarsa.")
         return
+    if cb.from_user.id != asked_by:
+        # Tombol milik orang lain: biarkan tetap tersedia untuk yang bertanya.
+        await cb.answer("Tombol ini bukan untukmu.")
+        return
+    _choices.pop(token, None)
     await cb.answer()
     chat_id = cb.message.chat.id
     try:
