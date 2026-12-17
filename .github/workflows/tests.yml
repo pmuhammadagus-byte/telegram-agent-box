@@ -14,6 +14,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lockfile:
+    name: versi terkunci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # uv.lock = versi terkunci, requirements.lock = bentuk pip-nya untuk
+      # install.sh. Keduanya harus masih cocok dengan pyproject.toml; kalau
+      # tidak, mesin pengguna diam-diam memasang versi yang tidak pernah diuji.
+      - name: Install uv
+        run: python -m pip install "uv>=0.9,<1"
+      - name: uv.lock masih cocok dengan pyproject.toml
+        run: uv lock --check
+      - name: requirements.lock masih cocok dengan uv.lock
+        run: |
+          uv export --format requirements-txt --no-emit-project --no-dev \
+            --frozen --output-file /tmp/requirements.lock
+          diff -u <(grep -v '^#' requirements.lock) <(grep -v '^#' /tmp/requirements.lock)
+
   test:
     name: python ${{ matrix.python-version }}
     runs-on: ubuntu-latest

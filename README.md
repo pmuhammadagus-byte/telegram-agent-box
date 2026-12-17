@@ -57,6 +57,7 @@ Bisa pakai OpenAI, Anthropic, atau endpoint OpenAI-compatible apa pun.
 
 - [Kenapa telegram-agent-box?](#kenapa-telegram-agent-box)
 - [Install satu baris](#install-satu-baris)
+- [Instalasi yang bisa diulang](#instalasi-yang-bisa-diulang-versi-terkunci)
 - [Mode asisten](#mode-asisten)
 - [Perintah bot](#perintah-bot)
 - [Pemilik bot & akses](#pemilik-bot--akses)
@@ -149,6 +150,47 @@ versi baru, dan perubahan lokal di `~/.tgagent/app` disimpan di `git stash`.
 Opsi installer (env): `TGAGENT_REF=<branch>` (default `main`),
 `TGAGENT_DIR=<folder>`, `TGAGENT_SHA256=<sha256>`, `TGAGENT_NO_SETUP=1`
 (lewati pertanyaan), `TGAGENT_SERVICE=1` (langsung pasang service).
+
+## Instalasi yang bisa diulang (versi terkunci)
+
+Rentang di `pyproject.toml` hanya bilang "versi sekian ke atas": tanpa kunci,
+dua instalasi di hari berbeda bisa mendapat kombinasi paket yang berbeda, dan
+tidak ada yang menguji kombinasi itu. Dulu ini berakhir dengan aiogram 3.33
+yang membuat `import aiogram` mati di Python 3.11.
+
+Repositori ini menyimpan dua berkas kunci:
+
+| Berkas | Isi | Dipakai oleh |
+|---|---|---|
+| `uv.lock` | seluruh pohon dependensi, versi persis + hash, semua platform | pengembangan & CI (`uv sync --frozen`) |
+| `requirements.lock` | bentuk `pip` dari `uv.lock` (versi persis + hash) | `install.sh` dan `pip install -r` |
+
+`install.sh` memasang dari `requirements.lock` kalau berkas itu ada, jadi bot di
+server memakai kombinasi paket yang sama dengan yang diuji. Semua dependensi
+juga kini punya **batas atas** (`<3.33`, `<3`, dan seterusnya) supaya versi
+mayor berikutnya tidak masuk sendiri lewat pemasangan tanpa kunci.
+
+Pemasangan manual yang terkunci:
+
+```bash
+git clone https://github.com/pmuhammadagus-byte/telegram-agent-box.git
+cd telegram-agent-box
+python3 -m venv .venv && . .venv/bin/activate
+pip install --no-deps -e .
+pip install -r requirements.lock
+```
+
+Menaikkan versi (denyut rutin):
+
+```bash
+pip install "uv>=0.9,<1"
+uv lock --upgrade                 # hitung ulang uv.lock
+uv export --format requirements-txt --no-emit-project --no-dev --output-file requirements.lock
+uv sync --frozen --extra dev && pytest -q   # buktikan dulu: 546 test hijau
+```
+
+CI menolak commit yang mengubah `pyproject.toml` tanpa memperbarui `uv.lock`
+dan `requirements.lock` (job "versi terkunci").
 
 ## Mode asisten
 
@@ -736,8 +778,10 @@ Atau langsung dari repo: `pip install "git+https://github.com/pmuhammadagus-byte
 git clone https://github.com/pmuhammadagus-byte/telegram-agent-box.git
 cd telegram-agent-box
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"
-pytest -q                 # 200+ test, tanpa API key
+pip install --no-deps -e . && pip install -r requirements.lock   # versi terkunci
+pip install -e ".[dev]"                                          # atau: versi terbaru
+pytest -q                 # 546 test + 10 skip, tanpa API key
+uv sync --frozen --extra dev && pytest -q   # uji ulang pakai versi terkunci
 pytest -q tests/test_scenarios.py   # kegagalan nyata 13 Des diputar ulang ke inti agent
 python -m build --wheel
 ```

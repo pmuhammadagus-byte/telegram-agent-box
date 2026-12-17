@@ -130,8 +130,20 @@ if [ ! -x "$DIR/.venv/bin/python" ] || ! "$DIR/.venv/bin/python" -c 'import sys'
   "$PY" -m venv "$DIR/.venv"
 fi
 retry 3 "$DIR/.venv/bin/pip" install -q --upgrade pip || warn "pip tidak bisa di-upgrade; lanjut"
-retry 3 "$DIR/.venv/bin/pip" install -q -e "$DIR" \
-  || die "gagal memasang dependensi (cek internet / ruang disk: df -h), lalu jalankan ulang perintah install"
+# Versi terkunci: requirements.lock diturunkan dari uv.lock, jadi mesin yang
+# berbeda memasang kombinasi paket yang sama (bukan "versi terbaru saat itu").
+# Tanpa berkas itu (checkout lama), kembali ke pemasangan biasa.
+if [ -f "$DIR/requirements.lock" ]; then
+  retry 3 "$DIR/.venv/bin/pip" install -q --no-deps -e "$DIR" \
+    || die "gagal memasang paket telegram-agent-box (cek ruang disk: df -h), lalu jalankan ulang perintah install"
+  say "pasang dependensi terkunci (requirements.lock)"
+  retry 3 "$DIR/.venv/bin/pip" install -q -r "$DIR/requirements.lock" \
+    || die "gagal memasang dependensi terkunci (cek internet / ruang disk: df -h), lalu jalankan ulang perintah install"
+else
+  warn "requirements.lock tidak ada di $DIR; memasang versi terbaru yang cocok rentang"
+  retry 3 "$DIR/.venv/bin/pip" install -q -e "$DIR" \
+    || die "gagal memasang dependensi (cek internet / ruang disk: df -h), lalu jalankan ulang perintah install"
+fi
 
 mkdir -p "$BIN"
 ln -sf "$DIR/.venv/bin/tgagent" "$BIN/tgagent"
