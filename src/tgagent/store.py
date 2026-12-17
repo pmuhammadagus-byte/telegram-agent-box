@@ -32,6 +32,9 @@ def _db():
 
     `with sqlite3.connect(...) as c` only wraps a transaction; it does not close
     the connection, so every call used to leave a file handle open until GC.
+
+    Satu-satunya helper koneksi untuk seluruh paket (dipakai memory.py dan
+    routines.py juga): jangan menambah `with _conn() as c` baru di modul lain.
     """
     c = _conn()
     try:
@@ -206,19 +209,19 @@ def _inflight_table(c: sqlite3.Connection) -> None:
 
 
 def inflight_begin(chat_id: int, text: str) -> None:
-    with _conn() as c:
+    with _db() as c:
         _inflight_table(c)
         c.execute("INSERT OR REPLACE INTO inflight(chat_id, text) VALUES(?,?)",
                   (chat_id, text[:2000]))
 
 
 def inflight_end(chat_id: int) -> None:
-    with _conn() as c:
+    with _db() as c:
         _inflight_table(c)
         c.execute("DELETE FROM inflight WHERE chat_id=?", (chat_id,))
 
 
 def inflight_all() -> list[tuple[int, str]]:
-    with _conn() as c:
+    with _db() as c:
         _inflight_table(c)
         return c.execute("SELECT chat_id, text FROM inflight ORDER BY ts").fetchall()

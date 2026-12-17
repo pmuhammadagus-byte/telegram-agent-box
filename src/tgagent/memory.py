@@ -15,14 +15,13 @@ MAX_FACT = 500
 RENDER_BUDGET = 3000
 
 
-def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(store.DB)
+def _table(c: sqlite3.Connection) -> None:
+    """Tabel memories; file-nya sama dengan store.db (lihat store._db)."""
     c.execute(
         "CREATE TABLE IF NOT EXISTS memories("
         " id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL,"
         " text TEXT NOT NULL, ts TEXT DEFAULT CURRENT_TIMESTAMP)"
     )
-    return c
 
 
 def add(uid: int, text: str) -> tuple[int, bool]:
@@ -30,7 +29,8 @@ def add(uid: int, text: str) -> tuple[int, bool]:
     text = " ".join(text.split())[:MAX_FACT]
     if not text:
         raise ValueError("fakta kosong")
-    with _conn() as c:
+    with store._db() as c:
+        _table(c)
         row = c.execute(
             "SELECT id FROM memories WHERE uid=? AND lower(text)=lower(?)", (uid, text)
         ).fetchone()
@@ -41,7 +41,8 @@ def add(uid: int, text: str) -> tuple[int, bool]:
 
 
 def items(uid: int) -> list[tuple[int, str]]:
-    with _conn() as c:
+    with store._db() as c:
+        _table(c)
         return c.execute(
             "SELECT id, text FROM memories WHERE uid=? ORDER BY id", (uid,)
         ).fetchall()
@@ -49,7 +50,8 @@ def items(uid: int) -> list[tuple[int, str]]:
 
 def delete(uid: int, mem_id: int) -> bool:
     """Only the owner of a memory can delete it."""
-    with _conn() as c:
+    with store._db() as c:
+        _table(c)
         cur = c.execute("DELETE FROM memories WHERE uid=? AND id=?", (uid, mem_id))
         return cur.rowcount > 0
 

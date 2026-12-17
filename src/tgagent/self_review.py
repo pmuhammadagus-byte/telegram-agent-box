@@ -37,7 +37,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from tgagent import memory, mcp, paths, policy
+from tgagent import memory, mcp, paths, policy, store
 
 logger = logging.getLogger(__name__)
 
@@ -240,10 +240,10 @@ def _norm_memory(text: str) -> str:
 def _memory_dupes() -> list[tuple[int, int]]:
     """(uid, id) memori yang setelah normalisasi duplikat (yang lebih lama dipertahankan)."""
     dupes = []
-    with memory._conn() as c:
-        c.execute("CREATE TABLE IF NOT EXISTS memories("
-                  " id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL,"
-                  " text TEXT NOT NULL, ts TEXT DEFAULT CURRENT_TIMESTAMP)")
+    # Helper koneksi bersama (store._db): `with memory._conn()` dulu hanya
+    # menutup transaksi, jadi koneksi ke store.db dibiarkan terbuka.
+    with store._db() as c:
+        memory._table(c)
         rows = c.execute("SELECT uid, id, text FROM memories ORDER BY id").fetchall()
     seen: set[tuple[int, str]] = set()
     for uid, mid, text in rows:

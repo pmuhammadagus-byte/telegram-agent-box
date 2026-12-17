@@ -43,15 +43,14 @@ class Routine:
     next_run: float
 
 
-def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(store.DB)
+def _table(c: sqlite3.Connection) -> None:
+    """Tabel routines; file-nya sama dengan store.db (lihat store._db)."""
     c.execute(
         "CREATE TABLE IF NOT EXISTS routines("
         " id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL,"
         " uid INTEGER NOT NULL, prompt TEXT NOT NULL, kind TEXT NOT NULL,"
         " spec TEXT NOT NULL, next_run REAL NOT NULL, active INTEGER DEFAULT 1)"
     )
-    return c
 
 
 def _next_daily(hhmm: str, now: float, tz: ZoneInfo) -> float:
@@ -105,7 +104,8 @@ def add(chat_id: int, uid: int, prompt: str, when: str, tz: ZoneInfo,
         raise ValueError("isi tugas routine kosong")
     now = time.time() if now is None else now
     kind, spec, first = parse_when(when, now, tz)
-    with _conn() as c:
+    with store._db() as c:
+        _table(c)
         n = c.execute(
             "SELECT COUNT(*) FROM routines WHERE chat_id=? AND active=1", (chat_id,)
         ).fetchone()[0]
@@ -123,7 +123,8 @@ def _row(r) -> Routine:
 
 
 def active(chat_id: int) -> list[Routine]:
-    with _conn() as c:
+    with store._db() as c:
+        _table(c)
         rows = c.execute(
             "SELECT id, chat_id, uid, prompt, kind, spec, next_run FROM routines"
             " WHERE chat_id=? AND active=1 ORDER BY next_run",
@@ -133,7 +134,8 @@ def active(chat_id: int) -> list[Routine]:
 
 
 def delete(chat_id: int, routine_id: int) -> bool:
-    with _conn() as c:
+    with store._db() as c:
+        _table(c)
         cur = c.execute(
             "UPDATE routines SET active=0 WHERE chat_id=? AND id=? AND active=1",
             (chat_id, routine_id),
@@ -142,7 +144,8 @@ def delete(chat_id: int, routine_id: int) -> bool:
 
 
 def due(now: float) -> list[Routine]:
-    with _conn() as c:
+    with store._db() as c:
+        _table(c)
         rows = c.execute(
             "SELECT id, chat_id, uid, prompt, kind, spec, next_run FROM routines"
             " WHERE active=1 AND next_run<=? ORDER BY next_run",
@@ -153,7 +156,8 @@ def due(now: float) -> list[Routine]:
 
 def advance(r: Routine, now: float, tz: ZoneInfo) -> None:
     """Schedule the next run (missed runs are skipped, not replayed) or retire it."""
-    with _conn() as c:
+    with store._db() as c:
+        _table(c)
         if r.kind == "once":
             c.execute("UPDATE routines SET active=0 WHERE id=?", (r.id,))
             return
