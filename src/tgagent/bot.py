@@ -93,15 +93,35 @@ def startup_warnings(s) -> list[str]:
     return []
 
 
-async def _progress_after(chat_id: int, send, delay_s: float = 60, every_s: float = 150,
-                          max_notes: int = 3) -> None:
+def _elapsed_text(seconds: int) -> str:
+    """Durasi dalam bahasa manusia ("2 menit 10 detik")."""
+    if seconds < 60:
+        return f"{seconds} detik"
+    minutes, rest = divmod(seconds, 60)
+    return f"{minutes} menit {rest} detik" if rest else f"{minutes} menit"
+
+
+async def _progress_after(chat_id: int, send, delay_s: float = 20, every_s: float = 60,
+                          max_notes: int = 9, slow_after: int = 4,
+                          slow_every_s: float = 150) -> None:
     """Honest progress on long runs, naming the steps actually taken, so a slow
-    turn never looks like a dead bot (the 5-minute silence from the 13 Dec test)."""
+    turn never looks like a dead bot (the 5-minute silence from the 13 Dec test).
+
+    Irama 17 Des: catatan pertama 20 detik setelah turn mulai (dulu 60 detik —
+    dari log 17 Des satu panggilan model saja bisa 49 detik, jadi menit pertama
+    lewat tanpa kabar), lalu tiap 60 detik untuk `slow_after` catatan, lalu tiap
+    `slow_every_s` sampai turn selesai. Tiap catatan membawa 'sudah <durasi>',
+    supaya pemilik bisa membedakan 'model gratis ini lambat' dari 'bot
+    menggantung'. `max_notes` cukup untuk menutupi WORST_CASE_S: versi lama
+    berhenti di 3 catatan, sisanya senyap sampai 15 menit."""
     from tgagent.agent import WORST_CASE_S
 
+    start = time.monotonic()
     await asyncio.sleep(delay_s)
     shown = 0
-    for _ in range(max_notes):
+    for i in range(max_notes):
+        elapsed = int(time.monotonic() - start)
+        stamp = f" (sudah {_elapsed_text(elapsed)})" if elapsed >= 10 else ""
         turn = runtime.current.get()
         steps = list(turn.steps) if turn else []
         new = steps[shown:]
@@ -114,13 +134,13 @@ async def _progress_after(chat_id: int, send, delay_s: float = 60, every_s: floa
                 # berupa kalimat, dan scrub jaga-jaga kalau datanya mentah.
                 note = humanize.scrub(
                     "Masih saya kerjakan, langkah terakhir: " + humanize.steps_text(new))
-                await send(note)
             else:
-                await send("Masih dikerjakan, model sedang berpikir/lambat. Batas satu pesan "
-                           f"{WORST_CASE_S // 60} menit; lewat itu saya laporkan yang sudah selesai.")
+                note = ("Masih dikerjakan, model sedang berpikir/lambat. Batas satu pesan "
+                        f"{WORST_CASE_S // 60} menit; lewat itu saya laporkan yang sudah selesai.")
+            await send(note + stamp)
         except Exception:
             pass
-        await asyncio.sleep(every_s)
+        await asyncio.sleep(every_s if i + 1 < slow_after else slow_every_s)
 
 
 async def _keep_typing(chat_id: int) -> None:
@@ -466,7 +486,17 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
     The turn is marked in-flight until its reply is out, so a crash or restart
     in the middle is reported to the chat on the next start instead of the
     message vanishing. Any error becomes a short reply, never silence."""
-    async with _chat_lock(chat_id):
+    lock = _chat_lock(chat_id)
+    if lock.locked():
+        # 17 Des: pesan kedua menunggu giliran tanpa satu pun balasan masuk
+        # (log aiogram: update 62,9 s untuk pekerjaan 18,0 s = ~45 s senyap).
+        # Katakan sekali apa yang sedang terjadi, sebelum kuncinya didapat.
+        try:
+            await send("Pesan sebelumnya masih saya kerjakan, jadi pesan ini saya proses "
+                       "setelah itu selesai (biasanya di bawah satu menit).")
+        except Exception:
+            pass
+    async with lock:
         try:
             store.inflight_begin(chat_id, text)
             await _run_turn(chat_id, user_id, text, send, images)

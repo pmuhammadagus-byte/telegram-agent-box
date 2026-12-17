@@ -152,7 +152,11 @@ SKILL TERPASANG (skill_read nama sebelum mengerjakan yang cocok):
 AGENT_TIMEOUT_S = 600
 REQUEST_TIMEOUT_S = 150
 # When the model hangs before doing anything, one retry with a short history.
-RETRY_TIMEOUT_S = AGENT_TIMEOUT_S // 2
+# Recovery rung when the model hangs before doing anything (17 Des: that
+# rung burned 5 extra minutes on top of the 10 it already had, and the turn
+# often ended with no answer at all). 150s keeps the worst case at 12,5
+# minutes instead of 15, and the owner hears the truth sooner.
+RETRY_TIMEOUT_S = 150
 WORST_CASE_S = AGENT_TIMEOUT_S + RETRY_TIMEOUT_S
 # How often a reply that fails verification goes back to the model.
 MAX_VERIFY_RETRIES = 2
