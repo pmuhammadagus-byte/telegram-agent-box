@@ -173,3 +173,25 @@ async def test_timeout_reply_lists_human_steps():
     out = agent._timeout_reply(calls)
     assert "melihat isi folder shop" in out and "menjalankan perintah di sandbox" in out
     assert not _has_tool_name(out)
+
+
+def test_scrub_keeps_real_file_paths_as_evidence():
+    """Audit 2026-12-18: begitu ada nama tool yang disensor, scrub ikut
+    menghapus semua path mirip endpoint, termasuk path berkas absolut yang justru
+    dipakai sebagai bukti."""
+    from tgagent import humanize
+
+    text = (
+        "Sudah saya ubah read_file: /home/agus/proyek/app.py dan laporan di "
+        "/home/agus/proyek/data.json"
+    )
+    out = humanize.scrub(text)
+    assert "/home/agus/proyek/app.py" in out
+    assert "/home/agus/proyek/data.json" in out
+
+
+def test_scrub_still_drops_api_endpoints():
+    from tgagent import humanize
+
+    out = humanize.scrub("Saya panggil read_file lalu /repos/owner/repo/pages")
+    assert "/repos/owner/repo/pages" not in out

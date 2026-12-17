@@ -251,6 +251,48 @@ def _strip_names(text: str, keep: str = "") -> str:
 # Path berkas relatif (src/tgagent/bot.py) sengaja dibiarkan: itu berguna.
 _API_PATH = re.compile(r"(?<![\w/])/[A-Za-z][\w.\-]*(?:/[\w.\-]+)+/?")
 
+# Path absolut di mesin pemilik adalah BUKTI yang dia minta ("sebut path-nya"),
+# jadi tidak boleh ikut dibuang bersama endpoint API. Dulu scrub menghapus semua
+# pola mirip path, termasuk /home/.../app.py, setiap kali ada nama tool yang
+# perlu disensor.
+_FS_ROOTS = (
+    "/home",
+    "/usr",
+    "/etc",
+    "/var",
+    "/tmp",
+    "/opt",
+    "/srv",
+    "/root",
+    "/data",
+    "/mnt",
+    "/media",
+    "/sbin",
+    "/bin",
+    "/lib",
+    "/boot",
+    "/proc",
+    "/dev",
+    "/run",
+    "/snap",
+)
+_FILE_EXT = re.compile(
+    r"\.(py|js|ts|tsx|jsx|json|md|txt|ya?ml|toml|cfg|ini|html|css|sh|db|log|pdf|csv|xlsx?)$",
+    re.IGNORECASE,
+)
+
+
+def _drop_api_paths(text: str) -> str:
+    """Buang endpoint API, sisakan path berkas nyata."""
+
+    def repl(m: re.Match) -> str:
+        path = m.group(0)
+        if path.startswith(_FS_ROOTS) or _FILE_EXT.search(path.rstrip("/")):
+            return path
+        return ""
+
+    return _API_PATH.sub(repl, text)
+
 
 def scrub(text: str, prompt: str = "") -> str:
     """Bersihkan teks sebelum dikirim ke chat.
@@ -279,7 +321,7 @@ def scrub(text: str, prompt: str = "") -> str:
     text = _strip_names(text, prompt)
     if changed or text != before:
         # Nama tool sudah dibuang: sisa argumen/endpoint mentahnya ikut dibuang.
-        text = _API_PATH.sub("", text)
+        text = _drop_api_paths(text)
         text = re.sub(r"[ \t]+([,;.])", r"\1", text)
         text = text.replace(" :", ":")
     return text
