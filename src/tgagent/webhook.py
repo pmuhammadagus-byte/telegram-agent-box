@@ -68,13 +68,41 @@ def publish_port(port: int, run=subprocess.run) -> str:
     return url.rstrip("/")
 
 
+def port_from(argv: list[str]) -> int:
+    """Port webhook dari --port atau WEBHOOK_PORT, dengan pesan yang jelas.
+
+    `tgagent webhook --port` tanpa nilai dulu langsung `IndexError: list index
+    out of range` (argv.index("--port") + 1), dan WEBHOOK_PORT yang bukan angka
+    meledak dengan ValueError. Sekarang keduanya jadi pesan + exit 2.
+    """
+    raw = None
+    if "--port" in argv:
+        i = argv.index("--port")
+        raw = argv[i + 1] if i + 1 < len(argv) else ""
+        if not raw or raw.startswith("-"):
+            raise ValueError("--port butuh nomor, mis. tgagent webhook --port 8080")
+    else:
+        raw = os.getenv("WEBHOOK_PORT", "").strip()
+    if not raw:
+        return 8080
+    try:
+        port = int(raw)
+    except ValueError:
+        raise ValueError(f"port harus angka, bukan {raw!r}") from None
+    if not 1 <= port <= 65535:
+        raise ValueError(f"port di luar rentang 1-65535: {port}")
+    return port
+
+
 def setup_webhook(argv: list[str], out=print, run=subprocess.run) -> int:
     """tgagent webhook [URL|off] [--port N]"""
     from tgagent import mcp
 
-    port = int(os.getenv("WEBHOOK_PORT", "8080") or 8080)
-    if "--port" in argv:
-        port = int(argv[argv.index("--port") + 1])
+    try:
+        port = port_from(argv)
+    except ValueError as e:
+        out(f"{e}\nPakai: tgagent webhook [URL|off] [--port 8080]")
+        return 2
     args = [a for i, a in enumerate(argv) if a != "--port" and (i == 0 or argv[i - 1] != "--port")]
     if args and args[0] == "off":
         mcp.unset_env("WEBHOOK_URL")
@@ -107,6 +135,17 @@ def setup_webhook(argv: list[str], out=print, run=subprocess.run) -> int:
 
 # ---- run: webhook server ----------------------------------------------------
 
+def bind_host() -> str:
+    """Alamat yang didengarkan server webhook; default 127.0.0.1.
+
+    Dulu `0.0.0.0`, jadi /telegram dan halaman health terbuka ke seluruh
+    jaringan mesin itu. Penerbit port InstaBox meneruskan dari dalam mesin, jadi
+    loopback sudah cukup. Isi WEBHOOK_HOST di .env hanya kalau penerus port-nya
+    memang perlu alamat lain.
+    """
+    return os.getenv("WEBHOOK_HOST", "").strip() or "127.0.0.1"
+
+
 async def serve(dp, bot, settings, stop: asyncio.Event) -> None:
     from aiohttp import web
     from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
@@ -125,12 +164,13 @@ async def serve(dp, bot, settings, stop: asyncio.Event) -> None:
     runner = web.AppRunner(app)
     await runner.setup()
     try:
-        site = web.TCPSite(runner, "0.0.0.0", settings.WEBHOOK_PORT)
+        host = bind_host()
+        site = web.TCPSite(runner, host, settings.WEBHOOK_PORT)
         await site.start()
         await bot.set_webhook(url, secret_token=settings.WEBHOOK_SECRET,
                               allowed_updates=dp.resolve_used_update_types(),
                               drop_pending_updates=False)
-        logger.info("webhook mode: %s -> port %s", url, settings.WEBHOOK_PORT)
+        logger.info("webhook mode: %s -> %s:%s", url, host, settings.WEBHOOK_PORT)
         await stop.wait()
     finally:
         # Keep the webhook registered: while the bot restarts Telegram queues

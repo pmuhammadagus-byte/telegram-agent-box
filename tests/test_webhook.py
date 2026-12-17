@@ -136,3 +136,93 @@ async def test_serve_delivers_update_and_rejects_bad_secret():
     stop.set()
     await task
     await bot.session.close()
+
+
+# ---- temuan audit R-7: --port tanpa nilai, dan jangan dengar di 0.0.0.0 ----
+
+def test_port_flag_needs_a_number(monkeypatch):
+    """`tgagent webhook --port` dulu IndexError, bukan pesan yang bisa dibaca."""
+    monkeypatch.delenv("WEBHOOK_PORT", raising=False)
+    out = []
+    assert webhook.setup_webhook(["--port"], out=out.append) == 2
+    assert "--port butuh nomor" in out[-1]
+    out = []
+    assert webhook.setup_webhook(["--port", "abc"], out=out.append) == 2
+    assert "angka" in out[-1]
+    out = []
+    assert webhook.setup_webhook(["--port", "70000"], out=out.append) == 2
+    assert "1-65535" in out[-1]
+
+
+def test_port_from_flag_and_env(monkeypatch):
+    monkeypatch.delenv("WEBHOOK_PORT", raising=False)
+    assert webhook.port_from([]) == 8080
+    assert webhook.port_from(["--port", "9001"]) == 9001
+    monkeypatch.setenv("WEBHOOK_PORT", "7000")
+    assert webhook.port_from([]) == 7000
+    monkeypatch.setenv("WEBHOOK_PORT", "bukan-angka")
+    with pytest.raises(ValueError):
+        webhook.port_from([])
+
+
+def test_setup_uses_the_given_port(monkeypatch):
+    saved = {}
+    monkeypatch.setattr("tgagent.mcp.set_env", lambda k, v: saved.__setitem__(k, v))
+    monkeypatch.setenv("WEBHOOK_SECRET", "s" * 32)
+    monkeypatch.delenv("WEBHOOK_PORT", raising=False)
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        return types.SimpleNamespace(returncode=0, stdout='{"url": "https://x.instabox.app"}', stderr="")
+
+    out = []
+    assert webhook.setup_webhook(["--port", "9001"], out=out.append, run=run) == 0
+    assert calls[0][:3] == ["instabox-port", "publish", "9001"]
+    assert saved["WEBHOOK_PORT"] == "9001"
+
+
+def test_bind_host_defaults_to_loopback(monkeypatch):
+    monkeypatch.delenv("WEBHOOK_HOST", raising=False)
+    assert webhook.bind_host() == "127.0.0.1"
+    monkeypatch.setenv("WEBHOOK_HOST", "  ")
+    assert webhook.bind_host() == "127.0.0.1"
+    monkeypatch.setenv("WEBHOOK_HOST", "0.0.0.0")
+    assert webhook.bind_host() == "0.0.0.0"
+
+
+async def test_serve_listens_on_loopback(monkeypatch):
+    """Port webhook jangan terbuka ke seluruh jaringan mesin tanpa diminta."""
+    import aiohttp.web as web_mod
+    from aiogram import Bot, Dispatcher
+
+    bound = {}
+    real = web_mod.TCPSite
+
+    def spy(runner, host, port, *a, **kw):
+        bound["host"] = host
+        return real(runner, host, port, *a, **kw)
+
+    monkeypatch.setattr(web_mod, "TCPSite", spy)
+    monkeypatch.delenv("WEBHOOK_HOST", raising=False)
+
+    dp = Dispatcher()
+    bot = Bot("123456:ABCdef")
+
+    async def set_webhook(url, **kw):
+        return True
+
+    bot.set_webhook = set_webhook
+    port = _free_port()
+    s = types.SimpleNamespace(WEBHOOK_URL="https://8080-x.instabox.app",
+                              WEBHOOK_SECRET="s" * 32, WEBHOOK_PORT=port)
+    stop = asyncio.Event()
+    task = asyncio.create_task(webhook.serve(dp, bot, s, stop))
+    for _ in range(50):
+        await asyncio.sleep(0.02)
+        if bound:
+            break
+    stop.set()
+    await task
+    await bot.session.close()
+    assert bound.get("host") == "127.0.0.1"
