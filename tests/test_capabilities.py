@@ -4,6 +4,7 @@ Yang diuji di sini bukan cuma "berfungsi", tapi juga sifatnya: tidak mengubah
 apa pun, tidak membocorkan rahasia, dan tetap berguna saat sebagian lingkungan
 tidak bisa dibaca (bwrap tidak ada, mcp.json rusak, /proc tidak ada).
 """
+
 import asyncio
 import json
 import shlex
@@ -27,6 +28,7 @@ HAVE_GIT = bool(shutil.which("git"))
 
 # ---- git_log -----------------------------------------------------------------
 
+
 async def test_git_log_quotes_the_path_and_clamps_count(monkeypatch, tmp_path):
     monkeypatch.setattr(policy, "ROOT", tmp_path.resolve())
     (tmp_path / "my project").mkdir()
@@ -41,7 +43,7 @@ async def test_git_log_quotes_the_path_and_clamps_count(monkeypatch, tmp_path):
     await tools.git_log(path="my project", count=0)
     quoted = shlex.quote(str(tmp_path.resolve() / "my project"))
     assert quoted in seen[0] and "-n 50" in seen[0]
-    assert "-n 1" in seen[1]          # count 0 tidak jadi "git log -n 0"
+    assert "-n 1" in seen[1]  # count 0 tidak jadi "git log -n 0"
     assert all(cmd.startswith(f"git -C {quoted} log") for cmd in seen)
 
 
@@ -55,9 +57,13 @@ async def test_git_log_rejects_paths_outside_the_sandbox(monkeypatch, tmp_path):
 def test_git_log_shows_real_history(tmp_path, monkeypatch):
     repo = tmp_path / "r"
     repo.mkdir()
-    env = {"GIT_AUTHOR_NAME": "Agus", "GIT_AUTHOR_EMAIL": "a@b.c",
-           "GIT_COMMITTER_NAME": "Agus", "GIT_COMMITTER_EMAIL": "a@b.c",
-           "PATH": "/usr/bin:/bin"}
+    env = {
+        "GIT_AUTHOR_NAME": "Agus",
+        "GIT_AUTHOR_EMAIL": "a@b.c",
+        "GIT_COMMITTER_NAME": "Agus",
+        "GIT_COMMITTER_EMAIL": "a@b.c",
+        "PATH": "/usr/bin:/bin",
+    }
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True, env=env)
     (repo / "a.txt").write_text("x")
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True, env=env)
@@ -70,11 +76,12 @@ def test_git_log_shows_real_history(tmp_path, monkeypatch):
 
 # ---- system_status -----------------------------------------------------------
 
+
 async def test_system_status_is_read_only_and_keeps_secrets_out(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-rahasia-jangan-bocor")
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "999:rahasia-telegram")
     mcp.add("gh", "https://gh.example.com/mcp", "token-mcp-rahasia")
-    before = (policy.AUDIT.read_text() if Path(policy.AUDIT).exists() else "")
+    before = policy.AUDIT.read_text() if Path(policy.AUDIT).exists() else ""
     out = await system_status()
     assert "sk-rahasia-jangan-bocor" not in out
     assert "rahasia-telegram" not in out and "token-mcp-rahasia" not in out
@@ -89,6 +96,7 @@ async def test_system_status_is_read_only_and_keeps_secrets_out(monkeypatch):
 async def test_system_status_survives_broken_parts(monkeypatch, tmp_path):
     """Sebagian lingkungan tidak bisa dibaca: statusnya tetap keluar, dengan
     keterangan jujur, bukan exception."""
+
     def boom():
         raise RuntimeError("mcp.json rusak")
 
@@ -124,13 +132,14 @@ async def test_self_review_state_is_shown(monkeypatch):
 
 # ---- tool baru benar-benar terpasang & bahasanya manusia ----------------------
 
+
 def test_new_tools_are_registered_and_documented():
     names = {t.__name__ for t in tools.ALL}
     assert {"git_log", "system_status"} <= names
     for t in tools.ALL:
         if t.__name__ in ("git_log", "system_status"):
             doc = (t.__doc__ or "").lower()
-            assert "hanya-baca" in doc, t.__name__      # sifatnya jelas di deskripsi
+            assert "hanya-baca" in doc, t.__name__  # sifatnya jelas di deskripsi
 
 
 def test_new_tools_have_human_progress_phrases():

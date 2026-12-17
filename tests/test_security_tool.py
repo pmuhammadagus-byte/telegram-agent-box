@@ -1,4 +1,5 @@
 """python_security tool: bandit-lite AST scan, never executes code."""
+
 import asyncio
 import os
 import textwrap
@@ -7,7 +8,7 @@ import pytest
 
 from tgagent import tools
 
-VULN = textwrap.dedent('''
+VULN = textwrap.dedent("""
     import os
     import pickle
     x = pickle.loads(data)
@@ -15,12 +16,12 @@ VULN = textwrap.dedent('''
     secret_key = "hunter2"
     y = eval(code)
     z = input()
-''')
+""")
 
-CLEAN = textwrap.dedent('''
+CLEAN = textwrap.dedent("""
     def add(a: int, b: int) -> int:
         return a + b
-''')
+""")
 
 
 @pytest.fixture
@@ -28,12 +29,14 @@ def scan(tmp_path, monkeypatch):
     # tool resolves paths against SANDBOX_ROOT; point it at the temp dir
     monkeypatch.setenv("SANDBOX_ROOT", str(tmp_path))
     import tgagent.policy as policy
+
     monkeypatch.setattr(policy, "ROOT", tmp_path.resolve())
 
     async def _run(src: str, name: str = "sample.py") -> str:
         f = tmp_path / name
         f.write_text(src)
         return await tools.python_security(path=name)
+
     return _run
 
 

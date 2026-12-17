@@ -6,7 +6,6 @@ from dotenv import load_dotenv
 from tgagent.paths import ENV
 
 
-
 def _harden_env(path: Path = ENV) -> None:
     """.env holds every key; whoever wrote it (wizard, TUI, an editor) may have
     left it group/world-readable. Tighten to 600 on every start."""
@@ -119,7 +118,8 @@ class Settings:
             logging.getLogger("tgagent.config").warning(
                 "ALLOWED_USER_IDS berisi nilai yang bukan angka ID Telegram: %s. "
                 "Yang tidak terbaca diabaikan; perbaiki di ~/.tgagent/.env.",
-                ", ".join(self._bad_ids))
+                ", ".join(self._bad_ids),
+            )
         self.FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "").strip()
         self.AUTH_CODE = os.getenv("AUTH_CODE", "")
         self.GITHUB_USER = os.getenv("GITHUB_USER", "pmuhammadagus-byte")
@@ -142,7 +142,9 @@ class Settings:
         # yang sama berulang (TOOL_REPEAT_LIMIT) / total (TOOL_CALL_LIMIT,
         # 0 = tanpa batas). Lihat tgagent.loopguard.
         self.REQUEST_LIMIT = int_setting("REQUEST_LIMIT", DEFAULT_REQUEST_LIMIT, minimum=5)
-        self.TOOL_REPEAT_LIMIT = int_setting("TOOL_REPEAT_LIMIT", DEFAULT_TOOL_REPEAT_LIMIT, minimum=2)
+        self.TOOL_REPEAT_LIMIT = int_setting(
+            "TOOL_REPEAT_LIMIT", DEFAULT_TOOL_REPEAT_LIMIT, minimum=2
+        )
         self.TOOL_CALL_LIMIT = int_setting("TOOL_CALL_LIMIT", DEFAULT_TOOL_CALL_LIMIT, minimum=0)
         # Webhook mode (tgagent webhook): Telegram's delivery wakes a paused
         # InstaBox machine; polling cannot. Empty URL = polling as before.
@@ -166,7 +168,8 @@ class Settings:
             raise ValueError(
                 f"ALLOWED_USER_IDS berisi yang bukan ID angka: {', '.join(self._bad_ids)}. "
                 "Isi angka ID Telegram dipisah koma (cek di @userinfobot), mis. 6206096363. "
-                "Perbaiki di ~/.tgagent/.env")
+                "Perbaiki di ~/.tgagent/.env"
+            )
         for name in filter(None, (self.MODEL, self.FALLBACK_MODEL)):
             self._check_model(name)
         if self.WEBHOOK_URL and not self.WEBHOOK_URL.startswith("https://"):
@@ -197,7 +200,9 @@ class Settings:
 
             logging.getLogger("tgagent.config").warning(
                 "TIMEZONE '%s' tidak dikenal — pakai Asia/Jakarta supaya bot tetap "
-                "jalan. Perbaiki nilainya di ~/.tgagent/.env.", self.TIMEZONE)
+                "jalan. Perbaiki nilainya di ~/.tgagent/.env.",
+                self.TIMEZONE,
+            )
             self.TIMEZONE = "Asia/Jakarta"
         return self
 
@@ -207,8 +212,10 @@ class Settings:
         var = "FALLBACK_MODEL" if name == self.FALLBACK_MODEL and name != self.MODEL else "MODEL"
         provider, sep, model = name.partition(":")
         if not sep or not provider or not model:
-            raise ValueError(f"{var}='{name}' harus berformat provider:nama, mis. "
-                             "openai:gpt-4o atau anthropic:claude-sonnet-4-5")
+            raise ValueError(
+                f"{var}='{name}' harus berformat provider:nama, mis. "
+                "openai:gpt-4o atau anthropic:claude-sonnet-4-5"
+            )
         if provider == "anthropic" and not self.ANTHROPIC_API_KEY:
             raise ValueError(f"{var}={name} butuh ANTHROPIC_API_KEY (jalankan: tgagent setup)")
         if provider == "openai" and not (self.OPENAI_API_KEY or self.OPENAI_BASE_URL):

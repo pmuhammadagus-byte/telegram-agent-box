@@ -6,6 +6,7 @@ routines.py dan self_review.py dulu masing-masing punya `_conn()` sendiri
 dengan pola itu. Tes ini mengunci bahwa mereka memakai store._db() sehingga
 setiap koneksi benar-benar ditutup, dan tidak ada helper duplikat yang kembali.
 """
+
 import sqlite3
 from zoneinfo import ZoneInfo
 
@@ -58,7 +59,7 @@ def test_memory_connections_are_closed(tracked):
     assert memory.items(1) == [(mem_id, "suka kopi tubruk")]
     assert memory.render(1) == f"[{mem_id}] suka kopi tubruk"
     assert memory.delete(1, mem_id) is True
-    assert len(tracked) == 4          # add, items, items (lewat render), delete
+    assert len(tracked) == 4  # add, items, items (lewat render), delete
     _all_closed(tracked)
     assert memory.items(1) == []
 
@@ -75,10 +76,10 @@ def test_routines_connections_are_closed(tracked):
 
 def test_self_review_memory_dupes_closes_connection(tracked):
     memory.add(1, "kopi tubruk")
-    memory.add(1, "Kopi, tubruk!")    # beda tanda baca -> lolos dedupe add
+    memory.add(1, "Kopi, tubruk!")  # beda tanda baca -> lolos dedupe add
     dupes = self_review._memory_dupes()
     _all_closed(tracked)
-    assert dupes == [(1, 2)]          # yang lama dipertahankan
+    assert dupes == [(1, 2)]  # yang lama dipertahankan
 
 
 @pytest.mark.parametrize("mod", [memory, routines])

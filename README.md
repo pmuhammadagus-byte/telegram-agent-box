@@ -798,13 +798,19 @@ pip install -e ".[dev]"                                          # atau: versi t
 pytest -q                 # 563 test + 10 skip, tanpa API key
 uv sync --frozen --extra dev && pytest -q   # uji ulang pakai versi terkunci
 pytest -q tests/test_scenarios.py   # kegagalan nyata 13 Des diputar ulang ke inti agent
+ruff format .                        # gaya kode: 100 kolom, satu format untuk semua berkas
 python -m build --wheel
 ```
+
+Gaya kode dipegang `ruff format` (lebar 100 kolom, diatur di `pyproject.toml`);
+CI menjalankan `ruff format --check .` di job **gaya kode**, jadi berkas yang
+menyimpang ketahuan sebelum masuk `main`.
 
 Struktur `src/tgagent/`: `bot.py` (handler Telegram + scheduler), `agent.py`
 (inti agent: prompt, konteks, giliran, batas waktu), `verify.py` (cek jawaban terhadap
 tool-call), `transcript.py` (riwayat lengkap per chat), `tools.py` + `assistant_tools.py` + `viktor_tools.py` (tool),
 `memory.py`, `skills.py`, `routines.py`, `store.py` (SQLite), `mcp.py` (konektor MCP),
+`loopguard.py` (pagar anti-loop panggilan tool + batas giliran),
 `self_review.py` (self-review: periksa kelemahan, tingkatkan aman, daur ulang),
 `setup_wizard.py` (`tgagent setup|service`), `tui.py`.
 

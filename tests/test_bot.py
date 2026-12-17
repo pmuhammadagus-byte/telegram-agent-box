@@ -11,7 +11,9 @@ import tgagent.bot as bot_mod
 def _owner(monkeypatch):
     """Handlers assume an owner exists; individual tests override as needed."""
     monkeypatch.setattr(store, "get_owner", lambda: 1)
-    monkeypatch.setattr(bot_mod, "settings", SimpleNamespace(ALLOWED_USER_IDS={1}, SANDBOX_ROOT="/tmp"))
+    monkeypatch.setattr(
+        bot_mod, "settings", SimpleNamespace(ALLOWED_USER_IDS={1}, SANDBOX_ROOT="/tmp")
+    )
     monkeypatch.setattr(bot_mod, "bot", SimpleNamespace())
 
 
@@ -85,9 +87,7 @@ async def test_reply_strips_markdown(monkeypatch):
     """Telegram renders no markdown; backticks/stars/headers must go."""
     m = MagicMock()
     m.answer = AsyncMock()
-    await bot_mod._reply(
-        m, "# Judul\n`kode` dan **tebal**\n- item satu\n- item dua"
-    )
+    await bot_mod._reply(m, "# Judul\n`kode` dan **tebal**\n- item satu\n- item dua")
     out = m.answer.await_args.args[0]
     assert "`" not in out
     assert "**" not in out
@@ -328,6 +328,7 @@ async def test_run_routine_posts_result(monkeypatch):
 
 
 # ---- temuan audit R-3: /start & /help tidak boleh bocorkan path sandbox ----
+
 
 async def test_help_hides_the_workspace_from_strangers(monkeypatch):
     """Orang lain tidak perlu tahu folder kerja, ~/.tgagent, atau daftar tool.

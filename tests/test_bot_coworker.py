@@ -5,6 +5,7 @@ chat: the terminal is the only official writer of ~/.tgagent/mcp.json.
 Skill install/hapus subcommands are removed from the /skills handler: chat
 cannot mutate skills, only `tgagent skill ...` in the terminal can.
 """
+
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -20,7 +21,9 @@ from tgagent import paths
 @pytest.fixture(autouse=True)
 def _env(monkeypatch, tmp_path):
     monkeypatch.setattr(store, "get_owner", lambda: 1)
-    monkeypatch.setattr(bot_mod, "settings", SimpleNamespace(ALLOWED_USER_IDS={1}, SANDBOX_ROOT=str(tmp_path)))
+    monkeypatch.setattr(
+        bot_mod, "settings", SimpleNamespace(ALLOWED_USER_IDS={1}, SANDBOX_ROOT=str(tmp_path))
+    )
     monkeypatch.setattr(mcp, "MCP_CONFIG", tmp_path / "mcp.json")
     monkeypatch.setattr(paths, "ENV", tmp_path / ".env")
     monkeypatch.setattr(store, "history", lambda cid: [])
@@ -53,7 +56,7 @@ async def test_mcp_add_is_rejected_and_points_to_terminal(monkeypatch):
 async def test_mcp_add_with_token_pasted_is_deleted_and_rejected(tmp_path):
     m = msg("/mcp add notion https://mcp.notion.com/mcp sekret-123")
     await bot_mod.cmd_mcp(m)
-    m.delete.assert_awaited_once()          # token di chat dihapus dari riwayat
+    m.delete.assert_awaited_once()  # token di chat dihapus dari riwayat
     reply = m.answer.await_args.args[0]
     assert "hanya lewat terminal" in reply and "bocor" in reply
     assert mcp.servers() == {}
@@ -66,7 +69,7 @@ async def test_mcp_hapus_is_rejected_and_config_untouched():
     d = msg("/mcp hapus gh")
     await bot_mod.cmd_mcp(d)
     assert "hanya lewat terminal" in d.answer.await_args.args[0]
-    assert "gh" in mcp.servers()            # konektor tetap ada
+    assert "gh" in mcp.servers()  # konektor tetap ada
 
 
 async def test_mcp_list_and_test_still_work(monkeypatch):
@@ -82,9 +85,19 @@ async def test_mcp_list_and_test_still_work(monkeypatch):
 
 async def test_manual_terminal_config_is_loaded(tmp_path, monkeypatch):
     """Config diedit manual di terminal langsung terlihat di chat, tanpa /mcp add."""
-    (tmp_path / "mcp.json").write_text(json.dumps({"mcpServers": {
-        "notion": {"type": "http", "url": "https://mcp.notion.com/mcp",
-                   "headers": {"Authorization": "Bearer ${MCP_NOTION_TOKEN}"}}}}))
+    (tmp_path / "mcp.json").write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "notion": {
+                        "type": "http",
+                        "url": "https://mcp.notion.com/mcp",
+                        "headers": {"Authorization": "Bearer ${MCP_NOTION_TOKEN}"},
+                    }
+                }
+            }
+        )
+    )
     monkeypatch.setenv("MCP_NOTION_TOKEN", "dummy")
     m = msg("/mcp list")
     await bot_mod.cmd_mcp(m)
@@ -110,10 +123,15 @@ async def test_photo_saved_and_passed_as_image(monkeypatch, tmp_path):
         destination.write_bytes(b"\xff\xd8jpeg")
 
     monkeypatch.setattr(bot_mod, "run_agent", fake_agent)
-    monkeypatch.setattr(bot_mod, "bot", SimpleNamespace(download=download, send_chat_action=AsyncMock()))
+    monkeypatch.setattr(
+        bot_mod, "bot", SimpleNamespace(download=download, send_chat_action=AsyncMock())
+    )
     m = msg()
     m.caption = "berapa totalnya?"
-    m.photo = [SimpleNamespace(file_id="small", file_size=10), SimpleNamespace(file_id="big", file_size=20)]
+    m.photo = [
+        SimpleNamespace(file_id="small", file_size=10),
+        SimpleNamespace(file_id="big", file_size=20),
+    ]
     await bot_mod.handle_message(m)
     assert seen["prompt"].startswith("[User mengirim file: uploads/")
     assert seen["prompt"].endswith("berapa totalnya?")
@@ -132,7 +150,9 @@ async def test_document_saved_with_safe_name(monkeypatch, tmp_path):
         destination.write_bytes(b"%PDF")
 
     monkeypatch.setattr(bot_mod, "run_agent", fake_agent)
-    monkeypatch.setattr(bot_mod, "bot", SimpleNamespace(download=download, send_chat_action=AsyncMock()))
+    monkeypatch.setattr(
+        bot_mod, "bot", SimpleNamespace(download=download, send_chat_action=AsyncMock())
+    )
     m = msg()
     m.document = SimpleNamespace(file_id="d1", file_name="../../etc/Laporan Q4.pdf", file_size=100)
     await bot_mod.handle_message(m)

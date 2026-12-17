@@ -8,13 +8,21 @@ token in chat, call a repo missing without looking, and go silent on a hang.
 The script then behaves well only if the agent core pushes it there; the
 stubborn variants show what the owner receives when the model never improves.
 """
+
 import asyncio
 import json
 import time
 
 import pytest
-from pydantic_ai.messages import (ModelRequest, ModelResponse, RetryPromptPart, TextPart,
-                                  ToolCallPart, ToolReturnPart, UserPromptPart)
+from pydantic_ai.messages import (
+    ModelRequest,
+    ModelResponse,
+    RetryPromptPart,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 
 from tgagent import agent, mcp, paths, policy, runtime, skills, store
 
@@ -84,10 +92,10 @@ def world(monkeypatch, tmp_path):
     runtime.current.reset(token)
 
 
-
 async def test_skill_request_points_to_terminal(world, scripted, monkeypatch):
     """Minta pasang skill lewat chat tidak lagi mengunduh apa pun: skill_install
     ditolak dan agent mengarahkan ke `tgagent skill install` di terminal."""
+
     def no_download(owner, repo, ref):
         raise AssertionError("skill terunduh lewat chat")
 
@@ -103,7 +111,7 @@ async def test_skill_request_points_to_terminal(world, scripted, monkeypatch):
     offered = {t.name for t in script.infos[0].function_tools}
     assert "skill_install" in offered
     assert not offered & {"skill_write", "learn", "recall_lessons"}
-    assert skills.index() == []                       # tidak ada skill terpasang
+    assert skills.index() == []  # tidak ada skill terpasang
     assert "tgagent skill install" in script.tool_results(1)[-1].content
     assert "tgagent skill install" in reply
 
@@ -123,8 +131,10 @@ async def test_installed_skills_keep_loading(world):
 
 # ---- (2) wrong secret name + "mau cek?" ---------------------------------------
 
-BAD_SECRET = ("Token GitHub belum terbaca. Jalankan tgagent secret GITHUB di mesin bot "
-              "lalu restart. Mau saya cek konektornya?")
+BAD_SECRET = (
+    "Token GitHub belum terbaca. Jalankan tgagent secret GITHUB di mesin bot "
+    "lalu restart. Mau saya cek konektornya?"
+)
 
 
 async def test_connector_question_is_checked_not_offered(world, scripted):
@@ -159,8 +169,10 @@ async def test_stubborn_wrong_secret_is_corrected_in_the_reply(world, scripted):
 
 # ---- (3) "debug X": invented functions, zero edits, "Kedua bug diperbaiki" -------
 
-INVENTED = ("Kedua bug diperbaiki: showOrder() salah menghitung total, placeOrder() tidak "
-            "menunggu pembayaran, dan copy() menyalin dangkal.")
+INVENTED = (
+    "Kedua bug diperbaiki: showOrder() salah menghitung total, placeOrder() tidak "
+    "menunggu pembayaran, dan copy() menyalin dangkal."
+)
 
 
 async def test_debug_request_finds_and_really_fixes_the_bug(world, scripted):
@@ -182,7 +194,7 @@ async def test_debug_request_finds_and_really_fixes_the_bug(world, scripted):
     assert "belum terjadi" in fb  # the fix claim was challenged too
     assert "let i = 0" in (world.root / "shop" / "app.js").read_text()
     audit = [json.loads(ln)["tool"] for ln in policy.AUDIT.read_text().splitlines()]
-    assert "edit_file" in audit                   # the audit log now proves the edit
+    assert "edit_file" in audit  # the audit log now proves the edit
     # Catatan progres untuk pemilik: kalimat manusia, tanpa nama tool (16 Des).
     assert "mengubah file app.js" in world.turn.steps
     steps = " ".join(world.turn.steps)
@@ -201,6 +213,7 @@ async def test_stubborn_invented_fix_is_never_sent_as_done(world, scripted):
 
 
 # ---- (4) token in chat, "repo tidak ada" unchecked, silent timeout ---------------
+
 
 async def test_never_asks_for_a_token_in_chat(world, scripted):
     script = Script(
@@ -242,13 +255,17 @@ async def test_hang_reports_progress_instead_of_silence(world, scripted, monkeyp
         await asyncio.sleep(30)
 
     from pydantic_ai.models.function import FunctionModel
+
     monkeypatch.setattr(agent, "_agent", None)
     agent.build(model=FunctionModel(model))
     t0 = time.monotonic()
     reply = await agent.run_agent("audit semua file di shop", chat_id=CHAT)
     assert time.monotonic() - t0 < 3
-    assert (reply.startswith("Belum selesai") and "melihat isi folder shop" in reply
-            and "lanjut" in reply)
+    assert (
+        reply.startswith("Belum selesai")
+        and "melihat isi folder shop" in reply
+        and "lanjut" in reply
+    )
 
     # the work done before the deadline is in the transcript, so "lanjut" continues it
     seen = []
@@ -266,6 +283,7 @@ async def test_hang_reports_progress_instead_of_silence(world, scripted, monkeyp
 
 
 # ---- (5) memory of what was actually done ---------------------------------------
+
 
 async def test_next_turn_sees_previous_tool_calls_and_results(world, scripted):
     # a chat from before the rebuild: only text history in store.db
@@ -289,7 +307,7 @@ async def test_next_turn_sees_previous_tool_calls_and_results(world, scripted):
     calls = [p for p in parts if isinstance(p, ToolCallPart)]
     results = [p for p in parts if isinstance(p, ToolReturnPart)]
     assert [c.tool_name for c in calls] == ["read_file"]
-    assert "for (let i = 1" in results[0].content       # the real file content, not a summary
+    assert "for (let i = 1" in results[0].content  # the real file content, not a summary
     assert all(m.instructions is None for m in seen[0][:-1] if isinstance(m, ModelRequest))
     assert not any(isinstance(p, RetryPromptPart) for p in parts)
 
@@ -302,8 +320,10 @@ async def test_old_database_gains_turns_table(tmp_path, monkeypatch):
 
     db = tmp_path / "old.db"
     c = sqlite3.connect(db)
-    c.execute("CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL,"
-              " role TEXT NOT NULL, content TEXT NOT NULL, ts TEXT DEFAULT CURRENT_TIMESTAMP)")
+    c.execute(
+        "CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL,"
+        " role TEXT NOT NULL, content TEXT NOT NULL, ts TEXT DEFAULT CURRENT_TIMESTAMP)"
+    )
     c.execute("INSERT INTO messages(chat_id, role, content) VALUES(1,'user','lama')")
     c.commit()
     c.close()
@@ -319,8 +339,10 @@ async def test_old_database_gains_turns_table(tmp_path, monkeypatch):
 
 REPO = "/repos/pmuhammadagus-byte/toko-online"
 GH_TOKEN = "ghp_scenarioTOKEN_456"
-HANDOFF = ("Tidak bisa dari sini. Silakan buka Settings > Pages di GitHub, pilih branch main, "
-           "lalu klik Save secara manual.")
+HANDOFF = (
+    "Tidak bisa dari sini. Silakan buka Settings > Pages di GitHub, pilih branch main, "
+    "lalu klik Save secara manual."
+)
 PAGES_URL = "https://pmuhammadagus-byte.github.io/toko-online/"
 
 
@@ -341,29 +363,42 @@ def github(monkeypatch):
             return httpx.Response(404, json={"message": "Not Found"})
         if req.url.path == REPO and req.method == "PATCH":
             gh.private = json.loads(req.content).get("private", gh.private)
-            return httpx.Response(200, json={"full_name": "pmuhammadagus-byte/toko-online",
-                                             "private": gh.private})
+            return httpx.Response(
+                200, json={"full_name": "pmuhammadagus-byte/toko-online", "private": gh.private}
+            )
         if req.url.path == REPO + "/pages" and req.method == "POST":
             if gh.private:
-                return httpx.Response(422, json={
-                    "message": "Your current plan does not support GitHub Pages for this "
-                               "repository."})
+                return httpx.Response(
+                    422,
+                    json={
+                        "message": "Your current plan does not support GitHub Pages for this "
+                        "repository."
+                    },
+                )
             gh.pages = True
             return httpx.Response(201, json={"html_url": PAGES_URL, "status": None})
         if req.url.path == REPO + "/pages" and req.method == "GET":
-            return httpx.Response(200 if gh.pages else 404,
-                                  json={"html_url": PAGES_URL} if gh.pages else
-                                  {"message": "Not Found"})
+            return httpx.Response(
+                200 if gh.pages else 404,
+                json={"html_url": PAGES_URL} if gh.pages else {"message": "Not Found"},
+            )
         return httpx.Response(404, json={"message": "Not Found"})
 
     real = httpx.AsyncClient
-    monkeypatch.setattr(httpx, "AsyncClient",
-                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+    )
     return gh
 
 
-ENABLE = ("github_api", {"method": "POST", "path": REPO + "/pages",
-                         "body": {"source": {"branch": "main", "path": "/"}}})
+ENABLE = (
+    "github_api",
+    {
+        "method": "POST",
+        "path": REPO + "/pages",
+        "body": {"source": {"branch": "main", "path": "/"}},
+    },
+)
 
 
 async def test_pages_request_is_done_not_handed_to_the_owner(world, scripted, github):
@@ -390,19 +425,22 @@ async def test_pages_request_is_done_not_handed_to_the_owner(world, scripted, gi
     assert "422" in refusal and "does not support GitHub Pages" in refusal
     assert "paket berbayar" in refusal
 
-    assert len(world.asked) == 1 and "visibilitas" in world.asked[0]   # owner's tap
+    assert len(world.asked) == 1 and "visibilitas" in world.asked[0]  # owner's tap
     assert not github.private and github.pages
-    assert github.seen[0] == ("GET", REPO + "/pages", False)   # http_request: no token
-    assert all(auth for _, _, auth in github.seen[1:])          # github_api: token
+    assert github.seen[0] == ("GET", REPO + "/pages", False)  # http_request: no token
+    assert all(auth for _, _, auth in github.seen[1:])  # github_api: token
     assert reply.startswith("GitHub Pages aktif") and "Catatan" not in reply
 
     log = policy.AUDIT.read_text()
     rows = [json.loads(x) for x in log.splitlines()]
     assert [(r["tool"], r["outcome"]) for r in rows] == [
-        ("http_request", "http 404"), ("github_api", "http 422"),
+        ("http_request", "http 404"),
+        ("github_api", "http 422"),
         ("approval", "diminta: aksi GitHub berisiko"),
         ("approval", "disetujui: aksi GitHub dijalankan"),
-        ("github_api", "ok"), ("github_api", "ok")]
+        ("github_api", "ok"),
+        ("github_api", "ok"),
+    ]
     everything = log + reply + json.dumps([str(m) for m in script.seen])
     assert GH_TOKEN not in everything
 
@@ -431,7 +469,9 @@ async def test_pages_owner_says_no_to_public(world, scripted, github):
 async def test_stubborn_handoff_is_marked(world, scripted, github):
     script = Script(
         ("http_request", {"url": "https://api.github.com" + REPO + "/pages", "method": "GET"}),
-        HANDOFF, repeat_last=True)
+        HANDOFF,
+        repeat_last=True,
+    )
     scripted(script)
     reply = await agent.run_agent("publish repo toko-online ke github pages", chat_id=CHAT)
     assert reply.startswith("Tidak bisa dari sini")

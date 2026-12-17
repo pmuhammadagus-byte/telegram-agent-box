@@ -29,9 +29,11 @@ BASH_TIMEOUT = 120
 
 # grep dan symbols memanggil ripgrep. Tanpa rg, create_subprocess_exec gagal
 # dengan FileNotFoundError yang tidak menjelaskan apa pun ke pengguna.
-RG_MISSING = ("ERROR: ripgrep (rg) belum terpasang: tool grep dan symbols butuh itu. "
-              "Pasang: sudo apt install ripgrep (Fedora: sudo dnf install ripgrep). "
-              "Cek: tgagent doctor")
+RG_MISSING = (
+    "ERROR: ripgrep (rg) belum terpasang: tool grep dan symbols butuh itu. "
+    "Pasang: sudo apt install ripgrep (Fedora: sudo dnf install ripgrep). "
+    "Cek: tgagent doctor"
+)
 
 
 def _pids_under(pid: int) -> list[int]:
@@ -55,7 +57,7 @@ def _pids_under(pid: int) -> list[int]:
         except OSError:
             continue
         # Field 4 is ppid; comm (field 2) may contain spaces and parentheses.
-        rest = stat[stat.rfind(b")") + 2:].split()
+        rest = stat[stat.rfind(b")") + 2 :].split()
         if len(rest) < 2:
             continue
         children.setdefault(int(rest[1]), []).append(int(entry))
@@ -113,8 +115,10 @@ def _net_error(url: str, exc: Exception) -> str:
         "InvalidURL": "URL tidak valid",
         "ProxyError": "proxy bot menolak koneksi ini",
     }.get(kind, "coba lagi setelah beberapa saat")
-    return (f"ERROR: gagal mengakses {host} ({kind}). {hint}. "
-            "Halaman butuh JavaScript? Pakai browser_screenshot.")
+    return (
+        f"ERROR: gagal mengakses {host} ({kind}). {hint}. "
+        "Halaman butuh JavaScript? Pakai browser_screenshot."
+    )
 
 
 async def _read_capped(resp, limit: int) -> tuple[bytes, bool]:
@@ -150,8 +154,10 @@ async def read_file(path: str, start: int = 1, end: int = 0) -> str:
     numbered = "\n".join(f"{i + start:>5}\t{ln}" for i, ln in enumerate(chunk))
     out = _trim(numbered) or "(empty file)"
     if cut:
-        out += (f"\n...<file lebih besar dari MAX_READ_BYTES ({_human_bytes(limit)}): "
-                f"hanya bagian itu yang dibaca, sisanya tidak ditampilkan>")
+        out += (
+            f"\n...<file lebih besar dari MAX_READ_BYTES ({_human_bytes(limit)}): "
+            f"hanya bagian itu yang dibaca, sisanya tidak ditampilkan>"
+        )
     return out
 
 
@@ -242,7 +248,11 @@ async def symbols(path: str = ".") -> str:
     p = policy.resolve(path)
     try:
         proc = await asyncio.create_subprocess_exec(
-            "rg", "-n", "--no-heading", r"^(class |def |async def )", str(p),
+            "rg",
+            "-n",
+            "--no-heading",
+            r"^(class |def |async def )",
+            str(p),
             stdout=asyncio.subprocess.PIPE,
         )
     except FileNotFoundError:
@@ -253,7 +263,7 @@ async def symbols(path: str = ".") -> str:
         await _kill_tree(proc)
         return "ERROR: symbols timed out after 30s"
     body = out.decode(errors="replace").replace(str(policy.ROOT) + "/", "")
-    return _trim(body.strip()[:OUT_MAX * 2]) or "(no definitions)"
+    return _trim(body.strip()[: OUT_MAX * 2]) or "(no definitions)"
 
 
 @_logged("bash")
@@ -300,8 +310,9 @@ async def web_fetch(url: str) -> str:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
             # follow redirects by hand so every hop is re-checked
             for _ in range(5):
-                async with c.stream("GET", url,
-                                    headers={"User-Agent": "Mozilla/5.0 telegram-agent"}) as r:
+                async with c.stream(
+                    "GET", url, headers={"User-Agent": "Mozilla/5.0 telegram-agent"}
+                ) as r:
                     if r.is_redirect and r.headers.get("location"):
                         url = str(httpx.URL(url).join(r.headers["location"]))
                         policy.check_url(url)
@@ -324,8 +335,10 @@ async def web_fetch(url: str) -> str:
         text = re.sub(r"\s+", " ", text)
     out = f"status={status}\n{text.strip()}"
     if cut:
-        out += (f"\n...<halaman lebih besar dari MAX_FETCH_BYTES ({_human_bytes(limit)}): "
-                f"hanya bagian itu yang dibaca>")
+        out += (
+            f"\n...<halaman lebih besar dari MAX_FETCH_BYTES ({_human_bytes(limit)}): "
+            f"hanya bagian itu yang dibaca>"
+        )
     return _trim(out)
 
 
@@ -446,8 +459,10 @@ async def add_tool(name: str, code: str) -> str:
 
     turn = runtime.current.get()
     if turn is None or turn.confirm is None:
-        return ("ERROR: add_tool butuh persetujuan pemilik lewat tombol di chat bot; "
-                "tidak bisa dari routine/CLI.")
+        return (
+            "ERROR: add_tool butuh persetujuan pemilik lewat tombol di chat bot; "
+            "tidak bisa dari routine/CLI."
+        )
     # Pratinjau penuh: pemilik menyetujui kode yang benar-benar akan ditulis,
     # bukan 1500 karakter pertamanya (pesan panjang dipecah oleh bot.confirm).
     preview = code
@@ -455,22 +470,34 @@ async def add_tool(name: str, code: str) -> str:
     # tool (setelah fungsi ini kembali) baru ada kalau prosesnya hidup terus.
     # Isi kode tidak dimasukkan; sidik jarinya cukup untuk mencocokkan apa yang
     # disetujui dengan berkas yang benar-benar tertulis.
-    approval_args = {"name": name, "code_chars": len(code),
-                     "code_sha256": hashlib.sha256(code.encode()).hexdigest()[:12],
-                     "usaha_oleh": turn.user_id}
+    approval_args = {
+        "name": name,
+        "code_chars": len(code),
+        "code_sha256": hashlib.sha256(code.encode()).hexdigest()[:12],
+        "usaha_oleh": turn.user_id,
+    }
     t_appr = time.monotonic()
     policy.audit("approval", approval_args, "diminta: tool dinamis add_tool", 0)
     if not await turn.confirm(f"Tambah tool '{name}' yang jalan di proses bot?\n\n{preview}"):
-        policy.audit("approval", approval_args, "ditolak: tool tidak ditambahkan",
-                     int((time.monotonic() - t_appr) * 1000))
+        policy.audit(
+            "approval",
+            approval_args,
+            "ditolak: tool tidak ditambahkan",
+            int((time.monotonic() - t_appr) * 1000),
+        )
         return "Pemilik menolak; tool tidak ditambahkan."
-    policy.audit("approval", approval_args, "disetujui: tool dinamis ditulis",
-                 int((time.monotonic() - t_appr) * 1000))
+    policy.audit(
+        "approval",
+        approval_args,
+        "disetujui: tool dinamis ditulis",
+        int((time.monotonic() - t_appr) * 1000),
+    )
     path = paths.private_file(paths.TOOLS_DIR / f"{name}.py")
     path.write_text(code)
     # invalidate agent singleton so new tool is picked up without restart
     try:
         from tgagent import agent as _a
+
         _a._agent = None
     except Exception:
         pass
@@ -485,8 +512,6 @@ async def add_tool(name: str, code: str) -> str:
     return f"tool '{name}' saved to {path}; available immediately (agent cache invalidated)"
 
 
-
-
 def load_dynamic_tools() -> list:
     """Import user-authored tools from TOOLS_DIR. Each .py file may define a
     module-level `tool` (an async callable) with a docstring; it is registered
@@ -496,8 +521,14 @@ def load_dynamic_tools() -> list:
     from tgagent import paths
 
     ALLOWED_TOP_LEVEL = {
-        ast.FunctionDef, ast.AsyncFunctionDef, ast.Import, ast.ImportFrom,
-        ast.Assign, ast.AnnAssign, ast.ClassDef, ast.Expr,
+        ast.FunctionDef,
+        ast.AsyncFunctionDef,
+        ast.Import,
+        ast.ImportFrom,
+        ast.Assign,
+        ast.AnnAssign,
+        ast.ClassDef,
+        ast.Expr,
     }
 
     def _has_dangerous_top_level(node: ast.AST) -> bool:
@@ -553,10 +584,13 @@ async def http_request(url: str, method: str = "GET", body: str = "") -> str:
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as c:
             async with c.stream(
-                method, url,
+                method,
+                url,
                 content=body or None,
-                headers={"User-Agent": "Mozilla/5.0 telegram-agent",
-                         "Content-Type": "application/json"},
+                headers={
+                    "User-Agent": "Mozilla/5.0 telegram-agent",
+                    "Content-Type": "application/json",
+                },
             ) as r:
                 status, reason = r.status_code, r.reason_phrase
                 encoding = getattr(r, "charset_encoding", None) or "utf-8"
@@ -571,12 +605,16 @@ async def http_request(url: str, method: str = "GET", body: str = "") -> str:
     if status >= 400:
         note = f"ERROR: HTTP {status} {reason}: permintaan GAGAL."
         if (urlparse(url).hostname or "").lower() == "api.github.com":
-            note += (" http_request tidak mengirim token, jadi repo private terlihat 404."
-                     " Untuk GitHub pakai github_api (memakai token GitHub pemilik).")
+            note += (
+                " http_request tidak mengirim token, jadi repo private terlihat 404."
+                " Untuk GitHub pakai github_api (memakai token GitHub pemilik)."
+            )
         out = note + "\n" + out
     if cut:
-        out += (f"\n...<respons lebih besar dari MAX_FETCH_BYTES ({_human_bytes(limit)}): "
-                f"hanya bagian itu yang dibaca>")
+        out += (
+            f"\n...<respons lebih besar dari MAX_FETCH_BYTES ({_human_bytes(limit)}): "
+            f"hanya bagian itu yang dibaca>"
+        )
     return _trim(out)
 
 
@@ -597,8 +635,7 @@ def _gh_risky(method: str, path: str, data) -> str:
     if method == "PATCH" and ("private" in params or "visibility" in params):
         return "mengubah visibilitas repo (parameter URL)"
     # Visibility changes need approval even via a repository-ID alias.
-    if method == "PATCH" and isinstance(data, dict) and (
-            "private" in data or "visibility" in data):
+    if method == "PATCH" and isinstance(data, dict) and ("private" in data or "visibility" in data):
         vis = data.get("visibility") or ("private" if data.get("private") else "public")
         return f"mengubah visibilitas repo menjadi {vis}"
     bare = path.split("?")[0].rstrip("/")
@@ -610,28 +647,37 @@ def _gh_risky(method: str, path: str, data) -> str:
     return ""
 
 
-def _gh_hint(status: int, method: str, path: str, body: str, scopes: str,
-             accepted: str) -> str:
+def _gh_hint(status: int, method: str, path: str, body: str, scopes: str, accepted: str) -> str:
     """The real reason behind a GitHub error, in words the owner can act on."""
     low = body.lower()
     if status == 401:
-        return ("token GitHub ditolak (salah atau kedaluwarsa). Pemilik ganti di mesin bot: "
-                "tgagent secret MCP_GITHUB_TOKEN.")
+        return (
+            "token GitHub ditolak (salah atau kedaluwarsa). Pemilik ganti di mesin bot: "
+            "tgagent secret MCP_GITHUB_TOKEN."
+        )
     if status == 403 and ("rate limit" in low):
         return "kena rate limit GitHub; coba lagi nanti."
     if status in (403, 404) and "/pages" in path and ("plan" in low or "upgrade" in low):
-        return ("GitHub Pages untuk repo private butuh paket berbayar (Pro/Team). "
-                "Pilihan: jadikan repo public (minta persetujuan pemilik dulu), lalu aktifkan Pages.")
+        return (
+            "GitHub Pages untuk repo private butuh paket berbayar (Pro/Team). "
+            "Pilihan: jadikan repo public (minta persetujuan pemilik dulu), lalu aktifkan Pages."
+        )
     if status == 403:
         need = f" Butuh izin: {accepted}." if accepted else ""
         have = f" Izin token sekarang: {scopes}." if scopes else ""
-        return "akses ditolak GitHub; periksa izin token dan kebijakan akun/organisasi." + need + have
+        return (
+            "akses ditolak GitHub; periksa izin token dan kebijakan akun/organisasi." + need + have
+        )
     if status == 404:
-        return ("tidak ditemukan: salah nama/path, atau token tidak punya akses ke repo itu "
-                "(fine-grained token harus mencakup repo tsb).")
+        return (
+            "tidak ditemukan: salah nama/path, atau token tidak punya akses ke repo itu "
+            "(fine-grained token harus mencakup repo tsb)."
+        )
     if status == 422 and "/pages" in path and ("plan" in low or "upgrade" in low):
-        return ("GitHub Pages untuk repo private butuh paket berbayar (Pro/Team). "
-                "Pilihan: jadikan repo public (minta persetujuan pemilik dulu), lalu aktifkan Pages.")
+        return (
+            "GitHub Pages untuk repo private butuh paket berbayar (Pro/Team). "
+            "Pilihan: jadikan repo public (minta persetujuan pemilik dulu), lalu aktifkan Pages."
+        )
     if status == 422:
         return "GitHub menolak isi permintaan (validasi); lihat pesan di body."
     if status == 409:
@@ -652,12 +698,17 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
         return "ERROR: method harus GET/POST/PUT/PATCH/DELETE"
     path = path or ""
     if path.startswith(GITHUB_API):
-        path = path[len(GITHUB_API):]
-    if not path.startswith("/") or path.startswith("//") or "://" in path \
-            or "@" in path or not _GH_PATH.fullmatch(path) \
-            or "%" in path.split("?")[0] \
-            or any(part in (".", "..") for part in path.split("?")[0].split("/")) \
-            or httpx.URL(GITHUB_API + path).host != "api.github.com":
+        path = path[len(GITHUB_API) :]
+    if (
+        not path.startswith("/")
+        or path.startswith("//")
+        or "://" in path
+        or "@" in path
+        or not _GH_PATH.fullmatch(path)
+        or "%" in path.split("?")[0]
+        or any(part in (".", "..") for part in path.split("?")[0].split("/"))
+        or httpx.URL(GITHUB_API + path).host != "api.github.com"
+    ):
         return "ERROR: path harus path API GitHub, mis. /repos/owner/repo/pages"
     data = None
     if isinstance(body, (dict, list)):
@@ -669,14 +720,18 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
             return f"ERROR: body bukan JSON yang valid: {e}"
     var, token = github_token()
     if not token:
-        return ("ERROR: token GitHub belum dipasang di mesin bot. Pemilik jalankan di mesin: "
-                "tgagent secret MCP_GITHUB_TOKEN (jangan kirim token lewat chat).")
+        return (
+            "ERROR: token GitHub belum dipasang di mesin bot. Pemilik jalankan di mesin: "
+            "tgagent secret MCP_GITHUB_TOKEN (jangan kirim token lewat chat)."
+        )
     why = _gh_risky(method, path, data)
     if why:
         turn = runtime.current.get()
         if turn is None or turn.confirm is None:
-            return (f"ERROR: aksi ini {why}; butuh persetujuan pemilik lewat tombol di chat "
-                    "bot, tidak bisa dijalankan dari sini.")
+            return (
+                f"ERROR: aksi ini {why}; butuh persetujuan pemilik lewat tombol di chat "
+                "bot, tidak bisa dijalankan dari sini."
+            )
         preview = json.dumps(data, ensure_ascii=False) if data is not None else ""
         question = f"GitHub: {method} {path} ({why}). Lanjutkan? {preview}"
         for secret_var in GITHUB_TOKEN_VARS:
@@ -687,19 +742,33 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
         t_appr = time.monotonic()
         policy.audit("approval", appr_args, "diminta: aksi GitHub berisiko", 0)
         if not await turn.confirm(question[:1000]):
-            policy.audit("approval", appr_args, "ditolak: aksi GitHub tidak dijalankan",
-                         int((time.monotonic() - t_appr) * 1000))
+            policy.audit(
+                "approval",
+                appr_args,
+                "ditolak: aksi GitHub tidak dijalankan",
+                int((time.monotonic() - t_appr) * 1000),
+            )
             return "ERROR: Pemilik menolak atau persetujuan kedaluwarsa; tidak ada yang diubah di GitHub."
-        policy.audit("approval", appr_args, "disetujui: aksi GitHub dijalankan",
-                     int((time.monotonic() - t_appr) * 1000))
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "tgagent",
-               "X-GitHub-Api-Version": "2022-11-28", "Authorization": f"Bearer {token}"}
+        policy.audit(
+            "approval",
+            appr_args,
+            "disetujui: aksi GitHub dijalankan",
+            int((time.monotonic() - t_appr) * 1000),
+        )
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "tgagent",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Authorization": f"Bearer {token}",
+    }
     try:
         async with httpx.AsyncClient(timeout=30, follow_redirects=False) as c:
-            r = await c.request(method, GITHUB_API + path, headers=headers,
-                                json=data if data is not None else None)
+            r = await c.request(
+                method, GITHUB_API + path, headers=headers, json=data if data is not None else None
+            )
     except Exception as e:
         return f"ERROR: {type(e).__name__}: {str(e).replace(token, '***')}"
+
     def redact(value: str) -> str:
         for secret_var in GITHUB_TOKEN_VARS:
             secret = os.environ.get(secret_var, "").strip()
@@ -709,8 +778,9 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
 
     text = redact(r.text)
     scopes = redact(r.headers.get("x-oauth-scopes", ""))
-    accepted = (r.headers.get("x-accepted-github-permissions")
-                or r.headers.get("x-accepted-oauth-scopes", ""))
+    accepted = r.headers.get("x-accepted-github-permissions") or r.headers.get(
+        "x-accepted-oauth-scopes", ""
+    )
     accepted = redact(accepted)
     try:
         msg = (json.loads(text) or {}).get("message", "") if text.strip().startswith("{") else ""
@@ -719,14 +789,18 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
     msg = redact(str(msg))
     head = f"status={r.status_code} {redact(r.reason_phrase)}"
     if 300 <= r.status_code < 400:
-        return (f"ERROR: GitHub menjawab {r.status_code}; redirect tidak diikuti "
-                "demi keamanan token dan persetujuan. Periksa path API kanonis.\n" + head)
+        return (
+            f"ERROR: GitHub menjawab {r.status_code}; redirect tidak diikuti "
+            "demi keamanan token dan persetujuan. Periksa path API kanonis.\n" + head
+        )
     if r.status_code >= 400:
         hint = _gh_hint(r.status_code, method, path, text, scopes, accepted)
         reason = f"GitHub: {msg}" if msg else ""
         line = "; ".join(x for x in (reason, f"Artinya: {hint}" if hint else "") if x)
-        return _trim(f"ERROR: GitHub menjawab {r.status_code} {redact(r.reason_phrase)}. {line}\n"
-                     f"{head}\n{text[:3000]}")
+        return _trim(
+            f"ERROR: GitHub menjawab {r.status_code} {redact(r.reason_phrase)}. {line}\n"
+            f"{head}\n{text[:3000]}"
+        )
     return _trim(f"{head}\n{text[:4000] or '(kosong)'}")
 
 
@@ -773,9 +847,20 @@ async def python_security(path: str = ".") -> str:
                 continue
             if isinstance(n, ast.Call):
                 fn = n.func
-                name = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else "")
-                if name in ("eval", "exec", "compile", "input", "getattr",
-                            "__import__", "execfile"):
+                name = (
+                    fn.id
+                    if isinstance(fn, ast.Name)
+                    else (fn.attr if isinstance(fn, ast.Attribute) else "")
+                )
+                if name in (
+                    "eval",
+                    "exec",
+                    "compile",
+                    "input",
+                    "getattr",
+                    "__import__",
+                    "execfile",
+                ):
                     flags.append(f"{rel}:{ln} call {name}()")
                 if name in ("loads", "load") and isinstance(fn, ast.Attribute):
                     if isinstance(fn.value, ast.Name) and fn.value.id == "pickle":
@@ -790,9 +875,11 @@ async def python_security(path: str = ".") -> str:
                 if isinstance(v, str) and 4 <= len(v) <= 64:
                     for t in n.targets:
                         if isinstance(t, ast.Name) and re.search(
-                                r"pass|secret|token|key|password|auth|credential",
-                                t.id, re.I):
-                            flags.append(f"{rel}:{ln} possible hard-coded secret: {t.id} = <{len(v)} chars>")
+                            r"pass|secret|token|key|password|auth|credential", t.id, re.I
+                        ):
+                            flags.append(
+                                f"{rel}:{ln} possible hard-coded secret: {t.id} = <{len(v)} chars>"
+                            )
     if not flags:
         return f"no risky patterns found in {len(files)} file(s)"
     return _trim(f"{len(flags)} finding(s):\n" + "\n".join(flags))
@@ -803,6 +890,7 @@ async def code_stats(path: str = ".") -> str:
     """LOC per Python file under a directory (stdlib tokenize, no deps)."""
     import io
     import tokenize
+
     p = policy.resolve(path)
     files = sorted(p.rglob("*.py")) if p.is_dir() else [p]
     rows = []
@@ -810,10 +898,19 @@ async def code_stats(path: str = ".") -> str:
         try:
             src = f.read_text(errors="replace")
             toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
-            code = sum(1 for t in toks
-                       if t.type not in (tokenize.NL, tokenize.NEWLINE,
-                                         tokenize.COMMENT, tokenize.INDENT,
-                                         tokenize.DEDENT, tokenize.ENDMARKER))
+            code = sum(
+                1
+                for t in toks
+                if t.type
+                not in (
+                    tokenize.NL,
+                    tokenize.NEWLINE,
+                    tokenize.COMMENT,
+                    tokenize.INDENT,
+                    tokenize.DEDENT,
+                    tokenize.ENDMARKER,
+                )
+            )
             rows.append((code, str(f).replace(str(policy.ROOT) + "/", "")))
         except Exception:
             continue
@@ -857,42 +954,71 @@ async def python_callgraph(path: str, function: str = "") -> str:
     if function:
         if function not in defs:
             return f"ERROR: no function named '{function}'. defined: {', '.join(sorted(defs))}"
-        callers = sorted({
-            n.name
+        callers = sorted(
+            {
+                n.name
+                for n in ast.walk(tree)
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and any(
+                    isinstance(c, ast.Call)
+                    and isinstance(c.func, ast.Name)
+                    and c.func.id == function
+                    for c in ast.walk(n)
+                )
+            }
+        )
+        body = next(
+            n
             for n in ast.walk(tree)
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and any(isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
-                    and c.func.id == function for c in ast.walk(n))
-        })
-        body = next(n for n in ast.walk(tree)
-                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-                    and n.name == function)
-        callees = sorted({
-            c.func.id for c in ast.walk(body)
-            if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
-        })
-        return (f"CALLERS of {function} ({function}:{defs[function]}): "
-                f"{', '.join(callers) or '(none)'}\n"
-                f"CALLEES of {function}: {', '.join(callees) or '(none)'}")
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == function
+        )
+        callees = sorted(
+            {
+                c.func.id
+                for c in ast.walk(body)
+                if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+            }
+        )
+        return (
+            f"CALLERS of {function} ({function}:{defs[function]}): "
+            f"{', '.join(callers) or '(none)'}\n"
+            f"CALLEES of {function}: {', '.join(callees) or '(none)'}"
+        )
     dead = sorted(name for name in defs if name not in calls and not name.startswith("__"))
-    entry = sorted(name for name in defs
-                   if name not in calls and name not in dead and name.startswith("__"))
+    entry = sorted(
+        name for name in defs if name not in calls and name not in dead and name.startswith("__")
+    )
     body = "\n".join(f"{name}:{lineno}" for name, lineno in sorted(defs.items()))
-    return (f"defined={len(defs)} called_names={len(calls)}\n"
-            f"DEAD CODE CANDIDATES ({len(dead)}): "
-            f"{', '.join(dead) or '(none)'}\n"
-            f"ENTRY POINTS (dunders, never called): {', '.join(entry) or '(none)'}\n"
-            f"ALL DEFS:\n{body}")
+    return (
+        f"defined={len(defs)} called_names={len(calls)}\n"
+        f"DEAD CODE CANDIDATES ({len(dead)}): "
+        f"{', '.join(dead) or '(none)'}\n"
+        f"ENTRY POINTS (dunders, never called): {', '.join(entry) or '(none)'}\n"
+        f"ALL DEFS:\n{body}"
+    )
 
 
 def _cyclomatic(node: ast.AST) -> int:
     """McCabe cyclomatic complexity: 1 + every decision point."""
     c = 1
     for n in ast.walk(node):
-        if isinstance(n, (ast.If, ast.For, ast.AsyncFor, ast.While,
-                          ast.ExceptHandler, ast.With, ast.AsyncWith,
-                          ast.IfExp, ast.ListComp, ast.SetComp,
-                          ast.DictComp, ast.GeneratorExp)):
+        if isinstance(
+            n,
+            (
+                ast.If,
+                ast.For,
+                ast.AsyncFor,
+                ast.While,
+                ast.ExceptHandler,
+                ast.With,
+                ast.AsyncWith,
+                ast.IfExp,
+                ast.ListComp,
+                ast.SetComp,
+                ast.DictComp,
+                ast.GeneratorExp,
+            ),
+        ):
             c += 1
         elif isinstance(n, ast.BoolOp):
             # `a and b and c` = 2 decisions. BoolOp.values holds the operands.
@@ -906,9 +1032,20 @@ def _nesting(node: ast.AST) -> int:
 
     def walk(n: ast.AST, d: int) -> None:
         nonlocal depth
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.If,
-                          ast.For, ast.AsyncFor, ast.While, ast.With,
-                          ast.AsyncWith, ast.Try)):
+        if isinstance(
+            n,
+            (
+                ast.FunctionDef,
+                ast.AsyncFunctionDef,
+                ast.If,
+                ast.For,
+                ast.AsyncFor,
+                ast.While,
+                ast.With,
+                ast.AsyncWith,
+                ast.Try,
+            ),
+        ):
             d += 1
             depth = max(depth, d)
         for c in ast.iter_child_nodes(n):
@@ -945,17 +1082,18 @@ async def python_complexity(path: str, top_n: int = 15) -> str:
         return "(no function definitions)"
     total_cc = sum(r[0] for r in rows)
     hot = [r for r in rows if r[0] > 10 or r[3] > 4]
-    shown = rows[:max(0, top_n)]
-    body = "\n".join(f"cc={cc:<3} nest={d}  {name}:{line}"
-                     for cc, name, line, d in shown)
-    flag = ("\nHOTSPOTS (cc>10 or nest>4): "
-            + ", ".join(f"{n}:{l}" for _, n, l, _ in hot)
-            if hot else "")
-    return (f"functions={len(rows)} total_cc={total_cc}\n"
-            f"{body}{flag}")
+    shown = rows[: max(0, top_n)]
+    body = "\n".join(f"cc={cc:<3} nest={d}  {name}:{line}" for cc, name, line, d in shown)
+    flag = (
+        "\nHOTSPOTS (cc>10 or nest>4): " + ", ".join(f"{n}:{l}" for _, n, l, _ in hot)
+        if hot
+        else ""
+    )
+    return f"functions={len(rows)} total_cc={total_cc}\n{body}{flag}"
 
 
 import builtins as _b
+
 _BUILTINS = set(dir(_b))
 
 
@@ -979,17 +1117,18 @@ async def python_imports(path: str, check_undefined: bool = True) -> str:
     except SyntaxError as e:
         return f"ERROR: SyntaxError line {e.lineno}: {e.msg}"
 
-    imports: list[str] = []            # "line 3: import os"
-    imported: dict[str, str] = {}      # bound name -> where ("line 3")
-    used: set[str] = set()             # every Name load anywhere
+    imports: list[str] = []  # "line 3: import os"
+    imported: dict[str, str] = {}  # bound name -> where ("line 3")
+    used: set[str] = set()  # every Name load anywhere
     undefined: list[str] = []
 
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
             for a in n.names:
                 local = (a.asname or a.name).split(".")[0]
-                imports.append(f"{n.lineno}: import {a.name}"
-                               + (f" as {a.asname}" if a.asname else ""))
+                imports.append(
+                    f"{n.lineno}: import {a.name}" + (f" as {a.asname}" if a.asname else "")
+                )
                 imported.setdefault(local, f"line {n.lineno}")
         elif isinstance(n, ast.ImportFrom):
             for a in n.names:
@@ -1009,8 +1148,7 @@ async def python_imports(path: str, check_undefined: bool = True) -> str:
     for n in ast.walk(tree):
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
             bound.add(n.name)
-            bound.update(a.arg for a in n.args.args + n.args.posonlyargs
-                         + n.args.kwonlyargs)
+            bound.update(a.arg for a in n.args.args + n.args.posonlyargs + n.args.kwonlyargs)
             if n.args.vararg:
                 bound.add(n.args.vararg.arg)
             if n.args.kwarg:
@@ -1056,15 +1194,18 @@ async def python_imports(path: str, check_undefined: bool = True) -> str:
     out = ["IMPORTS:"]
     out += ["  " + i for i in imports] or ["  (none)"]
     if unused:
-        out.append(f"UNUSED ({len(unused)}): "
-                   + ", ".join(f"{name} ({imported[name]})" for name in unused))
+        out.append(
+            f"UNUSED ({len(unused)}): " + ", ".join(f"{name} ({imported[name]})" for name in unused)
+        )
     else:
         out.append("UNUSED (0)")
     out.append(f"WILDCARD IMPORTS: {', '.join(star) or '(none)'}")
     if check_undefined:
         if undefined:
-            out.append(f"UNDEFINED TOP-LEVEL NAMES ({len(undefined)}): "
-                       + ", ".join(dict.fromkeys(undefined)))
+            out.append(
+                f"UNDEFINED TOP-LEVEL NAMES ({len(undefined)}): "
+                + ", ".join(dict.fromkeys(undefined))
+            )
         else:
             out.append("UNDEFINED (0)")
     return _trim("\n".join(out))
@@ -1119,9 +1260,11 @@ def _py_pick_snippet(need_pytest: bool = False) -> str:
     probe = ' && "$py" -c "import pytest" >/dev/null 2>&1' if need_pytest else ""
     cands = " ".join(PY_CANDIDATES)
     if need_pytest:
-        hint = ("tidak ada Python dengan pytest di folder ini (dicoba: "
-                f"{cands}); buat venv: python3 -m venv .venv && "
-                ".venv/bin/pip install -e '.[dev]'")
+        hint = (
+            "tidak ada Python dengan pytest di folder ini (dicoba: "
+            f"{cands}); buat venv: python3 -m venv .venv && "
+            ".venv/bin/pip install -e '.[dev]'"
+        )
     else:
         hint = f"tidak ada interpreter Python di folder ini (dicoba: {cands})"
     return (
@@ -1147,9 +1290,11 @@ async def run_pytest(path: str = ".", args: str = "-q") -> str:
         return "ERROR: args contain shell metacharacters"
     p = policy.resolve(path)
     return await bash(
-        command=(f"cd {shlex.quote(str(p))} || exit 1\n"
-                 + _py_pick_snippet(need_pytest=True)
-                 + f'"$PYPICK" -m pytest {args} 2>&1 | tail -40'),
+        command=(
+            f"cd {shlex.quote(str(p))} || exit 1\n"
+            + _py_pick_snippet(need_pytest=True)
+            + f'"$PYPICK" -m pytest {args} 2>&1 | tail -40'
+        ),
         cwd=".",
     )
 
@@ -1218,7 +1363,15 @@ async def regex_replace(pattern: str, repl: str, path: str = ".") -> str:
         return "ERROR: too many files; narrow the path"
     changed = 0
     for f in files:
-        if not f.is_file() or f.suffix not in (".py", ".js", ".ts", ".json", ".md", ".html", ".css"):
+        if not f.is_file() or f.suffix not in (
+            ".py",
+            ".js",
+            ".ts",
+            ".json",
+            ".md",
+            ".html",
+            ".css",
+        ):
             continue
         try:
             text = f.read_text()
@@ -1239,26 +1392,53 @@ async def run_target(target: str, args: str = "") -> str:
     p = policy.resolve(target)
     if p.suffix == ".py":
         return await bash(
-            command=(f"cd {shlex.quote(str(p.parent))} || exit 1\n"
-                     + _py_pick_snippet()
-                     + f'"$PYPICK" {shlex.quote(p.name)} {args} 2>&1 | tail -40'),
+            command=(
+                f"cd {shlex.quote(str(p.parent))} || exit 1\n"
+                + _py_pick_snippet()
+                + f'"$PYPICK" {shlex.quote(p.name)} {args} 2>&1 | tail -40'
+            ),
             cwd=".",
         )
     return await bash(
-        command=(f"cd {shlex.quote(str(p))} || exit 1\n"
-                 + _py_pick_snippet(need_pytest=True)
-                 + f'"$PYPICK" -m pytest {args} 2>&1 | tail -40'),
+        command=(
+            f"cd {shlex.quote(str(p))} || exit 1\n"
+            + _py_pick_snippet(need_pytest=True)
+            + f'"$PYPICK" -m pytest {args} 2>&1 | tail -40'
+        ),
         cwd=".",
     )
 
 
 ALL = [
-    read_file, write_file, edit_file, list_dir, glob, grep, symbols,
-    python_ast, python_check, python_callgraph, python_complexity,
-    python_security, python_imports, add_tool,
+    read_file,
+    write_file,
+    edit_file,
+    list_dir,
+    glob,
+    grep,
+    symbols,
+    python_ast,
+    python_check,
+    python_callgraph,
+    python_complexity,
+    python_security,
+    python_imports,
+    add_tool,
     science_research,
-    bash, web_fetch, http_request, github_api, json_query, code_stats, git_diff, git_log,
-    run_pytest, todo_read, todo_write, git_commit, regex_replace, run_target,
+    bash,
+    web_fetch,
+    http_request,
+    github_api,
+    json_query,
+    code_stats,
+    git_diff,
+    git_log,
+    run_pytest,
+    todo_read,
+    todo_write,
+    git_commit,
+    regex_replace,
+    run_target,
 ]
 
 # Assistant tools (memory, skills, routines, progress updates) live in their own

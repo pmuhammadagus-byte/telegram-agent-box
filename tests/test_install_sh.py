@@ -5,6 +5,7 @@ GitHub yang bisa dipakai memverifikasi isi kode. Yang bisa dilakukan: cetak
 sidik jari isi kode setelah checkout, dan berhenti kalau pemilik sudah
 menentukan `TGAGENT_SHA256` dan nilainya tidak cocok.
 """
+
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,8 +16,7 @@ INSTALL = Path(__file__).resolve().parents[1] / "install.sh"
 
 
 def _bash(script: str, **kw):
-    return subprocess.run(["bash", "-c", script], capture_output=True, text=True,
-                          timeout=120, **kw)
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=120, **kw)
 
 
 def _fn(name: str) -> str:
@@ -53,12 +53,16 @@ def test_tree_hash_matches_git_archive(tmp_path):
     run("git", "add", "-A")
     run("git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "x")
 
-    script = f"{_fn('digest')}\n{_fn('tree_hash')}\ntree_hash \"{repo}\""
+    script = f'{_fn("digest")}\n{_fn("tree_hash")}\ntree_hash "{repo}"'
     got = _bash(script)
     assert got.returncode == 0, got.stderr
     expected = subprocess.run(
         "git -C %s archive --format=tar HEAD | sha256sum | cut -d' ' -f1" % repo,
-        shell=True, capture_output=True, text=True, check=True).stdout.strip()
+        shell=True,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
     assert got.stdout.strip() == expected
     assert len(got.stdout.strip()) == 64
 
@@ -81,12 +85,18 @@ def test_install_stops_on_wrong_fingerprint(tmp_path):
     run("git", "add", "-A")
     run("git", "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "x")
 
-    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": str(tmp_path / "home"),
-           "TGAGENT_REPO": f"file://{repo}", "TGAGENT_DIR": str(tmp_path / "app"),
-           "TGAGENT_NO_SETUP": "1", "TGAGENT_SHA256": "0" * 64}
+    env = {
+        "PATH": "/usr/bin:/bin:/usr/local/bin",
+        "HOME": str(tmp_path / "home"),
+        "TGAGENT_REPO": f"file://{repo}",
+        "TGAGENT_DIR": str(tmp_path / "app"),
+        "TGAGENT_NO_SETUP": "1",
+        "TGAGENT_SHA256": "0" * 64,
+    }
     (tmp_path / "home").mkdir()
-    out = subprocess.run(["bash", str(INSTALL)], capture_output=True, text=True,
-                         env=env, timeout=120)
+    out = subprocess.run(
+        ["bash", str(INSTALL)], capture_output=True, text=True, env=env, timeout=120
+    )
     assert out.returncode != 0
     assert "sidik jari tidak cocok" in out.stdout + out.stderr
     assert not (tmp_path / "app" / ".venv").exists()

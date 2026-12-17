@@ -62,4 +62,4 @@ private_dir(HOME)
 private_dir(TOOLS_DIR)
 private_dir(SKILLS_DIR)
 private_file(AUDIT)  # 0600: baris audit memuat command line
-restrict(ENV)        # jangan dibuat kalau belum ada, hanya dikencangkan
+restrict(ENV)  # jangan dibuat kalau belum ada, hanya dikencangkan

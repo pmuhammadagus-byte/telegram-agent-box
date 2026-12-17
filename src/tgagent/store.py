@@ -66,8 +66,7 @@ def history(chat_id: int) -> list[tuple[str, str]]:
     """Newest-first trimmed to budget, returned oldest-first as (role, content)."""
     with _db() as c:
         rows = c.execute(
-            "SELECT role, content FROM messages WHERE chat_id=? "
-            "ORDER BY id DESC LIMIT ?",
+            "SELECT role, content FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT ?",
             (chat_id, MAX_MSGS),
         ).fetchall()
     out, used = [], 0
@@ -107,7 +106,8 @@ def add_turn(chat_id: int, messages_json: str) -> None:
         c.execute(
             "DELETE FROM turns WHERE chat_id=? AND id NOT IN ("
             " SELECT id FROM turns WHERE chat_id=? ORDER BY id DESC LIMIT ?)",
-            (chat_id, chat_id, TURNS_KEPT))
+            (chat_id, chat_id, TURNS_KEPT),
+        )
 
 
 def turns(chat_id: int, limit: int) -> list[str]:
@@ -115,8 +115,8 @@ def turns(chat_id: int, limit: int) -> list[str]:
     with _db() as c:
         _turns_table(c)
         rows = c.execute(
-            "SELECT messages FROM turns WHERE chat_id=? ORDER BY id DESC LIMIT ?",
-            (chat_id, limit)).fetchall()
+            "SELECT messages FROM turns WHERE chat_id=? ORDER BY id DESC LIMIT ?", (chat_id, limit)
+        ).fetchall()
     return [r[0] for r in rows]
 
 
@@ -156,10 +156,7 @@ def set_owner(uid: int, username: str) -> None:
 
 
 def _auth_fails_table(c: sqlite3.Connection) -> None:
-    c.execute(
-        "CREATE TABLE IF NOT EXISTS auth_fails("
-        " uid INTEGER NOT NULL, ts REAL NOT NULL)"
-    )
+    c.execute("CREATE TABLE IF NOT EXISTS auth_fails( uid INTEGER NOT NULL, ts REAL NOT NULL)")
 
 
 def record_auth_fail(uid: int, now: float, window_s: float) -> None:
@@ -186,14 +183,18 @@ def clear_auth_fails(uid: int) -> None:
 
 def is_authed(uid: int) -> bool:
     with _db() as c:
-        c.execute("CREATE TABLE IF NOT EXISTS authed(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP)")
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS authed(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP)"
+        )
         row = c.execute("SELECT 1 FROM authed WHERE id=?", (uid,)).fetchone()
     return row is not None
 
 
 def set_authed(uid: int) -> None:
     with _db() as c:
-        c.execute("CREATE TABLE IF NOT EXISTS authed(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP)")
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS authed(id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP)"
+        )
         c.execute("INSERT OR IGNORE INTO authed(id) VALUES(?)", (uid,))
 
 
@@ -211,8 +212,9 @@ def _inflight_table(c: sqlite3.Connection) -> None:
 def inflight_begin(chat_id: int, text: str) -> None:
     with _db() as c:
         _inflight_table(c)
-        c.execute("INSERT OR REPLACE INTO inflight(chat_id, text) VALUES(?,?)",
-                  (chat_id, text[:2000]))
+        c.execute(
+            "INSERT OR REPLACE INTO inflight(chat_id, text) VALUES(?,?)", (chat_id, text[:2000])
+        )
 
 
 def inflight_end(chat_id: int) -> None:

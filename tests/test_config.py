@@ -5,8 +5,14 @@ from tgagent.config import Settings
 
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
-    for k in ("TELEGRAM_BOT_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
-              "EXA_API_KEY", "WEB_SEARCH", "MODEL",):
+    for k in (
+        "TELEGRAM_BOT_TOKEN",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "EXA_API_KEY",
+        "WEB_SEARCH",
+        "MODEL",
+    ):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -64,6 +70,7 @@ def test_bad_search(monkeypatch):
 
 def test_harden_env_tightens_world_readable(tmp_path):
     from tgagent import config
+
     f = tmp_path / ".env"
     f.write_text("X=1\n")
     f.chmod(0o664)

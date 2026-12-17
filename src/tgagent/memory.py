@@ -43,9 +43,7 @@ def add(uid: int, text: str) -> tuple[int, bool]:
 def items(uid: int) -> list[tuple[int, str]]:
     with store._db() as c:
         _table(c)
-        return c.execute(
-            "SELECT id, text FROM memories WHERE uid=? ORDER BY id", (uid,)
-        ).fetchall()
+        return c.execute("SELECT id, text FROM memories WHERE uid=? ORDER BY id", (uid,)).fetchall()
 
 
 def delete(uid: int, mem_id: int) -> bool:

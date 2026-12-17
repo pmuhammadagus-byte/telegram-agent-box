@@ -14,8 +14,11 @@ import tgagent.bot as bot_mod
 
 def _defaults() -> dict:
     sig = inspect.signature(bot_mod._progress_after)
-    return {name: p.default for name, p in sig.parameters.items()
-            if p.default is not inspect.Parameter.empty}
+    return {
+        name: p.default
+        for name, p in sig.parameters.items()
+        if p.default is not inspect.Parameter.empty
+    }
 
 
 def test_first_note_comes_early_and_carries_elapsed_time():
@@ -29,8 +32,11 @@ def test_first_note_comes_early_and_carries_elapsed_time():
 def test_cadence_covers_the_whole_worst_case():
     """Jumlah catatan cukup sampai WORST_CASE_S; bukan berhenti di 3 seperti dulu."""
     p = _defaults()
-    covered = (p["delay_s"] + p["every_s"] * (p["slow_after"] - 1)
-               + p["slow_every_s"] * (p["max_notes"] - p["slow_after"]))
+    covered = (
+        p["delay_s"]
+        + p["every_s"] * (p["slow_after"] - 1)
+        + p["slow_every_s"] * (p["max_notes"] - p["slow_after"])
+    )
     assert covered >= agent_mod.WORST_CASE_S, covered
     assert p["max_notes"] > 3
     assert p["slow_every_s"] >= p["every_s"]  # makin lama makin jarang, bukan spam

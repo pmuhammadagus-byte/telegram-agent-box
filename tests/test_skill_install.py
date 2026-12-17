@@ -1,4 +1,5 @@
 """Installing SKILL.md skills from a GitHub repo tarball."""
+
 import io
 import stat
 import tarfile
@@ -21,10 +22,8 @@ def _tarball(files: dict[str, str]) -> bytes:
 
 REPO = {
     "README.md": "# superpowers",
-    "skills/brainstorming/SKILL.md":
-        "---\nname: brainstorming\ndescription: \"Use before writing code\"\n---\n# Brainstorming\nAsk.",
-    "skills/systematic-debugging/SKILL.md":
-        "---\nname: Systematic Debugging\ndescription: >\n  Use when a bug\n  appears\n---\nSteps.",
+    "skills/brainstorming/SKILL.md": '---\nname: brainstorming\ndescription: "Use before writing code"\n---\n# Brainstorming\nAsk.',
+    "skills/systematic-debugging/SKILL.md": "---\nname: Systematic Debugging\ndescription: >\n  Use when a bug\n  appears\n---\nSteps.",
     "skills/systematic-debugging/root-cause.md": "trace back",
     "skills/systematic-debugging/scripts/check.sh": "#!/bin/sh\ntrue\n",
     "skills/no-front/SKILL.md": "# Plain heading\nbody",
@@ -45,21 +44,33 @@ def _env(monkeypatch, tmp_path):
     return seen
 
 
-@pytest.mark.parametrize("src,want", [
-    ("obra/superpowers", ("obra", "superpowers", "", "")),
-    ("obra/superpowers/skills/brainstorming", ("obra", "superpowers", "", "skills/brainstorming")),
-    ("https://github.com/obra/superpowers", ("obra", "superpowers", "", "")),
-    ("https://github.com/obra/superpowers/tree/main/skills", ("obra", "superpowers", "main", "skills")),
-    ("obra/superpowers@v4.0.0", ("obra", "superpowers", "v4.0.0", "")),
-])
+@pytest.mark.parametrize(
+    "src,want",
+    [
+        ("obra/superpowers", ("obra", "superpowers", "", "")),
+        (
+            "obra/superpowers/skills/brainstorming",
+            ("obra", "superpowers", "", "skills/brainstorming"),
+        ),
+        ("https://github.com/obra/superpowers", ("obra", "superpowers", "", "")),
+        (
+            "https://github.com/obra/superpowers/tree/main/skills",
+            ("obra", "superpowers", "main", "skills"),
+        ),
+        ("obra/superpowers@v4.0.0", ("obra", "superpowers", "v4.0.0", "")),
+    ],
+)
 def test_parse_source(src, want):
     assert skills.parse_source(src) == want
 
 
 def test_install_whole_repo(tmp_path):
     res = dict(skills.install("obra/superpowers"))
-    assert res == {"brainstorming": "dipasang", "systematic-debugging": "dipasang",
-                   "no-front": "dipasang"}
+    assert res == {
+        "brainstorming": "dipasang",
+        "systematic-debugging": "dipasang",
+        "no-front": "dipasang",
+    }
     idx = dict(skills.index())
     assert idx["brainstorming"] == "Use before writing code"
     assert idx["systematic-debugging"] == "Use when a bug appears"
@@ -68,13 +79,21 @@ def test_install_whole_repo(tmp_path):
     assert "root-cause.md" in text
     assert skills.read("systematic-debugging", "root-cause.md") == "trace back"
     assert "evil" not in idx and not (tmp_path.parent / "escape").exists()
-    assert (tmp_path / "brainstorming" / ".source").read_text().startswith("github:obra/superpowers")
+    assert (
+        (tmp_path / "brainstorming" / ".source").read_text().startswith("github:obra/superpowers")
+    )
 
 
 def test_install_subdir_and_no_overwrite():
-    assert skills.install("obra/superpowers/skills/brainstorming") == [("brainstorming", "dipasang")]
-    assert skills.install("obra/superpowers/skills/brainstorming") == [("brainstorming", "dilewati (sudah ada)")]
-    assert skills.install("obra/superpowers/skills/brainstorming", overwrite=True) == [("brainstorming", "dipasang")]
+    assert skills.install("obra/superpowers/skills/brainstorming") == [
+        ("brainstorming", "dipasang")
+    ]
+    assert skills.install("obra/superpowers/skills/brainstorming") == [
+        ("brainstorming", "dilewati (sudah ada)")
+    ]
+    assert skills.install("obra/superpowers/skills/brainstorming", overwrite=True) == [
+        ("brainstorming", "dipasang")
+    ]
 
 
 def test_cli_install_hapus_list(capsys):
@@ -156,8 +175,7 @@ def test_installed_files_and_dirs_are_private(tmp_path):
     d = tmp_path / "systematic-debugging"
     assert stat.S_IMODE(d.stat().st_mode) == 0o700
     assert stat.S_IMODE((d / "scripts").stat().st_mode) == 0o700
-    for f in (d / "SKILL.md", d / "root-cause.md", d / "scripts" / "check.sh",
-              d / ".source"):
+    for f in (d / "SKILL.md", d / "root-cause.md", d / "scripts" / "check.sh", d / ".source"):
         assert stat.S_IMODE(f.stat().st_mode) == 0o600, f
     # isi SKILL.md dulu 0644: mode lama diperbaiki saat dipasang ulang
     (d / "SKILL.md").chmod(0o644)

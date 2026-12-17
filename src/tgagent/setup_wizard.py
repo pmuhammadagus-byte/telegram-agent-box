@@ -47,9 +47,12 @@ def wizard(existing: dict[str, str], ask: Ask = _ask, out=print) -> dict[str, st
     choice = ask("Pilih 1/2/3", "3" if v.get("OPENAI_BASE_URL") else "1", False)
     model, key_name, kind = MODELS.get(choice, MODELS["1"])
     if kind == "custom":
-        v["OPENAI_BASE_URL"] = ask("Base URL (mis. https://api.tokenobral.my.id/v1)",
-                                   v.get("OPENAI_BASE_URL", ""), False)
-        cur = v.get("MODEL", "").split(":", 1)[-1] if v.get("MODEL", "").startswith("openai:") else ""
+        v["OPENAI_BASE_URL"] = ask(
+            "Base URL (mis. https://api.tokenobral.my.id/v1)", v.get("OPENAI_BASE_URL", ""), False
+        )
+        cur = (
+            v.get("MODEL", "").split(":", 1)[-1] if v.get("MODEL", "").startswith("openai:") else ""
+        )
         model = "openai:" + ask("Nama model di endpoint itu", cur or "obral-gpt", False)
     v["MODEL"] = model
     v[key_name] = ask(f"API key ({key_name})", v.get(key_name, ""), True)
@@ -64,7 +67,9 @@ def wizard(existing: dict[str, str], ask: Ask = _ask, out=print) -> dict[str, st
 
     v.setdefault("AUTH_CODE", secrets.token_urlsafe(9))
     v["TIMEZONE"] = ask("Zona waktu", v.get("TIMEZONE", "Asia/Jakarta"), False)
-    v["SANDBOX_ROOT"] = ask("Folder kerja agent", v.get("SANDBOX_ROOT", str(Path.home() / "tgagent-workspace")), False)
+    v["SANDBOX_ROOT"] = ask(
+        "Folder kerja agent", v.get("SANDBOX_ROOT", str(Path.home() / "tgagent-workspace")), False
+    )
     Path(v["SANDBOX_ROOT"]).expanduser().mkdir(parents=True, exist_ok=True)
     return v
 
@@ -114,8 +119,9 @@ def _start_background(exe: str) -> str:
     return doctor.start_background()
 
 
-def install_service(exe: str | None = None, run=subprocess.run, home: Path | None = None,
-                    start=_start_background) -> str:
+def install_service(
+    exe: str | None = None, run=subprocess.run, home: Path | None = None, start=_start_background
+) -> str:
     """Write ~/.config/systemd/user/tgagent-bot.service and enable it."""
     exe = exe or shutil.which("tgagent") or str(Path(sys.executable).with_name("tgagent"))
     home = home or Path.home()
@@ -124,9 +130,11 @@ def install_service(exe: str | None = None, run=subprocess.run, home: Path | Non
     unit.write_text(unit_text(exe))
     # restart, not just enable --now: a bot already running from before an
     # update would otherwise keep running the old code.
-    for cmd in (["systemctl", "--user", "daemon-reload"],
-                ["systemctl", "--user", "enable", "tgagent-bot.service"],
-                ["systemctl", "--user", "restart", "tgagent-bot.service"]):
+    for cmd in (
+        ["systemctl", "--user", "daemon-reload"],
+        ["systemctl", "--user", "enable", "tgagent-bot.service"],
+        ["systemctl", "--user", "restart", "tgagent-bot.service"],
+    ):
         try:
             r = run(cmd, capture_output=True, text=True)
         except FileNotFoundError:
@@ -137,9 +145,11 @@ def install_service(exe: str | None = None, run=subprocess.run, home: Path | Non
             from tgagent import doctor
 
             started = start(exe)
-            return (f"systemd user tidak bisa dipakai ({err}).\n{started}\n"
-                    "Bot ini berhenti kalau server reboot; jalankan lagi: tgagent --bot &\n"
-                    f"(atau manual: nohup tgagent --bot > {doctor.LOG_FILE} 2>&1 &)")
+            return (
+                f"systemd user tidak bisa dipakai ({err}).\n{started}\n"
+                "Bot ini berhenti kalau server reboot; jalankan lagi: tgagent --bot &\n"
+                f"(atau manual: nohup tgagent --bot > {doctor.LOG_FILE} 2>&1 &)"
+            )
     # Without linger, user services die when the SSH session closes and the
     # bot goes silent the moment you log out.
     user = getpass.getuser()
@@ -148,8 +158,14 @@ def install_service(exe: str | None = None, run=subprocess.run, home: Path | Non
         linger = lr.returncode == 0
     except FileNotFoundError:
         linger = False
-    note = "" if linger else (f"\nPeringatan: linger gagal, bot bisa mati saat logout. "
-                              f"Jalankan: sudo loginctl enable-linger {user}")
+    note = (
+        ""
+        if linger
+        else (
+            f"\nPeringatan: linger gagal, bot bisa mati saat logout. "
+            f"Jalankan: sudo loginctl enable-linger {user}"
+        )
+    )
     return f"service aktif: {unit}\nCek: tgagent doctor{note}"
 
 

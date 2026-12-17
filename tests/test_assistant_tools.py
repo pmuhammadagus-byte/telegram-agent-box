@@ -29,9 +29,12 @@ async def test_memory_tools(turn):
 
 async def test_skill_tools(turn):
     from tgagent import paths
+
     d = paths.SKILLS_DIR / "ringkas-berita"
     d.mkdir()
-    (d / "SKILL.md").write_text("---\nname: ringkas-berita\ndescription: Ringkas berita AI\n---\n1. web_search\n")
+    (d / "SKILL.md").write_text(
+        "---\nname: ringkas-berita\ndescription: Ringkas berita AI\n---\n1. web_search\n"
+    )
     assert "ringkas-berita: Ringkas berita AI" in await at.skill_list()
     assert "web_search" in await at.skill_read(name="ringkas-berita")
     assert (await at.skill_read(name="../x")).startswith("ERROR")

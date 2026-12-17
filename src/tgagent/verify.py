@@ -14,21 +14,45 @@ import re
 from dataclasses import dataclass, field
 
 # Tools whose success means something on disk / remote really changed.
-WRITE_TOOLS = {"write_file", "edit_file", "regex_replace", "git_commit", "bash",
-               "delegate", "add_tool"}
+WRITE_TOOLS = {
+    "write_file",
+    "edit_file",
+    "regex_replace",
+    "git_commit",
+    "bash",
+    "delegate",
+    "add_tool",
+}
 # A bash call counts as a change only when the command can change something.
 _BASH_WRITE = re.compile(
     r"sed\s+-i|perl\s+-[a-z]*i|(?<![0-9&>])>{1,2}(?!&)|\btee\b|\bmv\b|\bcp\b|\brm\b|\bpatch\b|\bmkdir\b|"
     r"\btouch\b|\bchmod\b|\bln\b|\bgit\s+(commit|apply|checkout|reset|merge|push|am|mv|rm)\b|"
     r"\b(pip|pip3|npm|pnpm|yarn|apt|apt-get|uv|cargo|go)\s+(install|add|get|sync)\b|"
-    r"\bcurl\b[^|]*\s-[a-zA-Z]*o\b|\bwget\b")
+    r"\bcurl\b[^|]*\s-[a-zA-Z]*o\b|\bwget\b"
+)
 # MCP tools are named <connector>_<tool>; these fragments mean a write.
-_MCP_WRITE = ("create_or_update", "push_files", "delete_file", "create_branch",
-              "create_pull_request", "update_", "merge_", "create_issue", "add_")
+_MCP_WRITE = (
+    "create_or_update",
+    "push_files",
+    "delete_file",
+    "create_branch",
+    "create_pull_request",
+    "update_",
+    "merge_",
+    "create_issue",
+    "add_",
+)
 
 # Secret names the bot itself reads; any MCP_<NAME>_TOKEN is valid too.
-KNOWN_SECRETS = {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN",
-                 "EXA_API_KEY", "GITHUB_TOKEN", "AUTH_CODE", "WEBHOOK_SECRET"}
+KNOWN_SECRETS = {
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "TELEGRAM_BOT_TOKEN",
+    "EXA_API_KEY",
+    "GITHUB_TOKEN",
+    "AUTH_CODE",
+    "WEBHOOK_SECRET",
+}
 
 
 @dataclass
@@ -42,8 +66,8 @@ class Call:
 @dataclass
 class Problem:
     kind: str
-    retry: str          # what the model is told to do about it
-    note: str = ""      # appended to the reply when the model will not fix it
+    retry: str  # what the model is told to do about it
+    note: str = ""  # appended to the reply when the model will not fix it
     rewrites: dict[str, str] = field(default_factory=dict)  # exact fixes in the text
 
 
@@ -71,8 +95,13 @@ def _text(content) -> str:
 
 def ledger(messages) -> list[Call]:
     """Every tool call in `messages`, paired with its result by call id."""
-    from pydantic_ai.messages import (ModelRequest, ModelResponse, RetryPromptPart,
-                                      ToolCallPart, ToolReturnPart)
+    from pydantic_ai.messages import (
+        ModelRequest,
+        ModelResponse,
+        RetryPromptPart,
+        ToolCallPart,
+        ToolReturnPart,
+    )
 
     calls: dict[str, Call] = {}
     order: list[str] = []
@@ -103,8 +132,9 @@ def is_write(c: Call) -> bool:
     if c.name == "regex_replace":
         return c.output.startswith("edited")
     if c.name == "github_api":
-        return (str(c.args.get("method", "GET")).upper() != "GET"
-                and bool(re.match(r"status=2\d\d\b", c.output)))
+        return str(c.args.get("method", "GET")).upper() != "GET" and bool(
+            re.match(r"status=2\d\d\b", c.output)
+        )
     if c.name == "bash":
         return bool(_BASH_WRITE.search(str(c.args.get("command", ""))))
     return c.name in WRITE_TOOLS or any(f in c.name for f in _MCP_WRITE)
@@ -114,9 +144,14 @@ def summary(calls: list[Call], limit: int = 12) -> str:
     """'grep showOrder (no matches), read_file app.js, edit_file app.js (gagal)'."""
     out = []
     for c in calls[-limit:]:
-        hint = next((str(c.args[k]) for k in ("path", "pattern", "command", "source",
-                                               "name", "url", "task", "query")
-                     if c.args.get(k)), "")
+        hint = next(
+            (
+                str(c.args[k])
+                for k in ("path", "pattern", "command", "source", "name", "url", "task", "query")
+                if c.args.get(k)
+            ),
+            "",
+        )
         item = c.name + (f" {hint[:40]}" if hint else "")
         if not c.ok:
             item += " (gagal)"
@@ -150,24 +185,27 @@ _FIX_CLAIM = re.compile(
     r"\b(diperbaiki|dibetulkan|fixed)\b|"
     r"\b(sudah|telah|berhasil|selesai)\s+(saya\s+|kami\s+)?(di)?"
     r"(perbaiki|betulkan|ubah|edit|fix|update|tulis|ganti|commit|push)\w*",
-    re.I)
+    re.I,
+)
 # "added / removed / installed / scheduled" also accepts the assistant's own state tools
 _DONE_CLAIM = re.compile(
     r"\b(sudah|telah|berhasil|selesai)\s+(saya\s+|kami\s+)?(di)?"
     r"(tambah|hapus|pasang|install|instal|simpan|jadwalkan)\w*",
-    re.I)
-STATE_TOOLS = {"routine_add", "routine_delete", "remember", "forget",
-               "todo_write", "send_file"}
+    re.I,
+)
+STATE_TOOLS = {"routine_add", "routine_delete", "remember", "forget", "todo_write", "send_file"}
 
 _OFFER = re.compile(
     r"\b(mau|perlu|ingin|boleh|apakah)\s+(saya\s+|aku\s+|kamu\s+|anda\s+|kita\s+)?"
     r"(saya\s+)?(cek|periksa|tes|test|lihat|verifikasi|pastikan)\w*[^.?\n]{0,60}\?",
-    re.I)
+    re.I,
+)
 
 _TOKEN_ASK = re.compile(
     r"\b(kirim|kirimkan|berikan|kasih|paste|tempel|tempelkan|bagikan|share|masukkan)\w*"
     r"\s+(\w+\s+){0,4}(token|pat|api[ _-]?key|password|kata sandi|secret)\b",
-    re.I)
+    re.I,
+)
 _TOKEN_SAFE = re.compile(r"tgagent secret|di mesin|\.env", re.I)
 
 _SECRET_CMD = re.compile(r"tgagent\s+secret\s+([A-Za-z0-9_\-]+)")
@@ -176,15 +214,19 @@ _MISSING = re.compile(
     r"\b(repo|repositori|repository|file|berkas|folder|direktori|skill|konektor|branch|"
     r"fungsi|function|akun|user)\b[^.\n]{0,60}?\b(tidak ada|tidak ditemukan|tidak exist|"
     r"tidak eksis|belum ada|nggak ada|gak ada|does not exist|doesn't exist|not found)\b",
-    re.I)
+    re.I,
+)
 
 _DIAGNOSIS = re.compile(
     r"\b(bug|rusak|salah|keliru|crash|masalah\w*|penyebab\w*|biang|diperbaiki|perbaiki|fix\w*)\b",
-    re.I)
+    re.I,
+)
 # Jejak tool-call yang tidak boleh sampai ke pemilik (bocor 16 Des ke chat).
 _TRACE_TEXT = re.compile(
     r"ToolCallPart|ToolReturnPart|ModelResponse|ModelRequest|tool_calls?\b|"
-    r"functions\.\w+|assistant to=|<!?\s*/?\s*tool_[a-z_]*\s*>", re.I)
+    r"functions\.\w+|assistant to=|<!?\s*/?\s*tool_[a-z_]*\s*>",
+    re.I,
+)
 
 
 def _tool_leaks(reply: str, prompt: str, turn: list[Call], known: str = "") -> list[str]:
@@ -200,8 +242,9 @@ def _tool_leaks(reply: str, prompt: str, turn: list[Call], known: str = "") -> l
     """
     from tgagent import humanize
 
-    grounded = (prompt + "\n" + known + "\n" + "\n".join(
-        _text(c.args) + "\n" + c.output for c in turn)).lower()
+    grounded = (
+        prompt + "\n" + known + "\n" + "\n".join(_text(c.args) + "\n" + c.output for c in turn)
+    ).lower()
     suspects = humanize.suspect_names()
     out = []
     for name in sorted(humanize.tool_names()):
@@ -218,24 +261,80 @@ def _tool_leaks(reply: str, prompt: str, turn: list[Call], known: str = "") -> l
 
 _IDENT = re.compile(r"(?<![\w.$/])((?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*)\(")
 
-_COMMON = {"print", "len", "range", "open", "str", "int", "float", "dict", "list", "set",
-           "map", "filter", "format", "join", "split", "append", "get", "post", "put",
-           "fetch", "require", "import", "super", "self", "this", "main", "init", "log",
-           "type", "repr", "sum", "min", "max", "sorted", "isinstance", "input", "then",
-           "catch", "error", "warn", "info", "debug", "push", "pop", "keys", "values",
-           "items", "run", "exec", "eval", "test", "assert", "return", "if", "for", "while"}
+_COMMON = {
+    "print",
+    "len",
+    "range",
+    "open",
+    "str",
+    "int",
+    "float",
+    "dict",
+    "list",
+    "set",
+    "map",
+    "filter",
+    "format",
+    "join",
+    "split",
+    "append",
+    "get",
+    "post",
+    "put",
+    "fetch",
+    "require",
+    "import",
+    "super",
+    "self",
+    "this",
+    "main",
+    "init",
+    "log",
+    "type",
+    "repr",
+    "sum",
+    "min",
+    "max",
+    "sorted",
+    "isinstance",
+    "input",
+    "then",
+    "catch",
+    "error",
+    "warn",
+    "info",
+    "debug",
+    "push",
+    "pop",
+    "keys",
+    "values",
+    "items",
+    "run",
+    "exec",
+    "eval",
+    "test",
+    "assert",
+    "return",
+    "if",
+    "for",
+    "while",
+}
 
 # Telling the owner to do by hand what a tool could do.
 _HANDOFF = re.compile(
     r"\b(secara manual|manual(ly)? (lewat|di|via)|lakukan (sendiri|manual)|"
     r"(buka|masuk ke|pergi ke)\s+(halaman\s+)?(settings|pengaturan|setelan)|"
     r"settings\s*(>|→|->)|klik\s+(tombol\s+)?\w+|"
-    r"(di|lewat|melalui|via)\s+(ui|web|website|situs|dashboard)\s+github)", re.I)
+    r"(di|lewat|melalui|via)\s+(ui|web|website|situs|dashboard)\s+github)",
+    re.I,
+)
 _HOWTO = re.compile(r"\b(cara(nya)?|gimana|bagaimana|langkah|tutorial|jelaskan|how)\b", re.I)
 _CANT = re.compile(
     r"\b(tidak|tak|nggak|gak|belum)\s+(bisa|dapat|mampu)\s+(\w+\s+){0,3}?"
     r"(dari sini|lewat sini|di sini|otomatis|lewat api|via api|lewat bot)|"
-    r"\b(di luar|bukan) (kemampuan|wewenang)ku\b|tidak punya akses", re.I)
+    r"\b(di luar|bukan) (kemampuan|wewenang)ku\b|tidak punya akses",
+    re.I,
+)
 _HTTP_STATUS = re.compile(r"(?:status=|HTTP |menjawab )(\d{3})\b")
 _GITHUB_ACT = ("github_api",)
 _GITHUB_MENTION = re.compile(r"github|\brepo\b|pages", re.I)
@@ -252,8 +351,9 @@ def _gh_tool(c: Call) -> bool:
 
 def _unauth_github(c: Call) -> bool:
     """An http_request/web_fetch to api.github.com: these never carry a token."""
-    return c.name in ("http_request", "web_fetch") and \
-        "api.github.com" in str(c.args.get("url", ""))
+    return c.name in ("http_request", "web_fetch") and "api.github.com" in str(
+        c.args.get("url", "")
+    )
 
 
 _INSTALL_ASK = re.compile(r"\b(install|instal|pasang|pasangkan)\b", re.I)
@@ -272,7 +372,7 @@ def install_request(prompt: str) -> bool:
 def _claims(reply: str, rx: re.Pattern) -> list[str]:
     out = []
     for m in rx.finditer(reply):
-        if not _NEG.search(reply[max(0, m.start() - 20):m.start()]):
+        if not _NEG.search(reply[max(0, m.start() - 20) : m.start()]):
             out.append(m.group(0))
     return out
 
@@ -295,8 +395,14 @@ def identifiers(text: str) -> set[str]:
     return out
 
 
-def check(reply: str, turn: list[Call], *, prompt: str = "", known: str = "",
-          connectors: list[str] | None = None) -> list[Problem]:
+def check(
+    reply: str,
+    turn: list[Call],
+    *,
+    prompt: str = "",
+    known: str = "",
+    connectors: list[str] | None = None,
+) -> list[Problem]:
     """Problems in `reply` given the calls made this turn. `known` is text the
     reply may legitimately draw on: user messages and tool input/output from
     this and earlier turns, plus the tool names."""
@@ -309,57 +415,75 @@ def check(reply: str, turn: list[Call], *, prompt: str = "", known: str = "",
     if not writes and not states:
         claims += _claims(reply, _DONE_CLAIM)
     if claims:
-        failed = [c for c in turn if not c.ok and (c.name in WRITE_TOOLS or
-                                                    any(f in c.name for f in _MCP_WRITE))]
-        why = (f" Tool yang mengubah gagal: {summary(failed)}." if failed else
-               " Tidak ada tool yang mengubah file/sistem yang berhasil di giliran ini.")
-        problems.append(Problem(
-            "unverified_claim",
-            f"Jawabanmu mengklaim \"{claims[0]}\" padahal belum terjadi.{why} "
-            "Kerjakan perubahannya sekarang dengan tool (baca file dulu, lalu edit_file/"
-            "write_file, lalu cek hasilnya), atau tulis ulang jawaban sebagai usulan "
-            "tanpa klaim sudah diperbaiki.",
-            "(Catatan: tidak ada file yang diubah di giliran ini; yang di atas baru usulan, "
-            "belum diterapkan.)"))
+        failed = [
+            c
+            for c in turn
+            if not c.ok and (c.name in WRITE_TOOLS or any(f in c.name for f in _MCP_WRITE))
+        ]
+        why = (
+            f" Tool yang mengubah gagal: {summary(failed)}."
+            if failed
+            else " Tidak ada tool yang mengubah file/sistem yang berhasil di giliran ini."
+        )
+        problems.append(
+            Problem(
+                "unverified_claim",
+                f'Jawabanmu mengklaim "{claims[0]}" padahal belum terjadi.{why} '
+                "Kerjakan perubahannya sekarang dengan tool (baca file dulu, lalu edit_file/"
+                "write_file, lalu cek hasilnya), atau tulis ulang jawaban sebagai usulan "
+                "tanpa klaim sudah diperbaiki.",
+                "(Catatan: tidak ada file yang diubah di giliran ini; yang di atas baru usulan, "
+                "belum diterapkan.)",
+            )
+        )
 
-    grounded = known + "\n" + prompt + "\n" + "\n".join(
-        _text(c.args) + "\n" + c.output for c in turn)
-    ghost = sorted(i for i in identifiers(reply)
-                   if i.split(".")[-1] not in grounded)
+    grounded = (
+        known + "\n" + prompt + "\n" + "\n".join(_text(c.args) + "\n" + c.output for c in turn)
+    )
+    ghost = sorted(i for i in identifiers(reply) if i.split(".")[-1] not in grounded)
     # Only a diagnosis of existing code must be grounded; new code the user
     # asked for (an example, a snippet) naturally has new names.
     if len(ghost) >= 2 and _DIAGNOSIS.search(reply) and not re.search(r"\busulan", reply, re.I):
         names = ", ".join(ghost[:6])
-        problems.append(Problem(
-            "ungrounded_code",
-            f"Kamu menyebut {names} padahal nama itu tidak muncul di file atau output "
-            "tool mana pun yang sudah kamu lihat. Jangan mengarang kode. Cari dulu "
-            "(grep/list_dir/read_file); kalau memang tidak ada, katakan tidak ketemu, "
-            "sebut di mana sudah dicari, dan tanya file/repo mana yang dimaksud. "
-            "Kalau itu kode usulan baru, tulis jelas sebagai usulan.",
-            f"(Catatan: {names} tidak ditemukan di file yang dibaca; anggap dugaan, belum dicek.)"))
+        problems.append(
+            Problem(
+                "ungrounded_code",
+                f"Kamu menyebut {names} padahal nama itu tidak muncul di file atau output "
+                "tool mana pun yang sudah kamu lihat. Jangan mengarang kode. Cari dulu "
+                "(grep/list_dir/read_file); kalau memang tidak ada, katakan tidak ketemu, "
+                "sebut di mana sudah dicari, dan tanya file/repo mana yang dimaksud. "
+                "Kalau itu kode usulan baru, tulis jelas sebagai usulan.",
+                f"(Catatan: {names} tidak ditemukan di file yang dibaca; anggap dugaan, belum dicek.)",
+            )
+        )
 
     if _OFFER.search(reply):
-        problems.append(Problem(
-            "offer_to_check",
-            "Jangan menawarkan \"mau saya cek?\". Kalau bisa dicek dengan tool "
-            "(mcp_list, mcp_test, list_dir, grep, web_fetch, bash, dll), cek sekarang lalu "
-            "laporkan hasilnya. Aksi yang tidak bisa dibatalkan tetap minta konfirmasi."))
+        problems.append(
+            Problem(
+                "offer_to_check",
+                'Jangan menawarkan "mau saya cek?". Kalau bisa dicek dengan tool '
+                "(mcp_list, mcp_test, list_dir, grep, web_fetch, bash, dll), cek sekarang lalu "
+                "laporkan hasilnya. Aksi yang tidak bisa dibatalkan tetap minta konfirmasi.",
+            )
+        )
 
     for m in _TOKEN_ASK.finditer(reply):
-        before = reply[max(0, m.start() - 25):m.start()]
-        window = reply[max(0, m.start() - 80):m.end() + 80]
+        before = reply[max(0, m.start() - 25) : m.start()]
+        window = reply[max(0, m.start() - 80) : m.end() + 80]
         if _NEG.search(before) or re.search(r"\b(jangan|dilarang)\b", before, re.I):
             continue
         if _TOKEN_SAFE.search(window):
             continue
-        problems.append(Problem(
-            "token_in_chat",
-            "Jangan pernah meminta token/PAT/API key lewat chat. Pemilik memasangnya di "
-            "mesin bot: tgagent secret MCP_<NAMA>_TOKEN (mis. MCP_GITHUB_TOKEN), lalu "
-            "/mcp test <nama>. Tulis ulang jawabannya dengan jalur itu.",
-            "(Catatan: jangan kirim token lewat chat. Pasang di mesin bot dengan "
-            "tgagent secret MCP_<NAMA>_TOKEN.)"))
+        problems.append(
+            Problem(
+                "token_in_chat",
+                "Jangan pernah meminta token/PAT/API key lewat chat. Pemilik memasangnya di "
+                "mesin bot: tgagent secret MCP_<NAMA>_TOKEN (mis. MCP_GITHUB_TOKEN), lalu "
+                "/mcp test <nama>. Tulis ulang jawabannya dengan jalur itu.",
+                "(Catatan: jangan kirim token lewat chat. Pasang di mesin bot dengan "
+                "tgagent secret MCP_<NAMA>_TOKEN.)",
+            )
+        )
         break
 
     bad = {}
@@ -370,87 +494,119 @@ def check(reply: str, turn: list[Call], *, prompt: str = "", known: str = "",
         bad[m.group(0)] = f"tgagent secret {_secret_fix(name, connectors)}"
     if bad:
         pairs = "; ".join(f"{k} -> {v}" for k, v in bad.items())
-        problems.append(Problem(
-            "wrong_secret_name",
-            f"Nama secret salah: {pairs}. Token konektor MCP selalu bernama "
-            "MCP_<NAMA>_TOKEN sesuai nama konektornya (cek dengan mcp_list).",
-            rewrites=bad))
+        problems.append(
+            Problem(
+                "wrong_secret_name",
+                f"Nama secret salah: {pairs}. Token konektor MCP selalu bernama "
+                "MCP_<NAMA>_TOKEN sesuai nama konektornya (cek dengan mcp_list).",
+                rewrites=bad,
+            )
+        )
 
     if _MISSING.search(reply) and not turn:
-        problems.append(Problem(
-            "unchecked_missing",
-            "Kamu menyimpulkan sesuatu tidak ada tanpa memeriksa apa pun di giliran ini. "
-            "Cek dulu dengan tool (list_dir/grep, github_api atau konektor github, "
-            "skill_list, mcp_list). 404 = salah nama atau tidak ada akses.",
-            "(Catatan: belum dicek dengan tool di giliran ini.)"))
+        problems.append(
+            Problem(
+                "unchecked_missing",
+                "Kamu menyimpulkan sesuatu tidak ada tanpa memeriksa apa pun di giliran ini. "
+                "Cek dulu dengan tool (list_dir/grep, github_api atau konektor github, "
+                "skill_list, mcp_list). 404 = salah nama atau tidak ada akses.",
+                "(Catatan: belum dicek dengan tool di giliran ini.)",
+            )
+        )
 
     gh_tried = any(_gh_tool(c) for c in turn)
     anon = [c for c in turn if _unauth_github(c) and _status(c) in (401, 403, 404)]
     if anon and not gh_tried:
-        problems.append(Problem(
-            "unauthenticated_github",
-            f"{summary(anon)} memanggil api.github.com TANPA token, jadi repo private "
-            f"selalu tampak {_status(anon[0])}. Ulangi dengan github_api (membawa token "
-            "GitHub pemilik) sebelum menyimpulkan apa pun.",
-            "(Catatan: dicek tanpa token GitHub; repo private memang tampak 404 tanpa token.)"))
+        problems.append(
+            Problem(
+                "unauthenticated_github",
+                f"{summary(anon)} memanggil api.github.com TANPA token, jadi repo private "
+                f"selalu tampak {_status(anon[0])}. Ulangi dengan github_api (membawa token "
+                "GitHub pemilik) sebelum menyimpulkan apa pun.",
+                "(Catatan: dicek tanpa token GitHub; repo private memang tampak 404 tanpa token.)",
+            )
+        )
 
     howto = bool(_HOWTO.search(prompt or ""))
-    if _HANDOFF.search(reply) and not howto and not gh_tried and \
-            _GITHUB_MENTION.search(prompt + "\n" + reply):
-        problems.append(Problem(
-            "manual_handoff",
-            "Kamu menyuruh pemilik mengerjakannya manual di web/UI, padahal github_api bisa "
-            "melakukannya dengan token pemilik (Pages, settings, visibilitas, releases, dll). "
-            "Kerjakan sendiri dengan github_api. Kalau GitHub menolak, laporkan status dan "
-            "alasan aslinya lalu tawarkan jalan keluar yang bisa kamu jalankan.",
-            "(Catatan: ini belum dicoba lewat jalur GitHub.)"))
+    if (
+        _HANDOFF.search(reply)
+        and not howto
+        and not gh_tried
+        and _GITHUB_MENTION.search(prompt + "\n" + reply)
+    ):
+        problems.append(
+            Problem(
+                "manual_handoff",
+                "Kamu menyuruh pemilik mengerjakannya manual di web/UI, padahal github_api bisa "
+                "melakukannya dengan token pemilik (Pages, settings, visibilitas, releases, dll). "
+                "Kerjakan sendiri dengan github_api. Kalau GitHub menolak, laporkan status dan "
+                "alasan aslinya lalu tawarkan jalan keluar yang bisa kamu jalankan.",
+                "(Catatan: ini belum dicoba lewat jalur GitHub.)",
+            )
+        )
 
     if _CANT.search(reply):
         failed = [c for c in turn if _status(c) >= 400 or not c.ok]
         codes = {str(_status(c)) for c in failed if _status(c)}
         if not turn:
-            problems.append(Problem(
-                "cant_untried",
-                "Kamu bilang tidak bisa tanpa mencoba apa pun. Coba dulu dengan tool yang ada "
-                "(github_api, bash, konektor MCP, http_request), lalu laporkan hasil nyatanya.",
-                "(Catatan: belum dicoba dengan tool di giliran ini.)"))
+            problems.append(
+                Problem(
+                    "cant_untried",
+                    "Kamu bilang tidak bisa tanpa mencoba apa pun. Coba dulu dengan tool yang ada "
+                    "(github_api, bash, konektor MCP, http_request), lalu laporkan hasil nyatanya.",
+                    "(Catatan: belum dicoba dengan tool di giliran ini.)",
+                )
+            )
         elif codes and not any(code in reply for code in codes):
-            problems.append(Problem(
-                "vague_failure",
-                f"Kamu bilang tidak bisa, tapi tidak menyebut jawaban sebenarnya (status "
-                f"{', '.join(sorted(codes))}) dari {summary(failed)}. Laporkan status dan "
-                "alasan asli dari output tool, lalu tawarkan jalan keluar konkret yang bisa "
-                "kamu jalankan (dengan persetujuan bila perlu).",
-                f"(Catatan: server menjawab status {', '.join(sorted(codes))}; lihat alasannya "
-                "di output tool.)"))
+            problems.append(
+                Problem(
+                    "vague_failure",
+                    f"Kamu bilang tidak bisa, tapi tidak menyebut jawaban sebenarnya (status "
+                    f"{', '.join(sorted(codes))}) dari {summary(failed)}. Laporkan status dan "
+                    "alasan asli dari output tool, lalu tawarkan jalan keluar konkret yang bisa "
+                    "kamu jalankan (dengan persetujuan bila perlu).",
+                    f"(Catatan: server menjawab status {', '.join(sorted(codes))}; lihat alasannya "
+                    "di output tool.)",
+                )
+            )
 
-    if install_request(prompt) \
-            and any(c.ok and is_write(c) and _SKILL_FILE.search(_text(c.args)) for c in turn):
-        problems.append(Problem(
-            "faked_skill",
-            "User minta MEMASANG skill dari luar, tapi kamu menulis file skill sendiri. "
-            "Skill hanya dipasang lewat terminal: tgagent skill install <owner/repo>.",
-            "(Catatan: file skill di atas ditulis sendiri, bukan dipasang dari sumbernya.)"))
+    if install_request(prompt) and any(
+        c.ok and is_write(c) and _SKILL_FILE.search(_text(c.args)) for c in turn
+    ):
+        problems.append(
+            Problem(
+                "faked_skill",
+                "User minta MEMASANG skill dari luar, tapi kamu menulis file skill sendiri. "
+                "Skill hanya dipasang lewat terminal: tgagent skill install <owner/repo>.",
+                "(Catatan: file skill di atas ditulis sendiri, bukan dipasang dari sumbernya.)",
+            )
+        )
 
     leaks = _tool_leaks(reply, prompt, turn, known)
     if leaks or _TRACE_TEXT.search(reply):
         what = ", ".join(leaks[:4]) if leaks else "sintaks pemanggilan tool yang mentah"
-        problems.append(Problem(
-            "tool_leak",
-            f"Jawabanmu memuat detail internal ({what}). Pemilik tidak perlu tahu nama tool, "
-            "parameter, atau sintaks pemanggilan tool: itu urusan dapur. Tulis ulang dalam "
-            "bahasa manusia, sebut APA yang kamu kerjakan (mis. \"masih saya kerjakan, langkah "
-            "terakhir: membaca halaman repo car-racer di GitHub\"), bukan nama tool atau "
-            "argumennya.",
-            "(Catatan: detail teknis langkah tadi tidak ditampilkan.)"))
+        problems.append(
+            Problem(
+                "tool_leak",
+                f"Jawabanmu memuat detail internal ({what}). Pemilik tidak perlu tahu nama tool, "
+                "parameter, atau sintaks pemanggilan tool: itu urusan dapur. Tulis ulang dalam "
+                'bahasa manusia, sebut APA yang kamu kerjakan (mis. "masih saya kerjakan, langkah '
+                'terakhir: membaca halaman repo car-racer di GitHub"), bukan nama tool atau '
+                "argumennya.",
+                "(Catatan: detail teknis langkah tadi tidak ditampilkan.)",
+            )
+        )
     return problems
 
 
 def retry_message(problems: list[Problem]) -> str:
     body = "\n".join(f"- {p.retry}" for p in problems)
-    return ("PEMERIKSAAN OTOMATIS sebelum jawaban dikirim menemukan masalah:\n" + body +
-            "\nPerbaiki sekarang: jalankan langkah yang kurang dengan tool, lalu tulis ulang "
-            "jawaban akhir yang hanya memuat hal yang terbukti dari hasil tool.")
+    return (
+        "PEMERIKSAAN OTOMATIS sebelum jawaban dikirim menemukan masalah:\n"
+        + body
+        + "\nPerbaiki sekarang: jalankan langkah yang kurang dengan tool, lalu tulis ulang "
+        "jawaban akhir yang hanya memuat hal yang terbukti dari hasil tool."
+    )
 
 
 def patch(reply: str, problems: list[Problem]) -> str:

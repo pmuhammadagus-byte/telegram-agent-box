@@ -7,6 +7,7 @@ dengan "partially initialized module" dan pytest pada berkas tes itu sendirian
 gagal saat collection - bug yang tidak terlihat di suite penuh karena urutan
 alfabetis berkas tes menyelamatkannya.
 """
+
 import subprocess
 import sys
 
@@ -25,15 +26,20 @@ MODULES = [
 @pytest.mark.parametrize("module", MODULES)
 def test_module_imports_first_in_fresh_interpreter(module):
     """Impor modul itu sendiri, tanpa modul tgagent lain dimuat lebih dulu."""
-    out = subprocess.run([sys.executable, "-c", f"import {module}"],
-                         capture_output=True, text=True, timeout=120)
+    out = subprocess.run(
+        [sys.executable, "-c", f"import {module}"], capture_output=True, text=True, timeout=120
+    )
     assert out.returncode == 0, f"{module}:\n{out.stderr}"
 
 
 def test_toolcore_is_a_leaf_module():
     """Modul daun: tidak mengimpor tools/assistant_tools/viktor_tools."""
-    src = (__import__("pathlib").Path(__file__).resolve().parents[1]
-           / "src" / "tgagent" / "toolcore.py").read_text()
+    src = (
+        __import__("pathlib").Path(__file__).resolve().parents[1]
+        / "src"
+        / "tgagent"
+        / "toolcore.py"
+    ).read_text()
     for forbidden in ("tgagent.tools", "assistant_tools", "viktor_tools"):
         assert f"import {forbidden}" not in src and f"from tgagent.{forbidden}" not in src
 

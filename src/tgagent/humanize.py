@@ -99,10 +99,14 @@ _HOST = re.compile(r"^[a-z]+://([^/?#]+)")
 # Jejak tool-call / pesan internal yang tidak boleh sampai ke chat.
 _TRACE_LINE = re.compile(
     r"(ToolCallPart|ToolReturnPart|ModelRequest|ModelResponse|tool_calls?\b|functions\.\w+|"
-    r"assistant to=|<\s*/?\s*tool_[a-z_]*\s*>|\bToolCall\b)", re.I)
+    r"assistant to=|<\s*/?\s*tool_[a-z_]*\s*>|\bToolCall\b)",
+    re.I,
+)
 _TRACE_INLINE = re.compile(
     r"(ToolCallPart\([^\n]*|ToolReturnPart\([^\n]*|<\s*/?\s*tool_[a-z_]*\s*>|"
-    r"assistant to=functions\.\w+|functions\.\w+\([^\n]*|\{\s*\"tool_call[a-z_]*\"[^\n]*)", re.I)
+    r"assistant to=functions\.\w+|functions\.\w+\([^\n]*|\{\s*\"tool_call[a-z_]*\"[^\n]*)",
+    re.I,
+)
 
 _TOOL_NAMES: set[str] | None = None
 
@@ -160,11 +164,35 @@ def _detail(name: str, args: dict) -> str:
         value = args.get(key)
         if value:
             text = _short(value)
-            if name in ("read_file", "write_file", "edit_file", "list_dir", "read_document",
-                        "send_file", "view_image", "skill_read", "symbols", "todo_read",
-                        "schema", "code_stats", "python_ast", "python_check", "python_imports",
-                        "python_complexity", "python_callgraph", "python_security", "run_pytest",
-                        "run_target", "json_query", "git_diff", "git_log") and "/" in text:
+            if (
+                name
+                in (
+                    "read_file",
+                    "write_file",
+                    "edit_file",
+                    "list_dir",
+                    "read_document",
+                    "send_file",
+                    "view_image",
+                    "skill_read",
+                    "symbols",
+                    "todo_read",
+                    "schema",
+                    "code_stats",
+                    "python_ast",
+                    "python_check",
+                    "python_imports",
+                    "python_complexity",
+                    "python_callgraph",
+                    "python_security",
+                    "run_pytest",
+                    "run_target",
+                    "json_query",
+                    "git_diff",
+                    "git_log",
+                )
+                and "/" in text
+            ):
                 text = text.rsplit("/", 1)[-1]  # cukup nama berkasnya
             return text
     return ""
@@ -181,7 +209,9 @@ def step(name: str, args: dict | None = None) -> str:
     info = _INFO.get(name)
     generic = info[0] if info else (_mcp_phrase(name) or _GENERIC)
     detail = _detail(name, args) if info else ""
-    out = f"{generic} {info[1].format(d=detail)}".strip() if info and detail and info[1] else generic
+    out = (
+        f"{generic} {info[1].format(d=detail)}".strip() if info and detail and info[1] else generic
+    )
     return _clean(out)
 
 

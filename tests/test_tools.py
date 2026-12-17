@@ -60,14 +60,14 @@ async def test_audit_written(_sandbox):
 
 
 async def test_python_ast(_sandbox):
-    src = '''import os
+    src = """import os
 X = 1
 class Foo:
     def bar(self, a):
         return os.getcwd()
 async def baz():
     pass
-'''
+"""
     await tools.write_file(path="m.py", content=src)
     out = await tools.python_ast(path="m.py")
     assert "FUNCTIONS (2)" in out and "bar:" in out and "baz:" in out
@@ -94,14 +94,21 @@ async def test_python_check(_sandbox):
 def test_no_trading_tools():
     """Pure assistant: market/trading tools were removed."""
     from tgagent import tools as _t
+
     names = {f.__name__ for f in _t.ALL}
     assert not names & {"market_quote", "trade_analyze"}
 
 
 # ---- batas baca: satu halaman/file besar tidak boleh menghabiskan RAM ----
 
-_REASONS = {200: "OK", 201: "Created", 204: "No Content", 400: "Bad Request",
-            404: "Not Found", 500: "Internal Server Error"}
+_REASONS = {
+    200: "OK",
+    201: "Created",
+    204: "No Content",
+    400: "Bad Request",
+    404: "Not Found",
+    500: "Internal Server Error",
+}
 
 
 class _FakeResponse:
@@ -160,7 +167,7 @@ async def test_read_file_stops_at_max_read_bytes(_sandbox, monkeypatch):
     (_sandbox / "big.log").write_text("".join(f"line {i:05d}\n" for i in range(4000)))
     out = await tools.read_file(path="big.log")
     assert "line 00000" in out
-    assert "line 03999" not in out          # di luar batas: tidak pernah dibaca
+    assert "line 03999" not in out  # di luar batas: tidak pernah dibaca
     assert "MAX_READ_BYTES" in out
 
 
@@ -183,12 +190,14 @@ async def test_web_fetch_stops_at_max_fetch_bytes(monkeypatch):
     out = await tools.web_fetch(url="https://example.com/")
     assert out.startswith("status=200")
     assert "MAX_FETCH_BYTES" in out
-    assert len(out) <= tools.OUT_MAX + 300      # hasil tetap dipotong _trim
+    assert len(out) <= tools.OUT_MAX + 300  # hasil tetap dipotong _trim
 
 
 async def test_web_fetch_small_page_unchanged(monkeypatch):
-    _fake_web(monkeypatch, _FakeResponse(
-        b"<html><body><h1>Halo</h1><script>rahasia()</script></body></html>"))
+    _fake_web(
+        monkeypatch,
+        _FakeResponse(b"<html><body><h1>Halo</h1><script>rahasia()</script></body></html>"),
+    )
     out = await tools.web_fetch(url="https://example.com/")
     assert out.startswith("status=200") and "Halo" in out
     assert "rahasia()" not in out and "MAX_FETCH_BYTES" not in out
@@ -197,10 +206,16 @@ async def test_web_fetch_small_page_unchanged(monkeypatch):
 async def test_web_fetch_checks_every_redirect_hop(monkeypatch):
     checked = []
     monkeypatch.setattr(policy, "check_url", checked.append)
-    monkeypatch.setattr(tools.httpx, "AsyncClient", lambda **kw: _FakeClient([
-        _FakeResponse(b"", status=302, headers={"location": "https://example.com/final"}),
-        _FakeResponse(b"<html><body>final</body></html>"),
-    ]))
+    monkeypatch.setattr(
+        tools.httpx,
+        "AsyncClient",
+        lambda **kw: _FakeClient(
+            [
+                _FakeResponse(b"", status=302, headers={"location": "https://example.com/final"}),
+                _FakeResponse(b"<html><body>final</body></html>"),
+            ]
+        ),
+    )
     out = await tools.web_fetch(url="https://example.com/start")
     assert "final" in out
     assert checked == ["https://example.com/start", "https://example.com/final"]
@@ -212,7 +227,7 @@ async def test_http_request_stops_at_max_fetch_bytes(monkeypatch):
     out = await tools.http_request(url="https://example.com/api")
     assert out.startswith("status=200")
     assert "MAX_FETCH_BYTES" in out
-    assert len(out) <= tools.OUT_MAX + 300      # hasil tetap dipotong _trim
+    assert len(out) <= tools.OUT_MAX + 300  # hasil tetap dipotong _trim
 
 
 async def test_http_request_small_body_unchanged(monkeypatch):

@@ -16,6 +16,7 @@ from tgagent import agent, mcp, paths, policy, store, viktor_tools
 
 # ---- SEDANG: izin file state ------------------------------------------------
 
+
 def test_private_dir_and_file_modes(tmp_path):
     d = tmp_path / "state"
     f = tmp_path / "store.db"
@@ -43,6 +44,7 @@ def test_store_db_is_created_0600():
 
 # ---- SEDANG: mcp.json rusak tidak boleh menggagalkan balasan ------------------
 
+
 def test_servers_or_error_reports_broken_config():
     mcp.MCP_CONFIG.write_text("{ ini bukan json")
     servers, err = mcp.servers_or_error()
@@ -62,6 +64,7 @@ async def test_broken_mcp_json_does_not_fail_the_turn(scripted):
 
 # ---- SEDANG: SSRF lewat redirect di browser_screenshot -----------------------
 
+
 class _Route:
     """Stand-in Playwright Route (playwright tidak dipasang di lingkungan test)."""
 
@@ -77,15 +80,19 @@ class _Route:
         self.continued = True
 
 
-@pytest.mark.parametrize("url", [
-    "http://127.0.0.1:9222/json",          # target hop redirect / subresource
-    "http://169.254.169.254/latest/meta-data/",
-    "http://192.168.1.10:8080/admin",
-    "http://mongodb.internal:27017/",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:9222/json",  # target hop redirect / subresource
+        "http://169.254.169.254/latest/meta-data/",
+        "http://192.168.1.10:8080/admin",
+        "http://mongodb.internal:27017/",
+    ],
+)
 async def test_browser_guard_blocks_private_targets(url, monkeypatch):
-    monkeypatch.setattr(policy.socket, "getaddrinfo",
-                        lambda *a, **k: [(2, 1, 6, "", ("10.0.0.7", 0))])
+    monkeypatch.setattr(
+        policy.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("10.0.0.7", 0))]
+    )
     route = _Route(url)
     await viktor_tools._guard_request(route)
     assert route.aborted and not route.continued
@@ -99,6 +106,7 @@ async def test_browser_guard_allows_public_and_non_http():
 
 
 # ---- SEDANG: pin aiogram ------------------------------------------------------
+
 
 def test_aiogram_upper_bound_is_pinned():
     """aiogram>=3.33 mati di Python 3.11 ("unhashable type: 'FailFast'"), jadi

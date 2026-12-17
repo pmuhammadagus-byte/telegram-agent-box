@@ -20,6 +20,7 @@ async def _run(notify=None, trigger="periodic"):
 
 # ---- toggle & dasar -----------------------------------------------------------
 
+
 def test_enabled_toggle(monkeypatch):
     monkeypatch.setenv("SELF_REVIEW", "0")
     assert not self_review.enabled()
@@ -42,6 +43,7 @@ async def test_run_review_writes_audit_row():
 
 # ---- gate ---------------------------------------------------------------------
 
+
 def test_gate_blocks_package_code():
     # PACKAGE_DIR adalah direktori kode paket tempat self_review.py berada
     assert not self_review.gate_ok(self_review.PACKAGE_DIR / "tools.py")
@@ -57,8 +59,13 @@ def test_gate_allows_home_but_not_outside():
 async def test_gate_refuses_finding_outside_home(monkeypatch):
     outside = Path("/tmp") / "bukan-home-tgagent.txt"
     finding = self_review.Finding(
-        "evil", "safe", "temuan palsu di luar home",
-        fix=lambda: outside.write_text("nope"), path=outside, key="evil")
+        "evil",
+        "safe",
+        "temuan palsu di luar home",
+        fix=lambda: outside.write_text("nope"),
+        path=outside,
+        key="evil",
+    )
     monkeypatch.setattr(self_review, "collect", lambda: [finding])
     res = await _run()
     assert "DITOLAK gate" in finding.action
@@ -67,6 +74,7 @@ async def test_gate_refuses_finding_outside_home(monkeypatch):
 
 
 # ---- tingkatkan otomatis ------------------------------------------------------
+
 
 async def test_env_perm_fixed():
     env = Path(paths.ENV)
@@ -125,8 +133,13 @@ async def test_memory_dupes_removed():
 async def test_audit_rotated_when_big(monkeypatch):
     monkeypatch.setattr(self_review, "AUDIT_MAX_BYTES", 200)
     a = Path(policy.AUDIT)
-    a.write_text("\n".join(json.dumps({"ts": "x", "tool": "bash", "args": {},
-                                       "outcome": "ok", "ms": 1}) for _ in range(30)) + "\n")
+    a.write_text(
+        "\n".join(
+            json.dumps({"ts": "x", "tool": "bash", "args": {}, "outcome": "ok", "ms": 1})
+            for _ in range(30)
+        )
+        + "\n"
+    )
     a.chmod(0o600)
     res = await _run()
     assert a.with_name("audit.log.1").exists()
@@ -135,6 +148,7 @@ async def test_audit_rotated_when_big(monkeypatch):
 
 
 # ---- laporan (temuan berisiko, tanpa aksi otomatis) ---------------------------
+
 
 async def test_recurring_error_reported_and_cooled_down():
     for _ in range(4):
@@ -182,6 +196,7 @@ async def test_uploads_report_only(monkeypatch):
 
 # ---- pemicu event & throttle --------------------------------------------------
 
+
 async def test_event_kinds_throttled():
     first = await _run(trigger="tool_added")
     assert first is not None
@@ -208,6 +223,7 @@ async def test_on_event_schedules_review():
 
 
 # ---- cooldown notifikasi ------------------------------------------------------
+
 
 def test_like_literal_escapes_wildcards():
     assert self_review._like_literal("mcp_token:my_server") == r"mcp\_token:my\_server"

@@ -29,28 +29,40 @@ ENV = paths.ENV
 
 # Keys rendered masked; the real value stays in .env.
 SECRET_KEYS = {
-    "OPENAI_API_KEY", "TELEGRAM_BOT_TOKEN", "AUTH_CODE", "EXA_API_KEY",
+    "OPENAI_API_KEY",
+    "TELEGRAM_BOT_TOKEN",
+    "AUTH_CODE",
+    "EXA_API_KEY",
     "ANTHROPIC_API_KEY",
 }
 
 # (env_key, label) per settings section.
 FIELDS = [
-    ("Bot Telegram",
-     [("TELEGRAM_BOT_TOKEN", "Bot token (BotFather)")]),
-    ("Model / LLM",
-     [("MODEL", "Model (provider:model)"),
-      ("OPENAI_API_KEY", "OpenAI key"),
-      ("ANTHROPIC_API_KEY", "Anthropic key"),
-      ("OPENAI_BASE_URL", "Base URL (OpenAI-compatible)")]),
-    ("Web search",
-     [("WEB_SEARCH", "duckduckgo | exa"),
-      ("EXA_API_KEY", "Exa key (bila WEB_SEARCH=exa)")]),
-    ("Sandbox & akses",
-     [("SANDBOX_ROOT", "Folder kerja (sandbox)"),
-      ("AUTH_CODE", "Kode akses"),
-      ("ALLOWED_USER_IDS", "ID Telegram diizinkan (koma)"),
-      ("TIMEZONE", "Zona waktu routine")]),
+    ("Bot Telegram", [("TELEGRAM_BOT_TOKEN", "Bot token (BotFather)")]),
+    (
+        "Model / LLM",
+        [
+            ("MODEL", "Model (provider:model)"),
+            ("OPENAI_API_KEY", "OpenAI key"),
+            ("ANTHROPIC_API_KEY", "Anthropic key"),
+            ("OPENAI_BASE_URL", "Base URL (OpenAI-compatible)"),
+        ],
+    ),
+    (
+        "Web search",
+        [("WEB_SEARCH", "duckduckgo | exa"), ("EXA_API_KEY", "Exa key (bila WEB_SEARCH=exa)")],
+    ),
+    (
+        "Sandbox & akses",
+        [
+            ("SANDBOX_ROOT", "Folder kerja (sandbox)"),
+            ("AUTH_CODE", "Kode akses"),
+            ("ALLOWED_USER_IDS", "ID Telegram diizinkan (koma)"),
+            ("TIMEZONE", "Zona waktu routine"),
+        ],
+    ),
 ]
+
 
 # (name, blurb) per tool section. GENERATED from the live tool registry so the
 # catalog can never drift from what the agent can actually call. Static tools
@@ -60,30 +72,76 @@ def _build_tools() -> list[tuple[str, list[tuple[str, str]]]]:
 
     # Priority order for known tools; anything unlisted lands in "Lainnya".
     groups: list[tuple[str, list[str]]] = [
-        ("File & shell", ["read_file", "write_file", "edit_file", "list_dir", "glob",
-                          "grep", "symbols", "bash", "run_target"]),
+        (
+            "File & shell",
+            [
+                "read_file",
+                "write_file",
+                "edit_file",
+                "list_dir",
+                "glob",
+                "grep",
+                "symbols",
+                "bash",
+                "run_target",
+            ],
+        ),
         ("Git & testing", ["git_diff", "git_commit", "run_pytest"]),
-        ("Web & data", ["web_fetch", "web_search", "http_request", "github_api", "json_query",
-                        "code_stats"]),
-        ("Analisis Python (AST)", ["python_ast", "python_check", "python_callgraph",
-                                   "python_complexity", "python_imports", "python_security"]),
-        ("Metakognisi & pertumbuhan", ["science_research",
-                                       "add_tool", "todo_read", "todo_write", "regex_replace"]),
-        ("Asisten: memori, skill, routine", ["remember", "forget", "list_memories",
-                                             "skill_list", "skill_read", "skill_install",
-                                             "routine_add", "routine_list", "routine_delete",
-                                             "send_update"]),
-        ("Coworker: file, tombol, sub-agent, MCP", ["send_file", "ask_choice", "view_image",
-                                                    "read_document", "delegate",
-                                                    "browser_screenshot", "mcp_list",
-                                                    "mcp_test", "mcp_remove"]),
+        (
+            "Web & data",
+            ["web_fetch", "web_search", "http_request", "github_api", "json_query", "code_stats"],
+        ),
+        (
+            "Analisis Python (AST)",
+            [
+                "python_ast",
+                "python_check",
+                "python_callgraph",
+                "python_complexity",
+                "python_imports",
+                "python_security",
+            ],
+        ),
+        (
+            "Metakognisi & pertumbuhan",
+            ["science_research", "add_tool", "todo_read", "todo_write", "regex_replace"],
+        ),
+        (
+            "Asisten: memori, skill, routine",
+            [
+                "remember",
+                "forget",
+                "list_memories",
+                "skill_list",
+                "skill_read",
+                "skill_install",
+                "routine_add",
+                "routine_list",
+                "routine_delete",
+                "send_update",
+            ],
+        ),
+        (
+            "Coworker: file, tombol, sub-agent, MCP",
+            [
+                "send_file",
+                "ask_choice",
+                "view_image",
+                "read_document",
+                "delegate",
+                "browser_screenshot",
+                "mcp_list",
+                "mcp_test",
+                "mcp_remove",
+            ],
+        ),
     ]
     reg: dict[str, str] = {}
     for f in list(tools.ALL) + list(tools.load_dynamic_tools()):
         name = getattr(f, "name", None) or getattr(f, "__name__", None)
         if not name:
             continue
-        desc = (getattr(f, "description", None) or (f.__doc__ or "").strip().split("\n")[0])
+        desc = getattr(f, "description", None) or (f.__doc__ or "").strip().split("\n")[0]
         reg[name] = desc or name
     # web_search is supplied by the pydantic-ai toolset, not tools.ALL.
     reg.setdefault("web_search", "pencarian web (duckduckgo/exa)")
@@ -116,18 +174,27 @@ def load_env() -> dict[str, str]:
 
 
 FIELD_KEYS = {k for k, _ in FLAT_FIELDS} | {
-    "ALLOWED_USER_IDS", "TIMEZONE", "AUTO_LEARN", "SCIENCE_RESEARCH", "FAST_MODE", "GITHUB_USER",
+    "ALLOWED_USER_IDS",
+    "TIMEZONE",
+    "AUTO_LEARN",
+    "SCIENCE_RESEARCH",
+    "FAST_MODE",
+    "GITHUB_USER",
     "ANTHROPIC_API_KEY",
     # MCP tokens are edited in .env by hand; a TUI/wizard save must keep them.
-    "GITHUB_MCP_TOKEN", "CLOUDFLARE_MCP_TOKEN", "SUPABASE_MCP_TOKEN",
-    "SUPABASE_PROJECT_REF", "NETLIFY_MCP_TOKEN",
+    "GITHUB_MCP_TOKEN",
+    "CLOUDFLARE_MCP_TOKEN",
+    "SUPABASE_MCP_TOKEN",
+    "SUPABASE_PROJECT_REF",
+    "NETLIFY_MCP_TOKEN",
 }
 
 
 def save_env(values: dict[str, str], existing: dict[str, str]) -> None:
     # MCP_<NAME>_TOKEN keys are edited in .env by hand; keep them too.
     filtered = {
-        k: v for k, v in {**existing, **values}.items()
+        k: v
+        for k, v in {**existing, **values}.items()
         if (k in FIELD_KEYS or (k.startswith("MCP_") and k.endswith("_TOKEN"))) and v
     }
     write_private(ENV, "".join(f"{k}={v}\n" for k, v in filtered.items()))
@@ -218,9 +285,21 @@ def config_checks(values: dict[str, str]) -> list[tuple[bool, str, str]]:
     access = values.get("ALLOWED_USER_IDS") or values.get("AUTH_CODE")
     search = values.get("WEB_SEARCH", "duckduckgo")
     return [
-        (bool(values.get("TELEGRAM_BOT_TOKEN")), "Bot token", "terisi" if values.get("TELEGRAM_BOT_TOKEN") else "isi dari @BotFather"),
-        (has_llm, "API key LLM", values.get("MODEL", "openai:gpt-4o") if has_llm else "isi OpenAI atau Anthropic key"),
-        (bool(access), "Akses dibatasi", "ID / kode akses terisi" if access else "kosong: pengirim pertama jadi pemilik"),
+        (
+            bool(values.get("TELEGRAM_BOT_TOKEN")),
+            "Bot token",
+            "terisi" if values.get("TELEGRAM_BOT_TOKEN") else "isi dari @BotFather",
+        ),
+        (
+            has_llm,
+            "API key LLM",
+            values.get("MODEL", "openai:gpt-4o") if has_llm else "isi OpenAI atau Anthropic key",
+        ),
+        (
+            bool(access),
+            "Akses dibatasi",
+            "ID / kode akses terisi" if access else "kosong: pengirim pertama jadi pemilik",
+        ),
         (search != "exa" or bool(values.get("EXA_API_KEY")), "Web search", search),
     ]
 
@@ -232,7 +311,9 @@ def _mcp_rows() -> list[tuple[str, str]]:
         out = []
         for name, entry in mcp.servers().items():
             target = mcp._mask_url(str(entry.get("url") or f"command: {entry.get('command')}"))
-            out.append((name, target + ("  · token" if entry.get("headers") or entry.get("env") else "")))
+            out.append(
+                (name, target + ("  · token" if entry.get("headers") or entry.get("env") else ""))
+            )
         return out
     except Exception as exc:  # tampilkan, jangan sembunyikan config rusak
         return [("mcp.json", f"ERROR: {str(exc)[:80]}")]
@@ -335,8 +416,10 @@ class AgentApp(App):
         ready = all(ok for ok, *_ in checks[:2])
         t = Text()
         t.append(f"v{_version()}\n", style="bold #e8edf7")
-        t.append("● siap jalan\n" if ready else "● konfigurasi belum lengkap\n",
-                 style="bold #4ade80" if ready else "bold #fbbf24")
+        t.append(
+            "● siap jalan\n" if ready else "● konfigurasi belum lengkap\n",
+            style="bold #4ade80" if ready else "bold #fbbf24",
+        )
         t.append(f"model    {self.values.get('MODEL', 'openai:gpt-4o')}\n", style="#aeb8cc")
         sandbox = self.values.get("SANDBOX_ROOT", str(Path.home() / "tgagent-workspace"))
         t.append(f"sandbox  {sandbox}\n", style="#aeb8cc")
@@ -350,8 +433,9 @@ class AgentApp(App):
         with Horizontal(id="header"):
             yield Static(banner_markup(), id="banner")
             yield Static(self._meta_text(), id="meta")
-        yield Static("Asisten AI di Telegram: memori, skill, routine, file, dan konektor MCP.",
-                     id="tagline")
+        yield Static(
+            "Asisten AI di Telegram: memori, skill, routine, file, dan konektor MCP.", id="tagline"
+        )
         with TabbedContent(initial="overview"):
             with TabPane("1 Ringkasan", id="overview"):
                 with Horizontal(id="cards"):
@@ -367,10 +451,12 @@ class AgentApp(App):
                 yield _group_header("Cek konfigurasi")
                 yield Static(self._checks_text(), id="checks")
                 yield _group_header("Mulai")
-                yield Static("2 buka Pengaturan, Enter untuk edit, s simpan, r jalankan bot di background.\n"
-                             "5 (atau c) Chat: ngobrol langsung dengan agent di terminal ini.\n"
-                             "Bot diam di Telegram? Keluar (q) lalu jalankan: tgagent doctor",
-                             classes="card-title")
+                yield Static(
+                    "2 buka Pengaturan, Enter untuk edit, s simpan, r jalankan bot di background.\n"
+                    "5 (atau c) Chat: ngobrol langsung dengan agent di terminal ini.\n"
+                    "Bot diam di Telegram? Keluar (q) lalu jalankan: tgagent doctor",
+                    classes="card-title",
+                )
             with TabPane("2 Pengaturan", id="settings"):
                 items: list[ListItem] = []
                 for section, fields in FIELDS:
@@ -388,17 +474,22 @@ class AgentApp(App):
                 rows = _mcp_rows()
                 mitems: list[ListItem] = [GroupItem("Konektor terpasang")]
                 mitems += [ListItem(Label(f"{n:<16} {t}")) for n, t in rows] or [
-                    ListItem(Label("(belum ada konektor)"))]
+                    ListItem(Label("(belum ada konektor)"))
+                ]
                 mitems.append(GroupItem("Config hanya lewat terminal"))
-                for line in ["edit ~/.tgagent/mcp.json (mcpServers)",
-                             "tgagent secret MCP_<NAMA>_TOKEN",
-                             "restart service · chat: /mcp list, /mcp test <nama>"]:
+                for line in [
+                    "edit ~/.tgagent/mcp.json (mcpServers)",
+                    "tgagent secret MCP_<NAMA>_TOKEN",
+                    "restart service · chat: /mcp list, /mcp test <nama>",
+                ]:
                     mitems.append(ListItem(Label(line)))
                 yield ListView(*mitems, id="mcp-list")
             with TabPane("5 Chat", id="chat"):
                 yield RichLog(id="chat-log", wrap=True, markup=False, highlight=False)
-                yield Input(placeholder="Ketik pesan untuk agent, Enter kirim (Esc kembali ke menu)",
-                            id="chat-input")
+                yield Input(
+                    placeholder="Ketik pesan untuk agent, Enter kirim (Esc kembali ke menu)",
+                    id="chat-input",
+                )
         yield Input(placeholder="nilai baru, Enter simpan / Esc batal", id="editor", disabled=True)
         yield Static("", id="status")
         yield Footer()
@@ -596,8 +687,9 @@ async def chat_once(text: str, show=print, values: dict[str, str] | None = None)
 
     history = store.history(TUI_CHAT_ID)
     store.add(TUI_CHAT_ID, "user", text)
-    token = runtime.current.set(runtime.Turn(TUI_CHAT_ID, TUI_CHAT_ID, send,
-                                             send_file=send_file, send_choices=send_choices))
+    token = runtime.current.set(
+        runtime.Turn(TUI_CHAT_ID, TUI_CHAT_ID, send, send_file=send_file, send_choices=send_choices)
+    )
     try:
         reply = await run_agent(text, history)
     finally:

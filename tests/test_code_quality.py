@@ -42,9 +42,12 @@ def _ruff() -> list[str]:
 
 def test_src_has_no_dead_code_or_broken_names():
     """CI gagal kalau kode mati / nama tak terdefinisi / handle bocor kembali."""
-    p = subprocess.run([*_ruff(), "check", "src/", "--select", BUG_RULES,
-                        "--output-format", "concise"],
-                       cwd=SRC.parent, capture_output=True, text=True)
+    p = subprocess.run(
+        [*_ruff(), "check", "src/", "--select", BUG_RULES, "--output-format", "concise"],
+        cwd=SRC.parent,
+        capture_output=True,
+        text=True,
+    )
     assert p.returncode == 0, "temuan ruff:\n" + (p.stdout or "") + (p.stderr or "")
 
 

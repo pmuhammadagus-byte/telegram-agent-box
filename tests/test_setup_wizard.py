@@ -16,12 +16,20 @@ def _scripted(answers):
 
 
 def test_wizard_custom_endpoint(tmp_path):
-    ask, asked = _scripted([
-        "bad-token", "123:ABC",          # retried until it looks like a token
-        "3", "https://router.example/v1", "t/hy4-flash", "sk-test",
-        "abc", "111, 222",              # retried until numeric IDs
-        "", str(tmp_path / "ws"),
-    ])
+    ask, asked = _scripted(
+        [
+            "bad-token",
+            "123:ABC",  # retried until it looks like a token
+            "3",
+            "https://router.example/v1",
+            "t/hy4-flash",
+            "sk-test",
+            "abc",
+            "111, 222",  # retried until numeric IDs
+            "",
+            str(tmp_path / "ws"),
+        ]
+    )
     v = sw.wizard({}, ask=ask, out=lambda *a: None)
     assert v["TELEGRAM_BOT_TOKEN"] == "123:ABC"
     assert v["MODEL"] == "openai:t/hy4-flash"
@@ -36,8 +44,14 @@ def test_wizard_custom_endpoint(tmp_path):
 
 
 def test_wizard_keeps_existing_on_enter(tmp_path):
-    existing = {"TELEGRAM_BOT_TOKEN": "1:X", "MODEL": "openai:gpt-4o", "OPENAI_API_KEY": "k",
-                "ALLOWED_USER_IDS": "5", "AUTH_CODE": "keep", "SANDBOX_ROOT": str(tmp_path)}
+    existing = {
+        "TELEGRAM_BOT_TOKEN": "1:X",
+        "MODEL": "openai:gpt-4o",
+        "OPENAI_API_KEY": "k",
+        "ALLOWED_USER_IDS": "5",
+        "AUTH_CODE": "keep",
+        "SANDBOX_ROOT": str(tmp_path),
+    }
     ask, _ = _scripted([""] * 7)
     v = sw.wizard(existing, ask=ask, out=lambda *a: None)
     assert v["TELEGRAM_BOT_TOKEN"] == "1:X" and v["OPENAI_API_KEY"] == "k"
@@ -65,9 +79,14 @@ def test_unit_quotes_execstart_so_paths_with_spaces_work(tmp_path):
 
 def test_unit_hardened_against_crash_loop_and_privilege_escalation():
     text = sw.unit_text("/x/tgagent")
-    for line in ("StartLimitIntervalSec=60", "StartLimitBurst=5",
-                 "Restart=always", "RestartSec=5",
-                 "NoNewPrivileges=true", "PrivateTmp=true"):
+    for line in (
+        "StartLimitIntervalSec=60",
+        "StartLimitBurst=5",
+        "Restart=always",
+        "RestartSec=5",
+        "NoNewPrivileges=true",
+        "PrivateTmp=true",
+    ):
         assert line in text
     # batas restart hidup di [Unit], bukan [Service]
     unit_section = text.split("[Service]")[0]

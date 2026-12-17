@@ -3,6 +3,7 @@ the OpenAI client) against a fake Telegram Bot API and a fake OpenAI-compatible
 model server on localhost that misbehave the way the real ones do: the model
 rate-limits, Telegram floods back, the reply is too long for one message, and
 the process is killed mid-turn and started again."""
+
 import asyncio
 
 import pytest
@@ -22,10 +23,18 @@ class FakeTelegram:
         self.next_update = 1
 
     def push(self, text):
-        self.updates.append({"update_id": self.next_update, "message": {
-            "message_id": self.next_update, "date": 0, "text": text,
-            "chat": {"id": OWNER, "type": "private"},
-            "from": {"id": OWNER, "is_bot": False, "first_name": "Agus"}}})
+        self.updates.append(
+            {
+                "update_id": self.next_update,
+                "message": {
+                    "message_id": self.next_update,
+                    "date": 0,
+                    "text": text,
+                    "chat": {"id": OWNER, "type": "private"},
+                    "from": {"id": OWNER, "is_bot": False, "first_name": "Agus"},
+                },
+            }
+        )
         self.next_update += 1
 
     async def handle(self, request):
@@ -34,12 +43,21 @@ class FakeTelegram:
         self.calls.append(method)
         ok = lambda result: web.json_response({"ok": True, "result": result})
         if method == "getMe":
-            flags = ("can_join_groups can_read_all_group_messages supports_guest_queries "
-                     "supports_inline_queries needs_inline_query_location can_connect_to_business "
-                     "has_main_web_app has_topics_enabled allows_users_to_create_topics "
-                     "has_topic_sidebar can_manage_bots supports_join_request_queries").split()
-            return ok({"id": 42, "is_bot": True, "first_name": "bot", "username": "test_bot",
-                       **dict.fromkeys(flags, False)})
+            flags = (
+                "can_join_groups can_read_all_group_messages supports_guest_queries "
+                "supports_inline_queries needs_inline_query_location can_connect_to_business "
+                "has_main_web_app has_topics_enabled allows_users_to_create_topics "
+                "has_topic_sidebar can_manage_bots supports_join_request_queries"
+            ).split()
+            return ok(
+                {
+                    "id": 42,
+                    "is_bot": True,
+                    "first_name": "bot",
+                    "username": "test_bot",
+                    **dict.fromkeys(flags, False),
+                }
+            )
         if method == "getUpdates":
             offset = int(data.get("offset") or 0)
             fresh = [u for u in self.updates if u["update_id"] >= offset]
@@ -49,12 +67,24 @@ class FakeTelegram:
         if method == "sendMessage":
             if self.flood_once:
                 self.flood_once = False
-                return web.json_response({"ok": False, "error_code": 429,
-                                          "description": "Too Many Requests: retry after 1",
-                                          "parameters": {"retry_after": 1}}, status=429)
+                return web.json_response(
+                    {
+                        "ok": False,
+                        "error_code": 429,
+                        "description": "Too Many Requests: retry after 1",
+                        "parameters": {"retry_after": 1},
+                    },
+                    status=429,
+                )
             self.sent.append(data["text"])
-            return ok({"message_id": 100 + len(self.sent), "date": 0, "text": data["text"],
-                       "chat": {"id": int(data["chat_id"]), "type": "private"}})
+            return ok(
+                {
+                    "message_id": 100 + len(self.sent),
+                    "date": 0,
+                    "text": data["text"],
+                    "chat": {"id": int(data["chat_id"]), "type": "private"},
+                }
+            )
         return ok(True)
 
 
@@ -73,14 +103,32 @@ class FakeModel:
             await RELEASE.wait()  # set at teardown, so the server can shut down
         if self.requests <= self.fail:
             return web.json_response(
-                {"error": {"message": "Rate limit reached", "type": "requests",
-                           "code": "rate_limit_exceeded"}},
-                status=429, headers={"retry-after-ms": "10"})
-        return web.json_response({
-            "id": "c1", "object": "chat.completion", "created": 0, "model": "fake",
-            "choices": [{"index": 0, "finish_reason": "stop",
-                         "message": {"role": "assistant", "content": self.reply}}],
-            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+                {
+                    "error": {
+                        "message": "Rate limit reached",
+                        "type": "requests",
+                        "code": "rate_limit_exceeded",
+                    }
+                },
+                status=429,
+                headers={"retry-after-ms": "10"},
+            )
+        return web.json_response(
+            {
+                "id": "c1",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "fake",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": self.reply},
+                    }
+                ],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            }
+        )
 
 
 async def _serve(app):
@@ -115,9 +163,15 @@ async def world(monkeypatch, tmp_path):
     m_app.router.add_post("/v1/chat/completions", model_handle)
     m_runner, m_url = await _serve(m_app)
 
-    for k, v in {"TELEGRAM_BOT_TOKEN": "42:fake", "OPENAI_API_KEY": "k", "MODEL": "openai:fake",
-                 "OPENAI_BASE_URL": m_url + "/v1", "ALLOWED_USER_IDS": str(OWNER),
-                 "SANDBOX_ROOT": str(tmp_path / "ws"), "FAST_MODE": "1"}.items():
+    for k, v in {
+        "TELEGRAM_BOT_TOKEN": "42:fake",
+        "OPENAI_API_KEY": "k",
+        "MODEL": "openai:fake",
+        "OPENAI_BASE_URL": m_url + "/v1",
+        "ALLOWED_USER_IDS": str(OWNER),
+        "SANDBOX_ROOT": str(tmp_path / "ws"),
+        "FAST_MODE": "1",
+    }.items():
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("FALLBACK_MODEL", raising=False)
     monkeypatch.setattr(paths, "HOME", tmp_path)
@@ -127,8 +181,11 @@ async def world(monkeypatch, tmp_path):
 
     def setup():
         bot_mod.settings = Settings()
-        bot_mod.bot = Bot("42:fake", session=AiohttpSession(api=TelegramAPIServer.from_base(tg_url)),
-                          default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+        bot_mod.bot = Bot(
+            "42:fake",
+            session=AiohttpSession(api=TelegramAPIServer.from_base(tg_url)),
+            default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+        )
         bots.append(bot_mod.bot)
 
     monkeypatch.setattr(bot_mod, "setup", setup)
@@ -172,8 +229,12 @@ async def test_rate_limited_model_flooded_telegram_and_long_reply(world):
     world.tg.push("tulis laporan lengkap")
     task = asyncio.create_task(bot_mod.main())
     try:
-        await _until(lambda: "".join(world.tg.sent).count("Bagian") == 400
-                     or any("error" in t.lower() for t in world.tg.sent))
+        await _until(
+            lambda: (
+                "".join(world.tg.sent).count("Bagian") == 400
+                or any("error" in t.lower() for t in world.tg.sent)
+            )
+        )
     finally:
         await _stop(task)
     import html

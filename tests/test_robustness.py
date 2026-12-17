@@ -1,6 +1,7 @@
 """Real-world failures the bot must survive, each replayed without network:
 model API errors and outages, Telegram flood control and network drops, long
 replies, crashes and restarts mid-turn, bad config, and updating an install."""
+
 import asyncio
 import os
 import re
@@ -11,9 +12,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from aiogram.exceptions import (TelegramForbiddenError, TelegramNetworkError,
-                                TelegramRetryAfter, TelegramServerError,
-                                TelegramUnauthorizedError)
+from aiogram.exceptions import (
+    TelegramForbiddenError,
+    TelegramNetworkError,
+    TelegramRetryAfter,
+    TelegramServerError,
+    TelegramUnauthorizedError,
+)
 from aiogram.methods import GetMe, SendMessage
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
@@ -40,11 +45,11 @@ def no_wait(monkeypatch):
 
 
 def _http(status, body=None, headers=None):
-    return ModelHTTPError(status_code=status, model_name="test-model", body=body,
-                          headers=headers)
+    return ModelHTTPError(status_code=status, model_name="test-model", body=body, headers=headers)
 
 
 # ---- model API failures -------------------------------------------------------
+
 
 async def test_rate_limit_is_retried_then_answered(scripted, no_wait):
     calls = []
@@ -140,8 +145,9 @@ async def test_history_too_long_is_retried_with_recent_turns(scripted, no_wait, 
         return ModelResponse(parts=[TextPart("ringkas")])
 
     scripted(model)
-    history = [("user", f"pesan {i}") if i % 2 == 0 else ("assistant", f"jawab {i}")
-               for i in range(12)]
+    history = [
+        ("user", f"pesan {i}") if i % 2 == 0 else ("assistant", f"jawab {i}") for i in range(12)
+    ]
     assert await agent.run_agent("lanjut", history) == "ringkas"
     assert seen[1] < seen[0]
 
@@ -202,6 +208,7 @@ async def test_undeliverable_reply_never_raises(no_wait):
 
 # ---- long messages ----------------------------------------------------------------
 
+
 def test_emoji_heavy_reply_fits_telegram_limit():
     """Telegram counts UTF-16 units: 3,000 emoji are 6,000 units, over 4,096."""
     text = "🚀" * 3000
@@ -237,11 +244,15 @@ async def test_long_reply_arrives_in_order(no_wait):
 
 # ---- crashes and restarts ------------------------------------------------------------
 
+
 @pytest.fixture
 def chat(monkeypatch):
-    monkeypatch.setattr(bot_mod, "settings", SimpleNamespace(ALLOWED_USER_IDS={1}, SANDBOX_ROOT="/tmp"))
-    monkeypatch.setattr(bot_mod, "bot", SimpleNamespace(send_chat_action=AsyncMock(),
-                                                        send_message=AsyncMock()))
+    monkeypatch.setattr(
+        bot_mod, "settings", SimpleNamespace(ALLOWED_USER_IDS={1}, SANDBOX_ROOT="/tmp")
+    )
+    monkeypatch.setattr(
+        bot_mod, "bot", SimpleNamespace(send_chat_action=AsyncMock(), send_message=AsyncMock())
+    )
     sent = []
 
     async def send(text):
@@ -304,9 +315,16 @@ def test_dead_polling_exits_for_a_restart(monkeypatch):
     """Before: the process stayed up with no poller, a bot that never answers."""
     monkeypatch.setattr(bot_mod, "dp", _DyingDP())
     monkeypatch.setattr(bot_mod, "setup", lambda: None)
-    monkeypatch.setattr(bot_mod, "bot", SimpleNamespace(
-        get_me=AsyncMock(return_value=SimpleNamespace(username="b")),
-        set_my_commands=AsyncMock(), delete_webhook=AsyncMock(), send_message=AsyncMock()))
+    monkeypatch.setattr(
+        bot_mod,
+        "bot",
+        SimpleNamespace(
+            get_me=AsyncMock(return_value=SimpleNamespace(username="b")),
+            set_my_commands=AsyncMock(),
+            delete_webhook=AsyncMock(),
+            send_message=AsyncMock(),
+        ),
+    )
     monkeypatch.setattr(bot_mod, "settings", SimpleNamespace(SANDBOX_ROOT="/tmp", TIMEZONE="UTC"))
     monkeypatch.setattr(bot_mod, "_acquire_instance_lock", lambda: None)
     # main() returns the code and run_bot() turns it into SystemExit(code), so
@@ -316,9 +334,15 @@ def test_dead_polling_exits_for_a_restart(monkeypatch):
 
 def test_revoked_token_exits_with_the_fix(monkeypatch):
     monkeypatch.setattr(bot_mod, "setup", lambda: None)
-    monkeypatch.setattr(bot_mod, "bot", SimpleNamespace(
-        get_me=AsyncMock(side_effect=TelegramUnauthorizedError(GetMe(), "Unauthorized")),
-        set_my_commands=AsyncMock(), delete_webhook=AsyncMock()))
+    monkeypatch.setattr(
+        bot_mod,
+        "bot",
+        SimpleNamespace(
+            get_me=AsyncMock(side_effect=TelegramUnauthorizedError(GetMe(), "Unauthorized")),
+            set_my_commands=AsyncMock(),
+            delete_webhook=AsyncMock(),
+        ),
+    )
     monkeypatch.setattr(bot_mod, "settings", SimpleNamespace(SANDBOX_ROOT="/tmp", TIMEZONE="UTC"))
     monkeypatch.setattr(bot_mod, "_acquire_instance_lock", lambda: None)
     # See test_dead_polling_exits_for_a_restart: SystemExit has to be caught
@@ -359,18 +383,30 @@ def test_restart_command_restarts_background_bot(tmp_path, monkeypatch):
     monkeypatch.setattr(doctor, "_pid_alive", lambda pid: pid in alive)
     monkeypatch.setattr(doctor, "service_state", lambda run=None: "")
     killed, started = [], []
-    msg = doctor.restart_bot(home=tmp_path, kill=lambda pid, sig: killed.append(pid) or alive.clear(),
-                             popen=lambda cmd, **kw: started.append(cmd))
+    msg = doctor.restart_bot(
+        home=tmp_path,
+        kill=lambda pid, sig: killed.append(pid) or alive.clear(),
+        popen=lambda cmd, **kw: started.append(cmd),
+    )
     assert killed == [424242] and started and started[0][-1] == "--bot"
     assert "di-restart" in msg
 
 
 # ---- bad config ----------------------------------------------------------------------
 
+
 @pytest.fixture
 def env(monkeypatch):
-    for k in ("TELEGRAM_BOT_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MODEL",
-              "FALLBACK_MODEL", "ALLOWED_USER_IDS", "OPENAI_BASE_URL", "WEB_SEARCH"):
+    for k in (
+        "TELEGRAM_BOT_TOKEN",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "MODEL",
+        "FALLBACK_MODEL",
+        "ALLOWED_USER_IDS",
+        "OPENAI_BASE_URL",
+        "WEB_SEARCH",
+    ):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "1:t")
     monkeypatch.setenv("OPENAI_API_KEY", "k")
@@ -392,10 +428,13 @@ def test_allowed_ids_tolerate_spaces_and_semicolons(env):
     assert Settings().ALLOWED_USER_IDS == {6206096363, 42}
 
 
-@pytest.mark.parametrize("model,match", [
-    ("gpt-4o", "provider:nama"),
-    ("anthropic:claude-sonnet-4-5", "ANTHROPIC_API_KEY"),
-])
+@pytest.mark.parametrize(
+    "model,match",
+    [
+        ("gpt-4o", "provider:nama"),
+        ("anthropic:claude-sonnet-4-5", "ANTHROPIC_API_KEY"),
+    ],
+)
 def test_model_mismatch_is_caught_at_start(env, model, match):
     from tgagent.config import Settings
 
@@ -413,10 +452,21 @@ def test_anthropic_provider_is_installed():
 
 # ---- install / update ----------------------------------------------------------------
 
+
 def _git(*args, cwd):
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
-                   env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
-                        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
+    subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@t",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@t",
+        },
+    )
 
 
 @pytest.fixture
@@ -445,10 +495,21 @@ def install_world(tmp_path):
 
 
 def _install(w):
-    env = {**os.environ, "HOME": str(w.home), "TGAGENT_REPO": str(w.origin),
-           "TGAGENT_NO_SETUP": "1", "PATH": os.environ["PATH"]}
-    return subprocess.run(["bash", str(REPO / "install.sh")], env=env, capture_output=True,
-                          text=True, stdin=subprocess.DEVNULL, timeout=120)
+    env = {
+        **os.environ,
+        "HOME": str(w.home),
+        "TGAGENT_REPO": str(w.origin),
+        "TGAGENT_NO_SETUP": "1",
+        "PATH": os.environ["PATH"],
+    }
+    return subprocess.run(
+        ["bash", str(REPO / "install.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=120,
+    )
 
 
 def test_update_survives_local_edits_and_restarts_the_bot(install_world):

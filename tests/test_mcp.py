@@ -3,6 +3,7 @@
 A config that exists but cannot be read must be loud: reading it as empty hid
 every connector and let the next write replace the file.
 """
+
 import json
 import logging
 
@@ -27,12 +28,19 @@ def test_bad_json_is_skipped(tmp_path, monkeypatch):
 
 def test_missing_token_does_not_raise(tmp_path, monkeypatch):
     cfg = tmp_path / "mcp.json"
-    cfg.write_text(json.dumps({
-        "mcpServers": {
-            "github": {"type": "http", "url": "https://api.githubcopilot.com/mcp/",
-                       "headers": {"Authorization": "Bearer ${SURELY_UNSET_TOKEN_XYZ}"}}
-        }
-    }))
+    cfg.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "github": {
+                        "type": "http",
+                        "url": "https://api.githubcopilot.com/mcp/",
+                        "headers": {"Authorization": "Bearer ${SURELY_UNSET_TOKEN_XYZ}"},
+                    }
+                }
+            }
+        )
+    )
     monkeypatch.setattr(mod, "MCP_CONFIG", cfg)
     monkeypatch.delenv("SURELY_UNSET_TOKEN_XYZ", raising=False)
     assert mod.load_toolsets() == []
@@ -41,12 +49,19 @@ def test_missing_token_does_not_raise(tmp_path, monkeypatch):
 
 def test_server_loads_with_token(tmp_path, monkeypatch):
     cfg = tmp_path / "mcp.json"
-    cfg.write_text(json.dumps({
-        "mcpServers": {
-            "github": {"type": "http", "url": "https://api.githubcopilot.com/mcp/",
-                       "headers": {"Authorization": "Bearer ${TEST_MCP_TOKEN}"}}
-        }
-    }))
+    cfg.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "github": {
+                        "type": "http",
+                        "url": "https://api.githubcopilot.com/mcp/",
+                        "headers": {"Authorization": "Bearer ${TEST_MCP_TOKEN}"},
+                    }
+                }
+            }
+        )
+    )
     monkeypatch.setattr(mod, "MCP_CONFIG", cfg)
     monkeypatch.setenv("TEST_MCP_TOKEN", "dummy")
     sets = mod.load_toolsets()
@@ -90,12 +105,12 @@ def test_corrupt_config_is_not_overwritten_by_add(tmp_path, monkeypatch):
     cfg = _broken(tmp_path, monkeypatch)
     with pytest.raises(ValueError):
         mod.add("notion", "https://example.com/mcp")
-    assert cfg.read_text() == "{not json"      # isi lama tidak ditimpa
+    assert cfg.read_text() == "{not json"  # isi lama tidak ditimpa
 
 
 def test_unreadable_config_raises(tmp_path, monkeypatch):
     cfg = tmp_path / "mcp.json"
-    cfg.mkdir()                                 # direktori, bukan file: read gagal
+    cfg.mkdir()  # direktori, bukan file: read gagal
     monkeypatch.setattr(mod, "MCP_CONFIG", cfg)
     with pytest.raises(mod.McpConfigError):
         mod.servers()
@@ -121,7 +136,7 @@ def test_write_is_atomic_when_it_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(mod.os, "fsync", full_disk)
     with pytest.raises(OSError):
         mod.add("notion", "https://example.com/mcp")
-    assert list(json.loads(cfg.read_text())["mcpServers"]) == ["github"]   # file lama utuh
+    assert list(json.loads(cfg.read_text())["mcpServers"]) == ["github"]  # file lama utuh
     assert not (tmp_path / "mcp.json.tmp").exists()
 
 
@@ -136,20 +151,24 @@ def test_write_replaces_the_file(tmp_path, monkeypatch):
 
 # ---- R-8: URL MCP lewat guard anti-SSRF yang sama dengan tool web ------------
 
+
 def test_toolset_rejects_private_url(monkeypatch):
     """mcp.json yang menunjuk ke loopback/LAN tidak boleh dibuka."""
     from tgagent import policy
 
     monkeypatch.delenv("TGAGENT_ALLOW_PRIVATE_NET", raising=False)
-    for url in ("http://127.0.0.1:8080/mcp", "http://10.0.0.5/mcp",
-                "http://169.254.169.254/latest/meta-data"):
+    for url in (
+        "http://127.0.0.1:8080/mcp",
+        "http://10.0.0.5/mcp",
+        "http://169.254.169.254/latest/meta-data",
+    ):
         with pytest.raises(policy.PolicyError):
             mod._guard_url({"url": url})
 
 
 def test_guard_url_ignores_stdio_and_honours_opt_in(monkeypatch):
     monkeypatch.setenv("TGAGENT_ALLOW_PRIVATE_NET", "1")
-    mod._guard_url({"url": "http://127.0.0.1:8080/mcp"})   # tidak raise
+    mod._guard_url({"url": "http://127.0.0.1:8080/mcp"})  # tidak raise
     monkeypatch.delenv("TGAGENT_ALLOW_PRIVATE_NET", raising=False)
     # command stdio bukan URL: guard tidak ikut campur
     mod._guard_url({"command": "npx", "args": ["-y", "server"]})
@@ -171,10 +190,14 @@ def test_toolset_and_http_status_use_the_guard(monkeypatch):
 def test_load_toolsets_skips_blocked_url(monkeypatch, caplog):
     """Satu entry yang diblokir dilewati; server lain tetap jalan."""
     monkeypatch.delenv("TGAGENT_ALLOW_PRIVATE_NET", raising=False)
-    mod._write({"mcpServers": {
-        "internal": {"url": "http://192.168.1.10/mcp"},
-        "public": {"url": "https://mcp.example.com/mcp"},
-    }})
+    mod._write(
+        {
+            "mcpServers": {
+                "internal": {"url": "http://192.168.1.10/mcp"},
+                "public": {"url": "https://mcp.example.com/mcp"},
+            }
+        }
+    )
     with caplog.at_level("WARNING"):
         names = [ts.wrapped.id for ts in mod.load_toolsets()]
     assert names == ["public"]

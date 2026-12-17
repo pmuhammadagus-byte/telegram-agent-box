@@ -4,6 +4,7 @@ Regression: the system prompt was passed as `system_prompt`, which pydantic-ai
 skips whenever message_history is given (always, in the bot), and the runtime
 context was sent as the LAST user message, after the real question.
 """
+
 import pathlib
 
 import os
@@ -71,9 +72,10 @@ def test_prompt_has_no_internal_model_names():
 
 def test_prompt_forbids_faking_github_skills():
     from tgagent import agent
+
     low = agent.SYSTEM_PROMPT.lower()
     assert "skill_install" in low and "tidak membuat skill sendiri" in low
-    assert "tgagent skill install" in low             # jalur resmi: terminal
+    assert "tgagent skill install" in low  # jalur resmi: terminal
     for gone in ("skill_write", "learn:", "recall_lessons", "pelajaran", "lessons"):
         assert gone not in low and gone not in agent.CONTEXT.lower()
 
@@ -83,6 +85,7 @@ def test_old_lessons_file_is_never_shown(tmp_path, monkeypatch):
     AUTO_LEARN=1 in an old .env it must not reach the model any more."""
     from tgagent import agent, paths
     from tgagent.config import Settings
+
     monkeypatch.setenv("AUTO_LEARN", "1")
     monkeypatch.setattr(paths, "HOME", tmp_path)
     (tmp_path / "lessons.md").write_text("- showOrder() ada di app.js\n")

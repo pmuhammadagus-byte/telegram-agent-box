@@ -10,23 +10,28 @@ TZ = ZoneInfo("Asia/Jakarta")
 NOW = datetime(2026, 12, 7, 10, 0, tzinfo=TZ).timestamp()
 
 
-@pytest.mark.parametrize("when,kind,offset", [
-    ("in 30m", "once", 1800),
-    ("dalam 2h", "once", 7200),
-    ("every 15m", "every", 900),
-    ("setiap 1d", "every", 86400),
-    ("daily 11:30", "daily", 5400),
-    ("harian 09:00", "daily", 23 * 3600),  # already passed today -> tomorrow
-    ("at 2026-12-07 12:00", "once", 7200),
-    ("pada 2026-12-08 10:00", "once", 86400),
-])
+@pytest.mark.parametrize(
+    "when,kind,offset",
+    [
+        ("in 30m", "once", 1800),
+        ("dalam 2h", "once", 7200),
+        ("every 15m", "every", 900),
+        ("setiap 1d", "every", 86400),
+        ("daily 11:30", "daily", 5400),
+        ("harian 09:00", "daily", 23 * 3600),  # already passed today -> tomorrow
+        ("at 2026-12-07 12:00", "once", 7200),
+        ("pada 2026-12-08 10:00", "once", 86400),
+    ],
+)
 def test_parse_when(when, kind, offset):
     k, _, first = routines.parse_when(when, NOW, TZ)
     assert k == kind
     assert first - NOW == offset
 
 
-@pytest.mark.parametrize("bad", ["every 1m", "daily 25:00", "at 2026-12-01 10:00", "besok", "in 0m"])
+@pytest.mark.parametrize(
+    "bad", ["every 1m", "daily 25:00", "at 2026-12-01 10:00", "besok", "in 0m"]
+)
 def test_parse_when_rejects(bad):
     with pytest.raises(ValueError):
         routines.parse_when(bad, NOW, TZ)
@@ -82,4 +87,7 @@ def test_delete_is_per_chat_and_limit():
 
 def test_describe():
     r = routines.add(99, 1, "cek harga", "daily 07:00", TZ, now=NOW)
-    assert routines.describe(r, TZ) == "#%d [tiap hari 07:00] berikutnya 2026-12-08 07:00: cek harga" % r.id
+    assert (
+        routines.describe(r, TZ)
+        == "#%d [tiap hari 07:00] berikutnya 2026-12-08 07:00: cek harga" % r.id
+    )

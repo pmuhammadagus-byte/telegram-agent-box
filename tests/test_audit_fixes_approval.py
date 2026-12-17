@@ -37,7 +37,8 @@ def sent(monkeypatch, tmp_path):
     monkeypatch.setattr(store, "get_owner", lambda: 1)
     monkeypatch.setattr(store, "is_authed", lambda uid: uid == 2)
     monkeypatch.setattr(
-        bot_mod, "settings",
+        bot_mod,
+        "settings",
         SimpleNamespace(ALLOWED_USER_IDS=set(), SANDBOX_ROOT=str(tmp_path)),
     )
     monkeypatch.setattr(bot_mod, "bot", SimpleNamespace(send_message=send_message))
@@ -46,6 +47,7 @@ def sent(monkeypatch, tmp_path):
 
 
 # ---- siapa yang boleh menyetujui ------------------------------------------
+
 
 def test_is_owner_is_the_claimed_owner(monkeypatch):
     monkeypatch.setattr(store, "get_owner", lambda: 1)
@@ -101,9 +103,11 @@ async def test_owner_can_approve_and_reject(sent):
 
 # ---- pratinjau penuh ------------------------------------------------------
 
-LONG_CODE = ('async def tool(text: str) -> str:\n'
-             '    "Balikkan teks."\n'
-             '    return text[::-1] + "' + "x" * 3000 + '"\n')
+LONG_CODE = (
+    "async def tool(text: str) -> str:\n"
+    '    "Balikkan teks."\n'
+    '    return text[::-1] + "' + "x" * 3000 + '"\n'
+)
 
 
 async def test_preview_is_not_truncated(monkeypatch, tmp_path):
@@ -154,6 +158,7 @@ async def test_confirmed_tool_file_is_private(monkeypatch, tmp_path):
 
 # ---- jejak audit setiap persetujuan (tema 4) --------------------------------
 
+
 def _rows():
     import json
 
@@ -167,8 +172,7 @@ def _rows():
 async def test_add_tool_records_request_and_refusal(monkeypatch, tmp_path):
     """Tanpa jejak ini, tombol yang tidak dijawab atau ditolak tidak meninggalkan apa pun."""
     monkeypatch.setattr(paths, "TOOLS_DIR", tmp_path)
-    turn = runtime.Turn(1, 7, None, send_choices=None,
-                        confirm=AsyncMock(return_value=False))
+    turn = runtime.Turn(1, 7, None, send_choices=None, confirm=AsyncMock(return_value=False))
     token = runtime.current.set(turn)
     try:
         await tools.add_tool(name="jejak_tool", code=LONG_CODE)
@@ -176,7 +180,9 @@ async def test_add_tool_records_request_and_refusal(monkeypatch, tmp_path):
         runtime.current.reset(token)
     appr = [r for r in _rows() if r["tool"] == "approval"]
     assert [r["outcome"] for r in appr] == [
-        "diminta: tool dinamis add_tool", "ditolak: tool tidak ditambahkan"]
+        "diminta: tool dinamis add_tool",
+        "ditolak: tool tidak ditambahkan",
+    ]
     assert appr[0]["args"]["name"] == "jejak_tool"
     # policy.audit menyimpan nilai sebagai teks (args tidak pernah JSON mentah).
     assert appr[0]["args"]["code_chars"] == str(len(LONG_CODE))
@@ -192,15 +198,16 @@ async def test_add_tool_records_request_and_refusal(monkeypatch, tmp_path):
 
 async def test_add_tool_records_approval(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "TOOLS_DIR", tmp_path)
-    turn = runtime.Turn(1, 1, None, send_choices=None,
-                        confirm=AsyncMock(return_value=True))
+    turn = runtime.Turn(1, 1, None, send_choices=None, confirm=AsyncMock(return_value=True))
     token = runtime.current.set(turn)
     try:
         await tools.add_tool(name="jejak_ok", code=LONG_CODE)
     finally:
         runtime.current.reset(token)
     assert [r["outcome"] for r in _rows() if r["tool"] == "approval"] == [
-        "diminta: tool dinamis add_tool", "disetujui: tool dinamis ditulis"]
+        "diminta: tool dinamis add_tool",
+        "disetujui: tool dinamis ditulis",
+    ]
 
 
 async def test_owner_refusal_is_not_counted_as_tool_error():
@@ -217,7 +224,8 @@ async def test_non_owner_tap_is_recorded(monkeypatch):
 
     monkeypatch.setattr(store, "get_owner", lambda: 1)
     monkeypatch.setattr(
-        bot_mod, "settings",
+        bot_mod,
+        "settings",
         SimpleNamespace(ALLOWED_USER_IDS=set()),
     )
     bot_mod._approvals.clear()
@@ -225,8 +233,7 @@ async def test_non_owner_tap_is_recorded(monkeypatch):
     await bot_mod.handle_confirm(cb)
     cb.answer.assert_awaited()
     assert "Hanya pemilik" in cb.answer.await_args.args[0]
-    assert [r["outcome"] for r in _rows() if r["tool"] == "approval"] == [
-        "ditolak: bukan pemilik"]
+    assert [r["outcome"] for r in _rows() if r["tool"] == "approval"] == ["ditolak: bukan pemilik"]
 
 
 async def test_expired_button_is_recorded(monkeypatch):
@@ -238,11 +245,13 @@ async def test_expired_button_is_recorded(monkeypatch):
     await bot_mod.handle_confirm(cb)
     assert "kedaluwarsa" in cb.answer.await_args.args[0]
     assert [r["outcome"] for r in _rows() if r["tool"] == "approval"] == [
-        "ditolak: tombol kedaluwarsa"]
+        "ditolak: tombol kedaluwarsa"
+    ]
 
 
 async def test_send_failure_is_recorded(sent, monkeypatch):
     """Prompt yang gagal dikirim tetap meninggalkan jejak, bukan senyap."""
+
     async def boom(*a, **kw):
         raise RuntimeError("telegram down")
 
@@ -250,4 +259,5 @@ async def test_send_failure_is_recorded(sent, monkeypatch):
     turn = bot_mod._turn(99, 1, None)
     assert await turn.confirm("Setujui?", timeout_s=0.05) is False
     assert [r["outcome"] for r in _rows() if r["tool"] == "approval"] == [
-        "ditolak: prompt persetujuan gagal dikirim"]
+        "ditolak: prompt persetujuan gagal dikirim"
+    ]

@@ -116,26 +116,49 @@ def bwrap_argv() -> list[str]:
     # a command could read /proc/<pid>/environ (tokens) or SIGSTOP the bot.
     # In its own PID namespace /proc lists only the sandbox's own processes
     # (bwrap sets up the fresh procfs itself, no extra privilege needed).
-    args = ["bwrap", "--die-with-parent", "--new-session", "--unshare-pid",
-            "--clearenv"]
+    args = ["bwrap", "--die-with-parent", "--new-session", "--unshare-pid", "--clearenv"]
     args += ["--ro-bind", "/usr", "/usr"]
-    for link, target in (("/bin", "usr/bin"), ("/sbin", "usr/sbin"),
-                         ("/lib", "usr/lib"), ("/lib64", "usr/lib64")):
+    for link, target in (
+        ("/bin", "usr/bin"),
+        ("/sbin", "usr/sbin"),
+        ("/lib", "usr/lib"),
+        ("/lib64", "usr/lib64"),
+    ):
         args += ["--symlink", target, link]
     # /etc itself is never bound (it holds shadow); only what tools need.
-    for f in ("/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/ssl",
-              "/etc/ca-certificates", "/etc/passwd", "/etc/group", "/etc/localtime"):
+    for f in (
+        "/etc/resolv.conf",
+        "/etc/hosts",
+        "/etc/nsswitch.conf",
+        "/etc/ssl",
+        "/etc/ca-certificates",
+        "/etc/passwd",
+        "/etc/group",
+        "/etc/localtime",
+    ):
         if Path(f).exists():
             args += ["--ro-bind", f, f]
     args += [
-        "--proc", "/proc",
-        "--dev", "/dev",
-        "--tmpfs", "/tmp",
-        "--bind", str(ROOT), str(ROOT),
-        "--setenv", "HOME", "/tmp",
-        "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
-        "--setenv", "SANDBOX_ROOT", str(ROOT),
-        "--chdir", str(ROOT),
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--bind",
+        str(ROOT),
+        str(ROOT),
+        "--setenv",
+        "HOME",
+        "/tmp",
+        "--setenv",
+        "PATH",
+        "/usr/local/bin:/usr/bin:/bin",
+        "--setenv",
+        "SANDBOX_ROOT",
+        str(ROOT),
+        "--chdir",
+        str(ROOT),
     ]
     return args
 
@@ -164,8 +187,14 @@ def _allow_private_net() -> bool:
 
 def _ip_unroutable(ip: str) -> bool:
     a = ipaddress.ip_address(ip)
-    return (a.is_private or a.is_loopback or a.is_link_local
-            or a.is_reserved or a.is_multicast or a.is_unspecified)
+    return (
+        a.is_private
+        or a.is_loopback
+        or a.is_link_local
+        or a.is_reserved
+        or a.is_multicast
+        or a.is_unspecified
+    )
 
 
 def _private_ips(host: str) -> list[str]:
@@ -220,5 +249,6 @@ def audit(tool: str, args: dict, outcome: str, ms: int) -> None:
         global _audit_warned
         if not _audit_warned:
             _audit_warned = True
-            logger.warning("audit log tidak bisa ditulis (%s): %s; baris audit dilewati",
-                           AUDIT, exc)
+            logger.warning(
+                "audit log tidak bisa ditulis (%s): %s; baris audit dilewati", AUDIT, exc
+            )

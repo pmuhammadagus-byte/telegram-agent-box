@@ -1,6 +1,7 @@
 """Graceful degradation: a broken external piece (MCP connector, web-search
 backend, network) must never cost the user a whole reply, and a turn whose
 tools already ran must never be re-run."""
+
 import httpx
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 
@@ -8,6 +9,7 @@ from tgagent import agent, tools
 
 
 # ---- degradation ladder -------------------------------------------------------
+
 
 async def test_search_backend_failure_degrades_to_bare_agent(scripted, monkeypatch):
     """Search API down: the reply still arrives, from the agent without search."""
@@ -26,7 +28,7 @@ async def test_search_backend_failure_degrades_to_bare_agent(scripted, monkeypat
     reply = await agent.run_agent("cari berita AI terbaru", [])
     assert reply.startswith("Jawaban tanpa pencarian.")
     assert "pencarian web gagal dipakai kali ini" in reply
-    assert len(calls) == 2                      # exactly one degraded retry
+    assert len(calls) == 2  # exactly one degraded retry
 
 
 async def test_two_broken_pieces_report_both_notes(scripted, monkeypatch):
@@ -41,7 +43,7 @@ async def test_two_broken_pieces_report_both_notes(scripted, monkeypatch):
 
     def model(messages, info):
         calls.append(1)
-        if len(calls) == 1:                     # rung with no MCP also fails
+        if len(calls) == 1:  # rung with no MCP also fails
             raise RuntimeError("web_search: 502 Bad Gateway")
         return ModelResponse(parts=[TextPart("Jawaban tanpa dua-duanya.")])
 
@@ -61,29 +63,31 @@ async def test_failure_after_tools_ran_is_not_retried(scripted):
     def model(messages, info):
         calls.append(1)
         if len(calls) == 1:
-            return ModelResponse(parts=[ToolCallPart(
-                "write_file", {"path": "sekali.txt", "content": "sekali"})])
+            return ModelResponse(
+                parts=[ToolCallPart("write_file", {"path": "sekali.txt", "content": "sekali"})]
+            )
         raise RuntimeError("model mati setelah tool jalan")
 
     scripted(model)
     out = await agent.run_agent("tulis file sekali.txt", [])
     assert "Yang sudah dikerjakan sebelum gagal" in out
-    assert "menulis file sekali.txt" in out      # ringkasan manusia, bukan nama tool
+    assert "menulis file sekali.txt" in out  # ringkasan manusia, bukan nama tool
     assert "write_file" not in out
-    assert len(calls) == 2                      # no degraded re-run
+    assert len(calls) == 2  # no degraded re-run
 
 
 def test_bare_agent_reuses_the_built_model(scripted):
     """The last rung must use the same model (the test/owner seam), no rebuild."""
     scripted(lambda m, i: ModelResponse(parts=[TextPart("ok")]))
     agent.build()
-    assert agent._bare is None                  # built lazily, only if needed
+    assert agent._bare is None  # built lazily, only if needed
     bare = agent._bare_agent()
-    assert bare is agent._bare_agent()          # cached
+    assert bare is agent._bare_agent()  # cached
     assert bare.model is agent.build().model
 
 
 # ---- errors are safe to show in chat -----------------------------------------
+
 
 def test_error_reply_redacts_tokens():
     exc = RuntimeError("401 Unauthorized: Bearer sk-live-abcdef1234567890 rejected")
@@ -104,6 +108,7 @@ def test_safe_text_strips_control_characters():
 
 
 # ---- network failures in the web tools ---------------------------------------
+
 
 class _BoomClient:
     def __init__(self, **kw):

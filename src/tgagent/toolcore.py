@@ -83,8 +83,11 @@ def _logged(name: str):
             secrets = ()
             if name == "github_api":
                 github_token()  # refresh rotated tokens before taking the snapshot
-                secrets = tuple(os.environ.get(v, "").strip() for v in GITHUB_TOKEN_VARS
-                                if os.environ.get(v, "").strip())
+                secrets = tuple(
+                    os.environ.get(v, "").strip()
+                    for v in GITHUB_TOKEN_VARS
+                    if os.environ.get(v, "").strip()
+                )
 
             def safe(value):
                 text = str(value)
@@ -112,10 +115,14 @@ def _logged(name: str):
                 policy.audit(name, audit_args, _outcome(out), int((time.monotonic() - t0) * 1000))
                 return out
             except policy.PolicyError as e:
-                policy.audit(name, audit_args, f"blocked: {safe(e)}", int((time.monotonic() - t0) * 1000))
+                policy.audit(
+                    name, audit_args, f"blocked: {safe(e)}", int((time.monotonic() - t0) * 1000)
+                )
                 return f"ERROR: {safe(e)}"
             except Exception as e:
-                policy.audit(name, audit_args, f"error: {safe(e)}", int((time.monotonic() - t0) * 1000))
+                policy.audit(
+                    name, audit_args, f"error: {safe(e)}", int((time.monotonic() - t0) * 1000)
+                )
                 return f"ERROR: {type(e).__name__}: {safe(e)}"
 
         return wrapper

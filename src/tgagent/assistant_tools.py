@@ -114,8 +114,14 @@ async def send_update(text: str) -> str:
 
 
 ALL = [
-    remember, forget, list_memories,
-    skill_list, skill_read, skill_install,
-    routine_add, routine_list, routine_delete,
+    remember,
+    forget,
+    list_memories,
+    skill_list,
+    skill_read,
+    skill_install,
+    routine_add,
+    routine_list,
+    routine_delete,
     send_update,
 ]

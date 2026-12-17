@@ -24,6 +24,7 @@ def sandbox(tmp_path, monkeypatch):
 
 # ---- KRITIS: isolasi PID sandbox ---------------------------------------------
 
+
 def test_bwrap_argv_unshares_pid():
     """--proc /proc tanpa --unshare-pid berarti /proc host: sandbox bisa melihat
     (dan mengirim sinyal ke) semua proses bot, dan membaca /proc/<pid>/environ."""
@@ -62,5 +63,6 @@ async def test_sandbox_cannot_signal_host_process(sandbox):
 async def test_proc_and_basic_commands_still_work(sandbox):
     """Isolasi PID tidak boleh merusak perintah dasar di dalam sandbox."""
     out = await tools.bash(
-        command="head -1 /proc/self/status; echo hi > f.txt && cat f.txt", cwd=".")
+        command="head -1 /proc/self/status; echo hi > f.txt && cat f.txt", cwd="."
+    )
     assert "Name:\t" in out and "hi" in out

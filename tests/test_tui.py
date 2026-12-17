@@ -28,6 +28,7 @@ def test_fields_cover_tools():
 
 def test_flags_tools_registered():
     from tgagent import tools
+
     reg = {f.__name__ for f in tools.ALL}
     names = {n for _, items in tui.TOOLS for n, _ in items}
     assert names - {"web_search"} <= reg

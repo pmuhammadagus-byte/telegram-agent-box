@@ -6,6 +6,7 @@ github_api /repos/pmuhammadagus-byte/car-racer/page" empat kali. Uji di sini
 mengunci sifat itu di tiga lapis: kalimat langkah (humanize.step), aturan
 verifikasi (verify._tool_leaks), dan jaring pengaman di jalur kirim.
 """
+
 import re
 
 from pydantic_ai.messages import ModelResponse, TextPart
@@ -15,18 +16,28 @@ from tgagent.verify import Call
 
 LEAK = "github_api /repos/pmuhammadagus-byte/car-racer/page"
 SAMPLE_ARGS = {
-    "path": "shop/app.js", "file": "body.md", "pattern": "showOrder", "command": "git log",
-    "url": "https://api.github.com/repos/a/b/pages", "name": "github", "source": "owner/repo",
-    "key": "tugas", "task": "cek repo", "when": "07:00", "title": "Laporan",
+    "path": "shop/app.js",
+    "file": "body.md",
+    "pattern": "showOrder",
+    "command": "git log",
+    "url": "https://api.github.com/repos/a/b/pages",
+    "name": "github",
+    "source": "owner/repo",
+    "key": "tugas",
+    "task": "cek repo",
+    "when": "07:00",
+    "title": "Laporan",
 }
 
 
 def _has_tool_name(text: str) -> list[str]:
-    return sorted(n for n in humanize.tool_names()
-                  if re.search(rf"(?<![\w.]){re.escape(n)}(?![\w])", text))
+    return sorted(
+        n for n in humanize.tool_names() if re.search(rf"(?<![\w.]){re.escape(n)}(?![\w])", text)
+    )
 
 
 # ---- lapis 1: kalimat langkah -------------------------------------------------
+
 
 def test_every_tool_has_a_human_sentence():
     """Tidak ada satu pun tool yang langkahnya memuat nama tool atau argumen."""
@@ -56,6 +67,7 @@ def test_steps_text_notes_skipped_older_steps():
 
 # ---- lapis 2: aturan verifikasi ----------------------------------------------
 
+
 def _kinds(reply, calls=(), **kw):
     return [p.kind for p in verify.check(reply, list(calls), **kw)]
 
@@ -63,7 +75,7 @@ def _kinds(reply, calls=(), **kw):
 def test_tool_names_in_a_reply_are_flagged():
     problems = verify.check("Masih dikerjakan. Langkah terakhir: " + LEAK, [])
     assert [p.kind for p in problems] == ["tool_leak"]
-    assert "github_api" in problems[0].retry          # model diberi tahu apa yang bocor
+    assert "github_api" in problems[0].retry  # model diberi tahu apa yang bocor
     assert _kinds("Saya jalankan read_file lalu edit_file.") == ["tool_leak"]
 
 
@@ -91,10 +103,12 @@ def test_retry_text_tells_the_model_to_use_human_words():
     msg = verify.retry_message(problems)
     assert "bahasa manusia" in msg and "langkah terakhir" in msg
     assert verify.patch("Langkah terakhir: " + LEAK, problems).endswith(
-        "(Catatan: detail teknis langkah tadi tidak ditampilkan.)")
+        "(Catatan: detail teknis langkah tadi tidak ditampilkan.)"
+    )
 
 
 # ---- lapis 3: jaring pengaman di jalur kirim ---------------------------------
+
 
 async def test_progress_note_never_names_tools(monkeypatch):
     """Bahkan kalau data langkahnya mentah (bug 16 Des), yang terkirim ke chat
@@ -130,24 +144,32 @@ async def test_send_text_scrubs_before_telegram():
 async def test_agent_reply_with_tool_call_junk_is_cleaned(scripted):
     """Model tetap bisa menulisnya (sudah 2 kali ditolak verifikasi): pemilik
     tidak boleh melihatnya sama sekali."""
-    junk = (f"Masih dikerjakan. Langkah terakhir: {LEAK}, read_file shop/app.js.\n"
-            'ToolCallPart(name="write_file")')
+    junk = (
+        f"Masih dikerjakan. Langkah terakhir: {LEAK}, read_file shop/app.js.\n"
+        'ToolCallPart(name="write_file")'
+    )
     scripted(lambda m, i: ModelResponse(parts=[TextPart(junk)]))
     reply = await agent.run_agent("publish repo car-racer", history=[])
     assert not _has_tool_name(reply)
     assert "/repos/" not in reply and "ToolCallPart" not in reply
-    assert "Masih dikerjakan" in reply        # isinya tetap sampai, cuma bersih
+    assert "Masih dikerjakan" in reply  # isinya tetap sampai, cuma bersih
 
 
 async def test_final_reply_keeps_asking_owner_about_tools(scripted):
-    scripted(lambda m, i: ModelResponse(parts=[TextPart("Tool read_file ada, dan dipakai untuk membaca.")]))
+    scripted(
+        lambda m, i: ModelResponse(
+            parts=[TextPart("Tool read_file ada, dan dipakai untuk membaca.")]
+        )
+    )
     reply = await agent.run_agent("tool read_file itu buat apa?", history=[])
-    assert "read_file" in reply               # pemilik memang menanyakannya
+    assert "read_file" in reply  # pemilik memang menanyakannya
 
 
 async def test_timeout_reply_lists_human_steps():
-    calls = [Call("list_dir", {"path": "shop"}, True, "app.js"),
-             Call("bash", {"command": "git log"}, True, "exit=0\nabc")]
+    calls = [
+        Call("list_dir", {"path": "shop"}, True, "app.js"),
+        Call("bash", {"command": "git log"}, True, "exit=0\nabc"),
+    ]
     out = agent._timeout_reply(calls)
     assert "melihat isi folder shop" in out and "menjalankan perintah di sandbox" in out
     assert not _has_tool_name(out)

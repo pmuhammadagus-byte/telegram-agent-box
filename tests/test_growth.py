@@ -12,17 +12,16 @@ async def test_add_tool_validates(monkeypatch, tmp_path):
 
 async def test_add_and_load_dynamic_tool(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "TOOLS_DIR", tmp_path)
-    code = '''async def tool(text: str) -> str:
+    code = """async def tool(text: str) -> str:
     "Reverse the given text."
     return text[::-1]
-'''
+"""
     # add_tool needs a live chat turn with owner approval.
     from unittest.mock import AsyncMock
 
     from tgagent import runtime
 
-    turn = runtime.Turn(1, 2, None, send_choices=None,
-                        confirm=AsyncMock(return_value=True))
+    turn = runtime.Turn(1, 2, None, send_choices=None, confirm=AsyncMock(return_value=True))
     token = runtime.current.set(turn)
     assert "saved" in await tools.add_tool(name="reverse", code=code)
     runtime.current.reset(token)

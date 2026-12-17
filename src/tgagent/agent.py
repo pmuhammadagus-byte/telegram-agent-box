@@ -128,7 +128,9 @@ GAYA JAWABAN (Telegram)
   lalu ringkas 3-5 baris di chat.
 """
 
-SCIENCE_LINE = ("- Riset mendalam sains/teori/fakta teknis yang bisa berubah: science_research(topic).\n")
+SCIENCE_LINE = (
+    "- Riset mendalam sains/teori/fakta teknis yang bisa berubah: science_research(topic).\n"
+)
 
 CONTEXT = """KONTEKS SAAT INI (fakta terbaru, pakai ini, jangan tanya lagi):
 - Waktu sekarang: {now}
@@ -195,8 +197,9 @@ def _model(settings: Settings):
         return FallbackModel(main, _one_model(settings, fallback))
     except Exception as exc:
         # A typo in the optional fallback must not take the main model down.
-        logger.warning("FALLBACK_MODEL '%s' tidak bisa dipakai (%s); jalan tanpa fallback",
-                       fallback, exc)
+        logger.warning(
+            "FALLBACK_MODEL '%s' tidak bisa dipakai (%s); jalan tanpa fallback", fallback, exc
+        )
         return main
 
 
@@ -368,6 +371,7 @@ def _split(text: str, limit: int = 4000) -> list[str]:
 
 # ---- context of this turn ------------------------------------------------
 
+
 def _workspace(root: str, limit: int = 40) -> str:
     from pathlib import Path
 
@@ -375,8 +379,7 @@ def _workspace(root: str, limit: int = 40) -> str:
         entries = sorted(Path(root).iterdir(), key=lambda e: (not e.is_dir(), e.name))
     except OSError:
         return "(belum ada / tidak bisa dibaca)"
-    names = [e.name + ("/" if e.is_dir() else "") for e in entries
-             if not e.name.startswith(".")]
+    names = [e.name + ("/" if e.is_dir() else "") for e in entries if not e.name.startswith(".")]
     if not names:
         return "(kosong)"
     more = f" ... (+{len(names) - limit} lagi)" if len(names) > limit else ""
@@ -404,7 +407,10 @@ def _connectors() -> str:
         return f"ERROR mcp.json: {exc}"
     except Exception:
         logger.exception("reading MCP config failed")
-    return ("; ".join(rows) or "(belum ada; tambah lewat terminal: edit ~/.tgagent/mcp.json + tgagent secret MCP_<NAMA>_TOKEN, lalu restart)")
+    return (
+        "; ".join(rows)
+        or "(belum ada; tambah lewat terminal: edit ~/.tgagent/mcp.json + tgagent secret MCP_<NAMA>_TOKEN, lalu restart)"
+    )
 
 
 def _assistant_context(s) -> dict[str, str]:
@@ -439,18 +445,20 @@ def _context(s) -> str:
 
 # ---- verification of the final answer ------------------------------------
 
+
 @dataclass
 class _Check:
-    start: int            # where this turn begins in the run's message list
+    start: int  # where this turn begins in the run's message list
     prompt: str
-    known: str            # what earlier turns legitimately showed (tool I/O, user text)
+    known: str  # what earlier turns legitimately showed (tool I/O, user text)
     connectors: list
     attempts: int = 0
-    found: tuple = ()     # kinds of problems sent back to the model (for logs/tests)
+    found: tuple = ()  # kinds of problems sent back to the model (for logs/tests)
 
 
 _check: contextvars.ContextVar["_Check | None"] = contextvars.ContextVar(
-    "tgagent_check", default=None)
+    "tgagent_check", default=None
+)
 
 
 def _known(messages) -> str:
@@ -465,8 +473,11 @@ def _known(messages) -> str:
     out = []
     for m in messages:
         if isinstance(m, ModelRequest):
-            out += [p.content for p in m.parts
-                    if isinstance(p, UserPromptPart) and isinstance(p.content, str)]
+            out += [
+                p.content
+                for p in m.parts
+                if isinstance(p, UserPromptPart) and isinstance(p.content, str)
+            ]
     for c in verify.ledger(messages):
         out.append(f"{c.name} {c.args} {c.output}")
     return "\n".join(out)
@@ -479,26 +490,29 @@ async def _verify_reply(ctx: RunContext, output):
     st = _check.get()
     if st is None or not isinstance(output, str):
         return output
-    calls = verify.ledger(ctx.messages[st.start:])
-    problems = verify.check(output, calls, prompt=st.prompt, known=st.known,
-                            connectors=st.connectors)
+    calls = verify.ledger(ctx.messages[st.start :])
+    problems = verify.check(
+        output, calls, prompt=st.prompt, known=st.known, connectors=st.connectors
+    )
     if not problems:
         return output
     st.found += tuple(p.kind for p in problems)
     if st.attempts < MAX_VERIFY_RETRIES:
         st.attempts += 1
-        logger.info("reply sent back (%s), attempt %d",
-                    ",".join(p.kind for p in problems), st.attempts)
+        logger.info(
+            "reply sent back (%s), attempt %d", ",".join(p.kind for p in problems), st.attempts
+        )
         raise ModelRetry(verify.retry_message(problems))
     return verify.patch(output, problems)
 
 
 # ---- one turn --------------------------------------------------------------
 
+
 @dataclass
 class _Outcome:
     reply: str
-    messages: list        # this turn's messages (for the transcript)
+    messages: list  # this turn's messages (for the transcript)
     calls: list
     timed_out: bool = False
 
@@ -518,9 +532,12 @@ def _usage_limits(settings: Settings | None = None) -> UsageLimits:
 
 
 async def _drive(user_prompt, msgs, ctx, toolsets, holder, agent=None):
-    kw = {"message_history": msgs, "instructions": ctx,
-          "usage_limits": _usage_limits(),
-          "model_settings": {"timeout": REQUEST_TIMEOUT_S}}
+    kw = {
+        "message_history": msgs,
+        "instructions": ctx,
+        "usage_limits": _usage_limits(),
+        "model_settings": {"timeout": REQUEST_TIMEOUT_S},
+    }
     if toolsets:
         kw["toolsets"] = toolsets
     async with (agent or build()).iter(user_prompt, **kw) as run:
@@ -555,22 +572,30 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
     deadline = time.monotonic() + budget_s
     note = ""
     if mcp_error:
-        note = ("\n\n(Catatan: ~/.tgagent/mcp.json tidak bisa dibaca, jadi konektor MCP "
-                f"tidak dipakai kali ini. Perbaiki filenya lewat terminal. {mcp_error})")
+        note = (
+            "\n\n(Catatan: ~/.tgagent/mcp.json tidak bisa dibaca, jadi konektor MCP "
+            f"tidak dipakai kali ini. Perbaiki filenya lewat terminal. {mcp_error})"
+        )
     try:
         try:
             toolsets = mcp_mod.load_toolsets()
         except Exception as exc:  # config rusak: jangan gagalkan turn
-            logger.warning("toolsets MCP tidak bisa dimuat (%s); jalan tanpa MCP",
-                           _safe_text(exc))
+            logger.warning("toolsets MCP tidak bisa dimuat (%s); jalan tanpa MCP", _safe_text(exc))
             toolsets = []
         # Rungs, tried in order while nothing has run yet: (MCP toolsets, agent,
         # note for the owner when this rung is skipped).
         ladder: list[tuple[list | None, Callable | None, str]] = [
             (toolsets or None, None, ""),
-            (None, None, ("konektor MCP gagal dipakai kali ini, dijawab tanpa MCP. "
-                          "Cek: /mcp test <nama>.")),
-            (None, _bare_agent, "pencarian web gagal dipakai kali ini, dijawab tanpa pencarian web."),
+            (
+                None,
+                None,
+                ("konektor MCP gagal dipakai kali ini, dijawab tanpa MCP. Cek: /mcp test <nama>."),
+            ),
+            (
+                None,
+                _bare_agent,
+                "pencarian web gagal dipakai kali ini, dijawab tanpa pencarian web.",
+            ),
         ]
         if not toolsets:
             del ladder[1]  # tidak ada MCP: rung 1 tidak ada bedanya
@@ -582,18 +607,31 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
             budget = budget_s if i == 0 else max(5.0, deadline - time.monotonic())
             try:
                 result = await asyncio.wait_for(
-                    _drive(user_prompt, msgs, ctx, sets, holder,
-                           make_agent() if make_agent else None), budget)
+                    _drive(
+                        user_prompt, msgs, ctx, sets, holder, make_agent() if make_agent else None
+                    ),
+                    budget,
+                )
             except Exception as exc:
                 # Sudah ada tool yang jalan: efek samping mungkin sudah terjadi,
                 # jadi turn TIDAK diulang dari awal, cukup dilaporkan.
                 done = verify.ledger(_partial(holder, len(msgs)))
-                if (_is_timeout(exc) or _is_model_error(exc) or _is_usage_limit(exc)
-                        or done or i + 1 >= len(ladder)):
+                if (
+                    _is_timeout(exc)
+                    or _is_model_error(exc)
+                    or _is_usage_limit(exc)
+                    or done
+                    or i + 1 >= len(ladder)
+                ):
                     raise
-                logger.warning("turn gagal di tingkat %d/%d (%s: %s); coba lagi dengan "
-                               "bagian eksternal lebih sedikit", i + 1, len(ladder),
-                               type(exc).__name__, _safe_text(exc))
+                logger.warning(
+                    "turn gagal di tingkat %d/%d (%s: %s); coba lagi dengan "
+                    "bagian eksternal lebih sedikit",
+                    i + 1,
+                    len(ladder),
+                    type(exc).__name__,
+                    _safe_text(exc),
+                )
                 skipped.append(ladder[i + 1][2])
                 st.attempts, holder = 0, {}
                 err = exc
@@ -603,9 +641,11 @@ async def _attempt(user_prompt, msgs, ctx, prompt, budget_s: float) -> _Outcome:
                 note += f"\n\n(Catatan: {n})"
             turn_now = runtime.current.get()
             if turn_now is not None and loopguard.OWNER_NOTE in turn_now.steps:
-                note += ("\n\n(Catatan: bot menghentikan langkah yang diulang-ulang; "
-                         "jatah permintaan ke model dibatasi supaya giliran ini tetap "
-                         "selesai dengan laporan.)")
+                note += (
+                    "\n\n(Catatan: bot menghentikan langkah yang diulang-ulang; "
+                    "jatah permintaan ke model dibatasi supaya giliran ini tetap "
+                    "selesai dengan laporan.)"
+                )
             return _Outcome(str(result.output) + note, new, verify.ledger(new))
         else:
             raise _TurnFailed(err or RuntimeError("tidak ada tingkat yang berhasil"), [])
@@ -643,8 +683,15 @@ def _is_model_error(exc: BaseException) -> bool:
     """Raised by the model provider, not by a tool or an MCP connector."""
     from pydantic_ai import exceptions as E
 
-    kinds = tuple(c for c in (getattr(E, "ModelAPIError", None), getattr(E, "ModelHTTPError", None),
-                              getattr(E, "FallbackExceptionGroup", None)) if c)
+    kinds = tuple(
+        c
+        for c in (
+            getattr(E, "ModelAPIError", None),
+            getattr(E, "ModelHTTPError", None),
+            getattr(E, "FallbackExceptionGroup", None),
+        )
+        if c
+    )
     return isinstance(exc, kinds)
 
 
@@ -671,14 +718,25 @@ def _error_kind(exc: BaseException) -> str:
         return "quota"
     if isa("ModelAuthenticationError") or status in (401, 403):
         return "auth"
-    if isa("ModelContextWindowExceededError") or "context_length" in text \
-            or "context window" in text or "maximum context" in text:
+    if (
+        isa("ModelContextWindowExceededError")
+        or "context_length" in text
+        or "context window" in text
+        or "maximum context" in text
+    ):
         return "context"
     if isa("ModelNotFoundError") or status == 404:
         return "notfound"
-    if isa("ModelRateLimitError", "ModelUnavailableError", "ModelServerError",
-           "ModelConnectionError") or status in (408, 409, 425, 429) \
-            or (isinstance(status, int) and status >= 500):
+    if (
+        isa(
+            "ModelRateLimitError",
+            "ModelUnavailableError",
+            "ModelServerError",
+            "ModelConnectionError",
+        )
+        or status in (408, 409, 425, 429)
+        or (isinstance(status, int) and status >= 500)
+    ):
         return "transient"
     import httpx
 
@@ -695,34 +753,48 @@ def _error_reply(exc: BaseException, calls=None) -> str:
     code = f" ({status})" if status else ""
     model = Settings(validate=False).MODEL
     if kind == "auth":
-        msg = (f"Model menolak API key{code}. Ganti key di mesin bot: tgagent setup "
-               "(atau tgagent secret OPENAI_API_KEY / ANTHROPIC_API_KEY), lalu tgagent doctor.")
+        msg = (
+            f"Model menolak API key{code}. Ganti key di mesin bot: tgagent setup "
+            "(atau tgagent secret OPENAI_API_KEY / ANTHROPIC_API_KEY), lalu tgagent doctor."
+        )
     elif kind == "quota":
-        msg = (f"Kuota/saldo akun model habis{code}. Isi saldo di provider atau ganti MODEL "
-               "(atau isi FALLBACK_MODEL) di ~/.tgagent/.env. Bot tetap hidup.")
+        msg = (
+            f"Kuota/saldo akun model habis{code}. Isi saldo di provider atau ganti MODEL "
+            "(atau isi FALLBACK_MODEL) di ~/.tgagent/.env. Bot tetap hidup."
+        )
     elif kind == "notfound":
-        msg = (f"Model '{model}' tidak dikenal oleh provider{code}. Cek nilai MODEL (dan "
-               "OPENAI_BASE_URL) di ~/.tgagent/.env, lalu tgagent doctor.")
+        msg = (
+            f"Model '{model}' tidak dikenal oleh provider{code}. Cek nilai MODEL (dan "
+            "OPENAI_BASE_URL) di ~/.tgagent/.env, lalu tgagent doctor."
+        )
     elif kind == "context":
-        msg = ("Percakapan ini terlalu panjang untuk model, juga setelah riwayat dipendekkan. "
-               "Kirim /reset lalu ulangi permintaannya.")
+        msg = (
+            "Percakapan ini terlalu panjang untuk model, juga setelah riwayat dipendekkan. "
+            "Kirim /reset lalu ulangi permintaannya."
+        )
     elif kind == "usage":
         limit = Settings(validate=False).REQUEST_LIMIT
-        msg = (f"Giliran ini berhenti karena sudah memakai batas {limit} permintaan ke model "
-               "(REQUEST_LIMIT). Biasanya ini tanda pekerjaan yang diulang-ulang, bukan tanda "
-               "bot rusak: kalau perlu, kirim lagi permintaannya dengan bagian yang lebih "
-               "spesifik. Batasnya bisa dinaikkan di ~/.tgagent/.env, mis. REQUEST_LIMIT=80, "
-               "lalu restart bot.")
+        msg = (
+            f"Giliran ini berhenti karena sudah memakai batas {limit} permintaan ke model "
+            "(REQUEST_LIMIT). Biasanya ini tanda pekerjaan yang diulang-ulang, bukan tanda "
+            "bot rusak: kalau perlu, kirim lagi permintaannya dengan bagian yang lebih "
+            "spesifik. Batasnya bisa dinaikkan di ~/.tgagent/.env, mis. REQUEST_LIMIT=80, "
+            "lalu restart bot."
+        )
     elif kind == "transient":
-        msg = (f"Model sedang sibuk atau bermasalah{code} dan masih gagal setelah "
-               f"{MODEL_RETRIES + 1} percobaan. Bot tetap hidup; kirim ulang pesannya "
-               "beberapa menit lagi.")
+        msg = (
+            f"Model sedang sibuk atau bermasalah{code} dan masih gagal setelah "
+            f"{MODEL_RETRIES + 1} percobaan. Bot tetap hidup; kirim ulang pesannya "
+            "beberapa menit lagi."
+        )
     else:
         # Sebut penyebabnya (yang bisa ditindaklanjuti), tapi tanpa rahasia.
         detail = _safe_text(exc)
-        msg = (f"Maaf, terjadi error dari luar: {type(exc).__name__}"
-               + (f" - {detail}" if detail else "")
-               + ". Kalau berulang, cek API key / MODEL / base URL dengan: tgagent doctor")
+        msg = (
+            f"Maaf, terjadi error dari luar: {type(exc).__name__}"
+            + (f" - {detail}" if detail else "")
+            + ". Kalau berulang, cek API key / MODEL / base URL dengan: tgagent doctor"
+        )
     if calls:
         # Ke pemilik: ringkasan manusia, bukan "github_api /repos/...".
         msg += f"\nYang sudah dikerjakan sebelum gagal: {verify.human_summary(calls)}."
@@ -734,7 +806,8 @@ _SECRET_TEXT = re.compile(
     r"(sk-[A-Za-z0-9_\-]{8,}|gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}"
     r"|AIza[A-Za-z0-9_\-]{10,}|xox[baprs]-[A-Za-z0-9\-]{8,}"
     r"|(?i:bearer)\s+[A-Za-z0-9._\-]{8,}"
-    r"|(?i:(?:api[_-]?key|access[_-]?token|authorization|password|token))\s*[=:]\s*\S{6,})")
+    r"|(?i:(?:api[_-]?key|access[_-]?token|authorization|password|token))\s*[=:]\s*\S{6,})"
+)
 
 
 def _safe_text(exc: BaseException, limit: int = 200) -> str:
@@ -765,8 +838,9 @@ async def _attempt_retrying(user_prompt, msgs, ctx, prompt, budget_s: float) -> 
     shortened = False
     for attempt in range(MODEL_RETRIES + 1):
         try:
-            return await _attempt(user_prompt, msgs, ctx, prompt,
-                                  max(0.1, deadline - time.monotonic()))
+            return await _attempt(
+                user_prompt, msgs, ctx, prompt, max(0.1, deadline - time.monotonic())
+            )
         except _TurnFailed:
             raise
         except Exception as exc:
@@ -775,18 +849,30 @@ async def _attempt_retrying(user_prompt, msgs, ctx, prompt, budget_s: float) -> 
                 logger.warning("history too long for the model, retrying with the last turns")
                 msgs, shortened = msgs[-4:], True
                 continue
-            wait = getattr(exc, "retry_after", None) or RETRY_BACKOFF_S[
-                min(attempt, len(RETRY_BACKOFF_S) - 1)]
+            wait = (
+                getattr(exc, "retry_after", None)
+                or RETRY_BACKOFF_S[min(attempt, len(RETRY_BACKOFF_S) - 1)]
+            )
             wait = min(float(wait), MAX_RETRY_WAIT_S)
-            if kind != "transient" or attempt == MODEL_RETRIES \
-                    or time.monotonic() + wait + 5 > deadline:
+            if (
+                kind != "transient"
+                or attempt == MODEL_RETRIES
+                or time.monotonic() + wait + 5 > deadline
+            ):
                 raise
-            logger.warning("model API failed (%s: %s), retry %d in %.0fs",
-                           type(exc).__name__, _safe_text(exc), attempt + 1, wait)
+            logger.warning(
+                "model API failed (%s: %s), retry %d in %.0fs",
+                type(exc).__name__,
+                _safe_text(exc),
+                attempt + 1,
+                wait,
+            )
             turn = runtime.current.get()
             if wait >= 10 and turn is not None and turn.send is not None and attempt == 0:
                 try:
-                    await turn.send(f"Model sedang sibuk/limit, saya coba lagi dalam {wait:.0f} detik.")
+                    await turn.send(
+                        f"Model sedang sibuk/limit, saya coba lagi dalam {wait:.0f} detik."
+                    )
                 except Exception:
                     pass
             await asyncio.sleep(wait)
@@ -802,19 +888,29 @@ def _broken(reply: str) -> bool:
 
 def _timeout_reply(calls) -> str:
     if calls:
-        return (f"Belum selesai: batas {AGENT_TIMEOUT_S // 60} menit untuk satu pesan habis. "
-                f"Yang sudah dikerjakan: {verify.human_summary(calls)}. "
-                "Kirim 'lanjut' untuk meneruskan dari situ.")
-    return (f"Maaf, model tidak menjawab dalam {AGENT_TIMEOUT_S // 60} menit dan percobaan "
-            "ulang dengan riwayat pendek juga timeout. Kemungkinan model/endpoint sedang "
-            "lambat atau mati. Cek base URL / model, lalu jalankan: tgagent doctor")
+        return (
+            f"Belum selesai: batas {AGENT_TIMEOUT_S // 60} menit untuk satu pesan habis. "
+            f"Yang sudah dikerjakan: {verify.human_summary(calls)}. "
+            "Kirim 'lanjut' untuk meneruskan dari situ."
+        )
+    return (
+        f"Maaf, model tidak menjawab dalam {AGENT_TIMEOUT_S // 60} menit dan percobaan "
+        "ulang dengan riwayat pendek juga timeout. Kemungkinan model/endpoint sedang "
+        "lambat atau mati. Cek base URL / model, lalu jalankan: tgagent doctor"
+    )
 
 
 HISTORY_MSGS = 16  # plain (role, text) history from callers without a chat transcript
 
 
-async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, images=None,
-                    *, chat_id: int | None = None, use_history: bool = True) -> str:
+async def run_agent(
+    prompt: str,
+    history: list[tuple[str, str]] | None = None,
+    images=None,
+    *,
+    chat_id: int | None = None,
+    use_history: bool = True,
+) -> str:
     """One user turn. With chat_id the history is the chat's stored transcript
     (real tool calls and results) and this turn is appended to it; without,
     `history` is plain (role, text) pairs, as the terminal chat passes."""
@@ -836,8 +932,9 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
         if out.timed_out and not out.calls:
             # Nothing happened: usually a long history makes the model hang.
             logger.warning("model hung for %ss, retrying with short history", AGENT_TIMEOUT_S)
-            out = await _attempt_retrying(user_prompt, msgs[-4:] if msgs else [], ctx,
-                                          prompt, RETRY_TIMEOUT_S)
+            out = await _attempt_retrying(
+                user_prompt, msgs[-4:] if msgs else [], ctx, prompt, RETRY_TIMEOUT_S
+            )
         if out.timed_out:
             reply = _timeout_reply(out.calls)
         else:
@@ -854,14 +951,22 @@ async def run_agent(prompt: str, history: list[tuple[str, str]] | None = None, i
             await store.call(transcript.save, chat_id, out.messages, reply)
         # Satu baris per turn: cukup untuk melacak kelambatan dan pola gagal,
         # tanpa menyimpan isi percakapan (batas privasi yang disengaja).
-        logger.info("turn selesai %.1fs: %d panggilan tool, %d pesan konteks, jawaban "
-                    "%d char%s", time.monotonic() - started, len(out.calls),
-                    len(out.messages), len(reply),
-                    " (timeout, sebagian)" if out.timed_out else "")
+        logger.info(
+            "turn selesai %.1fs: %d panggilan tool, %d pesan konteks, jawaban %d char%s",
+            time.monotonic() - started,
+            len(out.calls),
+            len(out.messages),
+            len(reply),
+            " (timeout, sebagian)" if out.timed_out else "",
+        )
         return reply
     except _TurnFailed as e:
-        logger.error("agent run gagal setelah %d panggilan tool (%.1fs): %s",
-                     len(e.calls), time.monotonic() - started, _safe_text(e.cause))
+        logger.error(
+            "agent run gagal setelah %d panggilan tool (%.1fs): %s",
+            len(e.calls),
+            time.monotonic() - started,
+            _safe_text(e.cause),
+        )
         return _error_reply(e.cause, e.calls)
     except Exception as e:
         logger.exception("agent run gagal (%.1fs)", time.monotonic() - started)

@@ -26,9 +26,16 @@ async def test_same_chat_messages_are_serialized(monkeypatch):
     bot_mod._chat_locks.clear()
 
     async def send(text):
-        m = type("M", (), {"text": text, "chat": type("C", (), {"id": 99})(),
-                           "from_user": type("U", (), {"id": 1})(),
-                           "answer": None})()
+        m = type(
+            "M",
+            (),
+            {
+                "text": text,
+                "chat": type("C", (), {"id": 99})(),
+                "from_user": type("U", (), {"id": 1})(),
+                "answer": None,
+            },
+        )()
 
         async def answer(*a, **k):
             await asyncio.sleep(0)

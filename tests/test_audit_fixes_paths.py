@@ -24,6 +24,7 @@ def sandbox(tmp_path, monkeypatch):
 
 # ---- TINGGI: key todo & pattern glob tidak boleh keluar jalur -----------------
 
+
 def test_todo_key_validation():
     assert policy.check_name("plan-2") == "plan-2"
     for bad in ("../skills/evil/SKILL", "/etc/passwd", "..", "a/b", ".hidden", ""):

@@ -112,7 +112,9 @@ async def read_document(path: str, max_chars: int = DOC_CHARS) -> str:
         from pypdf import PdfReader
 
         reader = PdfReader(str(p))
-        parts = [f"[halaman {i + 1}]\n{pg.extract_text() or ''}" for i, pg in enumerate(reader.pages)]
+        parts = [
+            f"[halaman {i + 1}]\n{pg.extract_text() or ''}" for i, pg in enumerate(reader.pages)
+        ]
         text = "\n".join(parts)
         if not re.sub(r"\[halaman \d+\]|\s", "", text):
             return f"PDF {len(reader.pages)} halaman tanpa teks (kemungkinan scan)."
@@ -144,14 +146,26 @@ async def delegate(task: str) -> str:
     t = runtime.get()
     if t.depth >= 1:
         return "ERROR: sub-agent cannot delegate further; do it yourself"
-    child = runtime.Turn(t.chat_id, t.user_id, t.send, t.updates_sent, t.send_file,
-                         t.send_choices, t.files_sent, depth=t.depth + 1)
+    child = runtime.Turn(
+        t.chat_id,
+        t.user_id,
+        t.send,
+        t.updates_sent,
+        t.send_file,
+        t.send_choices,
+        t.files_sent,
+        depth=t.depth + 1,
+    )
     token = runtime.current.set(child)
     try:
-        sub_tools = [f for f in tools.ALL
-                     if f.__name__ not in ("delegate", "ask_choice", "add_tool")]
-        sub = Agent(agent_mod._model(Settings(validate=False)),
-                    system_prompt=DELEGATE_SYSTEM, tools=sub_tools)
+        sub_tools = [
+            f for f in tools.ALL if f.__name__ not in ("delegate", "ask_choice", "add_tool")
+        ]
+        sub = Agent(
+            agent_mod._model(Settings(validate=False)),
+            system_prompt=DELEGATE_SYSTEM,
+            tools=sub_tools,
+        )
         result = await sub.run(task, toolsets=mcp.load_toolsets() or None)
     finally:
         runtime.current.reset(token)
@@ -192,8 +206,10 @@ async def browser_screenshot(url: str, full_page: bool = False) -> str:
     try:
         from playwright.async_api import async_playwright
     except ImportError:
-        return ("ERROR: browser belum terpasang. Jalankan: "
-                "pip install 'telegram-agent-box[browser]' && playwright install --with-deps chromium")
+        return (
+            "ERROR: browser belum terpasang. Jalankan: "
+            "pip install 'telegram-agent-box[browser]' && playwright install --with-deps chromium"
+        )
     import time
 
     out_dir = policy.resolve("screenshots")
@@ -209,10 +225,12 @@ async def browser_screenshot(url: str, full_page: bool = False) -> str:
             try:
                 await page.goto(url, wait_until="networkidle", timeout=30000)
             except Exception as exc:  # noqa: BLE001 - dilaporkan sebagai teks
-                return ("ERROR: halaman gagal dibuka: ada permintaan/hop yang diblokir "
-                        "(host privat/loopback/metadata atau redirect ke sana) atau "
-                        f"halamannya memang tidak bisa dimuat ({type(exc).__name__}: "
-                        f"{str(exc)[:200]})")
+                return (
+                    "ERROR: halaman gagal dibuka: ada permintaan/hop yang diblokir "
+                    "(host privat/loopback/metadata atau redirect ke sana) atau "
+                    f"halamannya memang tidak bisa dimuat ({type(exc).__name__}: "
+                    f"{str(exc)[:200]})"
+                )
             policy.check_url(page.url)  # alamat akhir setelah redirect
             await page.screenshot(path=str(shot), full_page=bool(full_page))
             title = await page.title()
@@ -227,9 +245,11 @@ async def browser_screenshot(url: str, full_page: bool = False) -> str:
 async def mcp_list() -> str:
     """Daftar konektor MCP yang terpasang (nama, URL, pakai token atau tidak). Hanya-baca;
     mengubah config MCP cuma dari terminal (tgagent), bukan lewat chat."""
-    return mcp.describe() or ("(belum ada konektor MCP; tambah lewat terminal: "
-                              "edit ~/.tgagent/mcp.json + tgagent secret MCP_<NAMA>_TOKEN, "
-                              "lalu restart service)")
+    return mcp.describe() or (
+        "(belum ada konektor MCP; tambah lewat terminal: "
+        "edit ~/.tgagent/mcp.json + tgagent secret MCP_<NAMA>_TOKEN, "
+        "lalu restart service)"
+    )
 
 
 @_logged("mcp_test")
@@ -261,22 +281,29 @@ async def system_status() -> str:
 
     s = config.Settings(validate=False)
     out = ["STATUS MESIN BOT (hanya-baca)"]
-    out.append(f"- model: {s.MODEL}" + (f", cadangan: {s.FALLBACK_MODEL}"
-                                        if s.FALLBACK_MODEL else ", tanpa model cadangan"))
-    out.append(f"- pencarian web: {s.WEB_SEARCH}" + (" (mode cepat)" if s.FAST_MODE else "")
-               + f", latar sains: {'aktif' if s.SCIENCE_RESEARCH else 'mati'}")
-    out.append(f"- python: {sys.version_info.major}.{sys.version_info.minor}"
-               f".{sys.version_info.micro}")
+    out.append(
+        f"- model: {s.MODEL}"
+        + (f", cadangan: {s.FALLBACK_MODEL}" if s.FALLBACK_MODEL else ", tanpa model cadangan")
+    )
+    out.append(
+        f"- pencarian web: {s.WEB_SEARCH}"
+        + (" (mode cepat)" if s.FAST_MODE else "")
+        + f", latar sains: {'aktif' if s.SCIENCE_RESEARCH else 'mati'}"
+    )
+    out.append(
+        f"- python: {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    )
     tools_bin = [n for n in ("bwrap", "rg", "git", "playwright", "curl") if shutil.which(n)]
     missing = [n for n in ("bwrap", "rg") if n not in tools_bin]
-    out.append(f"- program siap: {', '.join(tools_bin) or '(tidak ada)'}"
-               + (f"; BELUM ADA: {', '.join(missing)}" if missing else "")
-               + (" (tanpa bwrap: bash mati)" if "bwrap" in missing else ""))
+    out.append(
+        f"- program siap: {', '.join(tools_bin) or '(tidak ada)'}"
+        + (f"; BELUM ADA: {', '.join(missing)}" if missing else "")
+        + (" (tanpa bwrap: bash mati)" if "bwrap" in missing else "")
+    )
     for label, target in (("disk ~/.tgagent", paths.HOME), ("disk workspace", policy.ROOT)):
         try:
             usage = shutil.disk_usage(str(target))
-            out.append(f"- {label}: {usage.free // 2**30} GB bebas dari "
-                       f"{usage.total // 2**30} GB")
+            out.append(f"- {label}: {usage.free // 2**30} GB bebas dari {usage.total // 2**30} GB")
         except OSError as exc:
             out.append(f"- {label}: tidak bisa dibaca ({type(exc).__name__})")
     try:
@@ -284,17 +311,22 @@ async def system_status() -> str:
         for line in Path("/proc/meminfo").read_text().splitlines():
             k, _, v = line.partition(":")
             mem[k] = int(v.split()[0])
-        out.append(f"- memori: {mem['MemAvailable'] // 1024} MB bebas dari "
-                   f"{mem['MemTotal'] // 1024} MB")
+        out.append(
+            f"- memori: {mem['MemAvailable'] // 1024} MB bebas dari {mem['MemTotal'] // 1024} MB"
+        )
     except (OSError, KeyError, ValueError):
         out.append("- memori: tidak bisa dibaca di sistem ini")
     try:
         servers = mcp.servers()
-        out.append(f"- konektor MCP: {len(servers)} ({', '.join(sorted(servers)) or '-'})"
-                   " - rincian: mcp_list, uji: mcp_test <nama>")
+        out.append(
+            f"- konektor MCP: {len(servers)} ({', '.join(sorted(servers)) or '-'})"
+            " - rincian: mcp_list, uji: mcp_test <nama>"
+        )
     except Exception as exc:  # noqa: BLE001 - status tidak boleh gagal total
-        out.append(f"- konektor MCP: config tidak bisa dibaca ({type(exc).__name__}); cek "
-                   "~/.tgagent/mcp.json")
+        out.append(
+            f"- konektor MCP: config tidak bisa dibaca ({type(exc).__name__}); cek "
+            "~/.tgagent/mcp.json"
+        )
     out.append(f"- skill terpasang: {len(skills.index())} (lihat: skill_list)")
     turn = runtime.current.get()
     if turn is not None:
@@ -307,6 +339,14 @@ async def system_status() -> str:
 
 
 ALL = [
-    send_file, ask_choice, view_image, read_document, delegate, browser_screenshot,
-    mcp_list, mcp_test, mcp_remove, system_status,
+    send_file,
+    ask_choice,
+    view_image,
+    read_document,
+    delegate,
+    browser_screenshot,
+    mcp_list,
+    mcp_test,
+    mcp_remove,
+    system_status,
 ]

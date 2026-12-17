@@ -16,6 +16,7 @@ class FakeBot:
     async def get_me(self):
         if self.bad:
             from aiogram.exceptions import TelegramUnauthorizedError
+
             raise TelegramUnauthorizedError(method=None, message="Unauthorized")
         return SimpleNamespace(username="tes_bot")
 
@@ -25,6 +26,7 @@ class FakeBot:
     async def get_updates(self, **kw):
         if self.conflict:
             from aiogram.exceptions import TelegramConflictError
+
             raise TelegramConflictError(method=None, message="Conflict")
         return []
 
@@ -35,8 +37,9 @@ def test_telegram_checks_all_ok():
 
 
 def test_telegram_checks_flags_webhook_and_second_poller():
-    out = asyncio.run(doctor.telegram_checks("1:x", False,
-                                             client=FakeBot(hook="https://x/hook", conflict=True)))
+    out = asyncio.run(
+        doctor.telegram_checks("1:x", False, client=FakeBot(hook="https://x/hook", conflict=True))
+    )
     bad = {label for ok, label, _ in out if not ok}
     assert bad == {"Webhook", "Bot lain"}
 
@@ -82,8 +85,12 @@ def test_install_service_falls_back_to_background(tmp_path):
 
     run = lambda cmd, **kw: SimpleNamespace(returncode=1, stderr="Failed to connect to bus")
     started = []
-    msg = sw.install_service(exe="/x/tgagent", run=run, home=tmp_path,
-                             start=lambda exe: started.append(exe) or "bot jalan di background")
+    msg = sw.install_service(
+        exe="/x/tgagent",
+        run=run,
+        home=tmp_path,
+        start=lambda exe: started.append(exe) or "bot jalan di background",
+    )
     assert started == ["/x/tgagent"] and "bot jalan di background" in msg
 
 
@@ -155,7 +162,10 @@ async def test_tui_chat_tab_typing_does_not_trigger_shortcuts(tmp_path, monkeypa
         await pilot.pause(0.3)
         await app.workers.wait_for_complete()
         await pilot.pause(0.1)
-        text = "\n".join(str(l.text) if hasattr(l, "text") else str(l) for l in app.query_one("#chat-log", RichLog).lines)
+        text = "\n".join(
+            str(l.text) if hasattr(l, "text") else str(l)
+            for l in app.query_one("#chat-log", RichLog).lines
+        )
         assert "qs1" in text and "halo juga" in text
         assert app.query_one(TabbedContent).active == "chat" and app.is_running
         await pilot.press("escape", "1")
@@ -190,7 +200,9 @@ def test_unit_check_without_service(tmp_path):
 
 def test_ripgrep_check_reports_where_it_was_found(monkeypatch):
     """grep/symbols shell out to rg; doctor must say where rg is, not just OK."""
-    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/rg" if name == "rg" else None)
+    monkeypatch.setattr(
+        doctor.shutil, "which", lambda name: "/usr/bin/rg" if name == "rg" else None
+    )
     ok, label, detail = doctor.ripgrep_check()
     assert ok and label == "ripgrep" and detail == "/usr/bin/rg"
 

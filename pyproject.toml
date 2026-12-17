@@ -63,6 +63,13 @@ Issues = "https://github.com/pmuhammadagus-byte/telegram-agent-box/issues"
 [tool.hatch.build.targets.wheel]
 packages = ["src/tgagent"]
 
+[tool.ruff]
+# Gaya satu tempat: 100 kolom (komentar dan kalimat Indonesia sering panjang),
+# target sama dengan requires-python minimum supaya saran ruff tidak memakai
+# sintaks yang belum ada di Python 3.10.
+line-length = 100
+target-version = "py310"
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

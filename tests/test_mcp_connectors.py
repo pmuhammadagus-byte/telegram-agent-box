@@ -1,5 +1,6 @@
 """MCP connectors end to end: /mcp add -> token kept out of config -> agent
 calls the server's tools on the next message, against a real local MCP server."""
+
 import json
 import os
 import socket
@@ -33,8 +34,11 @@ def server_url():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    proc = subprocess.Popen([sys.executable, str(FIXTURE), str(port)],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen(
+        [sys.executable, str(FIXTURE), str(port)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     for _ in range(100):
         try:
             socket.create_connection(("127.0.0.1", port), 0.2).close()
@@ -51,7 +55,8 @@ def test_add_keeps_token_out_of_config(tmp_path):
     cfg = (tmp_path / "mcp.json").read_text()
     assert "sekret-123" not in cfg
     assert json.loads(cfg)["mcpServers"]["notion"]["headers"] == {
-        "Authorization": "Bearer ${MCP_NOTION_TOKEN}"}
+        "Authorization": "Bearer ${MCP_NOTION_TOKEN}"
+    }
     env = (tmp_path / ".env").read_text()
     assert "MCP_NOTION_TOKEN=sekret-123" in env
     assert oct((tmp_path / ".env").stat().st_mode & 0o777) == "0o600"
@@ -85,11 +90,20 @@ def test_update_replaces_token_and_remove_cleans_up(tmp_path):
 
 
 def test_broken_entry_does_not_hide_healthy_ones(tmp_path, monkeypatch):
-    (tmp_path / "mcp.json").write_text(json.dumps({"mcpServers": {
-        "broken": {"url": "https://a.example.com", "headers": {"Authorization": "Bearer ${NOPE_UNSET_X}"}},
-        "fine": {"url": "https://b.example.com/mcp"},
-        "junk": {"nothing": 1},
-    }}))
+    (tmp_path / "mcp.json").write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "broken": {
+                        "url": "https://a.example.com",
+                        "headers": {"Authorization": "Bearer ${NOPE_UNSET_X}"},
+                    },
+                    "fine": {"url": "https://b.example.com/mcp"},
+                    "junk": {"nothing": 1},
+                }
+            }
+        )
+    )
     monkeypatch.delenv("NOPE_UNSET_X", raising=False)
     sets = mcp.load_toolsets()
     assert [s.prefix for s in sets] == ["fine"]
@@ -146,7 +160,10 @@ async def test_dead_connector_falls_back(monkeypatch):
     import tgagent.agent as agent_mod
 
     mcp.add("dead", "http://127.0.0.1:9/mcp")
-    monkeypatch.setattr(agent_mod, "_agent", Agent(FunctionModel(
-        lambda m, i: ModelResponse(parts=[TextPart("jawab")]))))
+    monkeypatch.setattr(
+        agent_mod,
+        "_agent",
+        Agent(FunctionModel(lambda m, i: ModelResponse(parts=[TextPart("jawab")]))),
+    )
     out = await agent_mod.run_agent("halo")
     assert out.startswith("jawab") and "konektor MCP gagal" in out

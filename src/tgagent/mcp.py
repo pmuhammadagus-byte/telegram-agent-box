@@ -10,6 +10,7 @@ URL) never hides the healthy ones, and nothing here can crash the bot.
 
 Use: from tgagent import mcp; mcp.add("notion", url, auth=True); mcp.load_toolsets()
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -80,7 +81,7 @@ def _read() -> dict:
         ) from exc
     if not isinstance(data, dict) or not isinstance(data.get("mcpServers"), dict):
         raise McpConfigError(
-            f"{MCP_CONFIG} harus objek JSON dengan kunci \"mcpServers\" berisi objek. "
+            f'{MCP_CONFIG} harus objek JSON dengan kunci "mcpServers" berisi objek. '
             "File itu TIDAK diubah; perbaiki isinya dulu."
         )
     return data
@@ -153,6 +154,7 @@ def available() -> bool:
 
 # ---- .env handling (tokens) -------------------------------------------------
 
+
 def _env_lines() -> list[str]:
     try:
         return paths.ENV.read_text().splitlines()
@@ -164,11 +166,25 @@ def _env_lines() -> list[str]:
 # (library yang dimuat, modul yang dicari, printf format `%s`), jadi tidak perlu
 # diambil dari file konfigurasi yang isinya token. Denylist, bukan allowlist,
 # supaya nama token baru tetap langsung terbaca di turn berikutnya.
-PROCESS_KEYS = frozenset({
-    "PATH", "HOME", "SHELL", "IFS", "BASH_ENV", "ENV", "LD_PRELOAD",
-    "LD_LIBRARY_PATH", "LD_AUDIT", "PYTHONPATH", "PYTHONHOME",
-    "PYTHONSTARTUP", "PYTHONEXECUTABLE", "PERL5OPT", "NODE_OPTIONS",
-})
+PROCESS_KEYS = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "SHELL",
+        "IFS",
+        "BASH_ENV",
+        "ENV",
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "LD_AUDIT",
+        "PYTHONPATH",
+        "PYTHONHOME",
+        "PYTHONSTARTUP",
+        "PYTHONEXECUTABLE",
+        "PERL5OPT",
+        "NODE_OPTIONS",
+    }
+)
 
 # Kunci yang nilainya datang dari ~/.tgagent/.env (dibaca modul ini atau
 # ditulis `set_env`). Hanya kunci ini yang boleh ditimpa file pada turn
@@ -196,7 +212,7 @@ def load_env_file() -> None:
         key, _, value = ln.partition("=")
         key = key.strip()
         if key.startswith("export "):
-            key = key[len("export "):].strip()
+            key = key[len("export ") :].strip()
         if not key or key in PROCESS_KEYS:
             continue
         if key in os.environ and key not in _from_env_file:
@@ -255,8 +271,10 @@ def unset_env(key: str) -> None:
 
 # ---- add / remove -----------------------------------------------------------
 
-def add(name: str, url: str, token: str = "", header: str = "Authorization",
-        auth: bool = False) -> str:
+
+def add(
+    name: str, url: str, token: str = "", header: str = "Authorization", auth: bool = False
+) -> str:
     """Register an HTTP/SSE MCP server. Returns a short status line.
 
     token: sent as "Bearer <token>" in `header` (Authorization by default). For
@@ -268,7 +286,9 @@ def add(name: str, url: str, token: str = "", header: str = "Authorization",
     """
     name = name.strip().lower().replace("-", "_")
     if not NAME_RE.match(name):
-        raise ValueError("nama harus huruf kecil/angka/underscore, diawali huruf (mis. notion, my_crm)")
+        raise ValueError(
+            "nama harus huruf kecil/angka/underscore, diawali huruf (mis. notion, my_crm)"
+        )
     url = url.strip()
     if not url.startswith(("https://", "http://")):
         raise ValueError("URL harus diawali https:// atau http://")
@@ -304,8 +324,10 @@ def remove(name: str) -> bool:
 
 # ---- loading ----------------------------------------------------------------
 
+
 def _expand(value):
     if isinstance(value, str):
+
         def sub(m: re.Match) -> str:
             var, default = m.group(1), m.group(2)
             if var in os.environ:
@@ -313,6 +335,7 @@ def _expand(value):
             if default is not None:
                 return default
             raise ValueError(f"env {var} belum diisi")
+
         return _VAR_RE.sub(sub, value)
     if isinstance(value, list):
         return [_expand(v) for v in value]
@@ -346,13 +369,16 @@ def _toolset(name: str, entry: dict):
         from fastmcp.client.transports import StdioTransport
 
         transport = StdioTransport(
-            command=entry["command"], args=list(entry.get("args") or []),
-            env=entry.get("env"), cwd=entry.get("cwd"),
+            command=entry["command"],
+            args=list(entry.get("args") or []),
+            env=entry.get("env"),
+            cwd=entry.get("cwd"),
         )
         return loopguard.guard_toolset(MCPToolset(transport, id=name).prefixed(name))
     if "url" in entry:
         return loopguard.guard_toolset(
-            MCPToolset(entry["url"], id=name, headers=entry.get("headers")).prefixed(name))
+            MCPToolset(entry["url"], id=name, headers=entry.get("headers")).prefixed(name)
+        )
     raise ValueError("entry needs `url` or `command`")
 
 
@@ -362,12 +388,24 @@ def auth_hint(message: str) -> str:
     Never asks for a token in chat: re-auth happens by writing the secret
     into ~/.tgagent/.env on the machine (or the host's secret store)."""
     low = message.lower()
-    if any(s in low for s in ("401", "403", "unauthorized", "forbidden",
-                              "expired", "invalid token", "bad credentials")):
-        return (" Token kemungkinan kedaluwarsa / tidak punya akses ke "
-                "resource ini (mis. repo private baru). Perbarui secret di "
-                "~/.tgagent/.env di mesin (chmod 600) atau secret store host, "
-                "lalu /mcp test lagi. JANGAN kirim token lewat chat.")
+    if any(
+        s in low
+        for s in (
+            "401",
+            "403",
+            "unauthorized",
+            "forbidden",
+            "expired",
+            "invalid token",
+            "bad credentials",
+        )
+    ):
+        return (
+            " Token kemungkinan kedaluwarsa / tidak punya akses ke "
+            "resource ini (mis. repo private baru). Perbarui secret di "
+            "~/.tgagent/.env di mesin (chmod 600) atau secret store host, "
+            "lalu /mcp test lagi. JANGAN kirim token lewat chat."
+        )
     return ""
 
 
@@ -465,11 +503,21 @@ async def _http_status(entry: dict) -> str | None:
         if "url" not in e:
             return None
         _guard_url(e)
-        headers = {"Accept": "application/json, text/event-stream",
-                   "Content-Type": "application/json", **(e.get("headers") or {})}
-        body = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                "params": {"protocolVersion": "2025-03-26", "capabilities": {},
-                           "clientInfo": {"name": "tgagent-doctor", "version": "1"}}}
+        headers = {
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            **(e.get("headers") or {}),
+        }
+        body = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "tgagent-doctor", "version": "1"},
+            },
+        }
         async with httpx.AsyncClient(timeout=10) as c:
             r = await c.post(e["url"], headers=headers, json=body)
         if r.status_code < 400:

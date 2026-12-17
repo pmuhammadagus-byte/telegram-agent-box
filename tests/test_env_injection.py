@@ -5,6 +5,7 @@ proses: variabel dari systemd/host dan kunci proses-kritis (PATH, LD_PRELOAD,
 PYTHONPATH, ...) tetap milik host, sedangkan token yang diputar pemilik harus
 langsung terpakai di turn berikutnya tanpa restart.
 """
+
 import os
 
 from tgagent import mcp, paths
@@ -18,14 +19,13 @@ def test_env_file_does_not_override_host_or_process_keys(monkeypatch):
     _fresh(monkeypatch)
     monkeypatch.setenv("MCP_HOST_TOKEN", "dari-systemd")
     monkeypatch.setattr(paths, "ENV", paths.ENV.parent / "t-env-1")
-    paths.ENV.write_text("MCP_HOST_TOKEN=dari-file\n"
-                         "MCP_NEW_TOKEN=baru\n"
-                         "PATH=/tmp/jahat\n"
-                         "LD_PRELOAD=/tmp/jahat.so\n")
+    paths.ENV.write_text(
+        "MCP_HOST_TOKEN=dari-file\nMCP_NEW_TOKEN=baru\nPATH=/tmp/jahat\nLD_PRELOAD=/tmp/jahat.so\n"
+    )
     before_path = os.environ["PATH"]
     mcp.load_env_file()
-    assert os.environ["MCP_HOST_TOKEN"] == "dari-systemd"   # host menang
-    assert os.environ["MCP_NEW_TOKEN"] == "baru"            # kunci baru: diisi
+    assert os.environ["MCP_HOST_TOKEN"] == "dari-systemd"  # host menang
+    assert os.environ["MCP_NEW_TOKEN"] == "baru"  # kunci baru: diisi
     assert os.environ["PATH"] == before_path
     assert "LD_PRELOAD" not in os.environ
 

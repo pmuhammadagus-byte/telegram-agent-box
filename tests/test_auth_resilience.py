@@ -1,5 +1,6 @@
 """Regressions from 13 Dec 2026: MCP token lost on restart, bot asking for
 a PAT in chat, repo declared missing without verification, silent timeout."""
+
 import os
 import stat
 
@@ -51,11 +52,11 @@ def test_rotated_token_in_file_beats_stale_process_env(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "ENV", env)
     monkeypatch.delenv("GITHUB_MCP_TOKEN", raising=False)
     monkeypatch.setattr(mcp, "_from_env_file", set())
-    mcp.load_env_file()                                  # turn lama: token basi
+    mcp.load_env_file()  # turn lama: token basi
     assert os.environ["GITHUB_MCP_TOKEN"] == "lama-kedaluwarsa"
-    env.write_text("GITHUB_MCP_TOKEN=baru\n")           # pemilik memperbaiki
+    env.write_text("GITHUB_MCP_TOKEN=baru\n")  # pemilik memperbaiki
     monkeypatch.setenv("NOT_IN_FILE", "host")
-    mcp.load_env_file()                                  # turn berikutnya
+    mcp.load_env_file()  # turn berikutnya
     assert os.environ["GITHUB_MCP_TOKEN"] == "baru"
     assert os.environ["NOT_IN_FILE"] == "host"
 
@@ -81,6 +82,7 @@ async def test_doctor_reports_expired_mcp_token(monkeypatch):
 
     async def fake_test(name):
         return f"ERROR: {name} gagal konek: 401 Unauthorized" + mcp.auth_hint("401")
+
     monkeypatch.setattr(mcp, "test", fake_test)
     checks = await doctor.mcp_checks()
     assert checks[0][0] is False and checks[0][1] == "MCP github"
@@ -90,9 +92,11 @@ async def test_doctor_reports_expired_mcp_token(monkeypatch):
 def test_progress_note_matches_real_worst_case():
     import inspect
     from tgagent import bot
+
     src = inspect.getsource(bot._progress_after)
     assert "WORST_CASE_S" in src and "5 menit tanpa hasil" not in src
     from tgagent import agent as a
+
     assert a.WORST_CASE_S == a.AGENT_TIMEOUT_S + a.RETRY_TIMEOUT_S
 
 
@@ -118,8 +122,13 @@ async def test_generic_mcp_error_gets_http_status_and_hint(monkeypatch):
 
     async def status(_e):
         return "401"
+
     monkeypatch.setattr(mcp, "_http_status", status)
-    monkeypatch.setattr(mcp, "_toolset", lambda n, e: (_ for _ in ()).throw(RuntimeError("Server returned an error response")))
+    monkeypatch.setattr(
+        mcp,
+        "_toolset",
+        lambda n, e: (_ for _ in ()).throw(RuntimeError("Server returned an error response")),
+    )
     out = await mcp.test("github")
     assert "HTTP 401" in out and "kedaluwarsa" in out
 
@@ -128,10 +137,14 @@ def test_set_secret_cancel_is_clean(tmp_path, monkeypatch):
     from tgagent import doctor
 
     monkeypatch.setattr(paths, "ENV", tmp_path / ".env")
+
     def eof(_p):
         raise EOFError
+
     assert doctor.set_secret("GITHUB_MCP_TOKEN", ask=eof, out=lambda *_: None) == 1
 
 
 def test_auth_hint_catches_github_invalid_token_400():
-    assert "kedaluwarsa" in mcp.auth_hint("HTTP 400 invalid token: Server returned an error response")
+    assert "kedaluwarsa" in mcp.auth_hint(
+        "HTTP 400 invalid token: Server returned an error response"
+    )

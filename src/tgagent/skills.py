@@ -82,8 +82,11 @@ def _parse(text: str) -> tuple[str, str]:
 def files(name: str) -> list[str]:
     """Extra files shipped with a skill (installed skills often have some)."""
     d = _dir() / _check(name)
-    return sorted(str(p.relative_to(d)) for p in d.rglob("*")
-                  if p.is_file() and p.name not in ("SKILL.md", SOURCE_FILE))
+    return sorted(
+        str(p.relative_to(d))
+        for p in d.rglob("*")
+        if p.is_file() and p.name not in ("SKILL.md", SOURCE_FILE)
+    )
 
 
 def read(name: str, file: str = "") -> str:
@@ -94,8 +97,9 @@ def read(name: str, file: str = "") -> str:
         text = (d / "SKILL.md").read_text()
         extra = files(name)
         if extra:
-            text += ("\n\n[file pendukung, baca dengan skill_read(name, file=...)]\n"
-                     + "\n".join(f"- {x}" for x in extra))
+            text += "\n\n[file pendukung, baca dengan skill_read(name, file=...)]\n" + "\n".join(
+                f"- {x}" for x in extra
+            )
         return text
     f = (d / file).resolve()
     if not f.is_relative_to(d.resolve()) or not f.is_file():
@@ -134,7 +138,8 @@ MAX_SKILL_FILES = 100
 MAX_SKILL_BYTES = 2 * 1024 * 1024
 _SRC_RE = re.compile(
     r"^(?:https?://github\.com/)?([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?"
-    r"(?:@([\w./-]+?))?(?:/tree/([\w.-]+))?(?:/(.*?))?/?$")
+    r"(?:@([\w./-]+?))?(?:/tree/([\w.-]+))?(?:/(.*?))?/?$"
+)
 
 
 @dataclass
@@ -189,8 +194,11 @@ def _owner_repos(client, owner: str, headers: dict) -> list[str]:
     names: list[str] = []
     try:
         for page in (1, 2, 3):
-            r = client.get(f"https://api.github.com/users/{owner}/repos",
-                           params={"per_page": 100, "page": page}, headers=headers)
+            r = client.get(
+                f"https://api.github.com/users/{owner}/repos",
+                params={"per_page": 100, "page": page},
+                headers=headers,
+            )
             if r.status_code != 200:
                 break
             batch = [x.get("name", "") for x in r.json() if isinstance(x, dict)]
@@ -207,19 +215,27 @@ def _download(owner: str, repo: str, ref: str) -> bytes:
 
     url = f"https://api.github.com/repos/{owner}/{repo}/tarball" + (f"/{ref}" if ref else "")
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "tgagent"}
-    token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("MCP_GITHUB_TOKEN")
-             or os.environ.get("GITHUB_MCP_TOKEN"))
+    token = (
+        os.environ.get("GITHUB_TOKEN")
+        or os.environ.get("MCP_GITHUB_TOKEN")
+        or os.environ.get("GITHUB_MCP_TOKEN")
+    )
     if token:
         headers["Authorization"] = f"Bearer {token}"
     with httpx.Client(timeout=60, follow_redirects=True) as c:
         with c.stream("GET", url, headers=headers) as r:
             if r.status_code == 404:
                 hint = _suggest(repo, _owner_repos(c, owner, headers))
-                tip = (f" Mungkin maksudnya: {owner}/{hint} ?"
-                       f" Coba: /skills install {owner}/{hint}") if hint else ""
+                tip = (
+                    (f" Mungkin maksudnya: {owner}/{hint} ? Coba: /skills install {owner}/{hint}")
+                    if hint
+                    else ""
+                )
                 raise RepoNotFound(
                     f"repo {owner}/{repo}{'@' + ref if ref else ''} tidak ditemukan di GitHub "
-                    "(404: salah nama, atau private tanpa akses)." + tip, hint)
+                    "(404: salah nama, atau private tanpa akses)." + tip,
+                    hint,
+                )
             if r.status_code in (401, 403):
                 raise PermissionError(f"GitHub menolak ({r.status_code}): rate limit atau token")
             r.raise_for_status()
@@ -253,8 +269,10 @@ def fetch(source: str) -> list[Package]:
             entries["/".join(parts)] = mem
         skill_dirs = sorted(
             str(PurePosixPath(p).parent) if "/" in p else ""
-            for p in entries if PurePosixPath(p).name == "SKILL.md"
-            and (not sub or p == f"{sub}/SKILL.md" or p.startswith(sub + "/")))
+            for p in entries
+            if PurePosixPath(p).name == "SKILL.md"
+            and (not sub or p == f"{sub}/SKILL.md" or p.startswith(sub + "/"))
+        )
         pkgs: list[Package] = []
         used: set[str] = set()
         for d in skill_dirs:
@@ -272,10 +290,12 @@ def fetch(source: str) -> list[Package]:
             for p, mem in entries.items():
                 if not p.startswith(prefix):
                     continue
-                rel = p[len(prefix):]
+                rel = p[len(prefix) :]
                 # a nested skill folder is its own package
-                if any(f"{prefix}{'/'.join(PurePosixPath(rel).parts[:i])}" in skill_dirs
-                       for i in range(1, len(PurePosixPath(rel).parts))):
+                if any(
+                    f"{prefix}{'/'.join(PurePosixPath(rel).parts[:i])}" in skill_dirs
+                    for i in range(1, len(PurePosixPath(rel).parts))
+                ):
                     continue
                 total += mem.size
                 if len(pkg.files) >= MAX_SKILL_FILES or total > MAX_SKILL_BYTES:
@@ -283,8 +303,9 @@ def fetch(source: str) -> list[Package]:
                 pkg.files[rel] = tar.extractfile(mem).read()
             if not meta.get("description"):
                 # index() reads the header, so give header-less skills one
-                pkg.files["SKILL.md"] = (f"---\nname: {name}\ndescription: {desc}\n---\n"
-                                         f"{body}").encode()
+                pkg.files["SKILL.md"] = (
+                    f"---\nname: {name}\ndescription: {desc}\n---\n{body}"
+                ).encode()
             used.add(name)
             pkgs.append(pkg)
     if not pkgs:
@@ -292,15 +313,16 @@ def fetch(source: str) -> list[Package]:
         raise FileNotFoundError(f"tidak ada SKILL.md di {where}")
     for p in pkgs:
         p.repo = f"{owner}/{repo}"
-        p.files.setdefault(SOURCE_FILE, f"github:{owner}/{repo}{'@' + ref if ref else ''}"
-                           f"/{p.path}\n".encode())
+        p.files.setdefault(
+            SOURCE_FILE, f"github:{owner}/{repo}{'@' + ref if ref else ''}/{p.path}\n".encode()
+        )
     return pkgs
 
 
 def save(pkgs: list[Package], overwrite: bool = False) -> list[tuple[str, str]]:
     """Write fetched packages to ~/.tgagent/skills. Returns (name, status)."""
     out = []
-    root = paths.private_dir(_dir())      # 0700, sama seperti isi ~/.tgagent lain
+    root = paths.private_dir(_dir())  # 0700, sama seperti isi ~/.tgagent lain
     for p in pkgs:
         dest = root / p.name
         if (dest / "SKILL.md").exists() and not overwrite:
@@ -355,6 +377,8 @@ def cli(argv: list[str]) -> int:
     if argv[:1] == ["list"]:
         print(render() or "Belum ada skill.")
         return 0
-    print("Pakai: tgagent skill install <owner/repo> [--ganti] | "
-          "tgagent skill hapus <nama> | tgagent skill list")
+    print(
+        "Pakai: tgagent skill install <owner/repo> [--ganti] | "
+        "tgagent skill hapus <nama> | tgagent skill list"
+    )
     return 2

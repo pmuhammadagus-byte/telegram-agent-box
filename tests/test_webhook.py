@@ -9,7 +9,9 @@ from tgagent import webhook
 
 
 def test_full_url():
-    assert webhook.full_url("https://8080-x.instabox.app/") == "https://8080-x.instabox.app/telegram"
+    assert (
+        webhook.full_url("https://8080-x.instabox.app/") == "https://8080-x.instabox.app/telegram"
+    )
     assert webhook.full_url("https://h/telegram") == "https://h/telegram"
 
 
@@ -21,7 +23,9 @@ def test_setup_publishes_port_and_writes_env(monkeypatch):
 
     def run(cmd, **kw):
         calls.append(cmd)
-        return types.SimpleNamespace(returncode=0, stdout='{"url": "https://8080-abc.instabox.app"}', stderr="")
+        return types.SimpleNamespace(
+            returncode=0, stdout='{"url": "https://8080-abc.instabox.app"}', stderr=""
+        )
 
     out = []
     assert webhook.setup_webhook([], out=out.append, run=run) == 0
@@ -106,8 +110,9 @@ async def test_serve_delivers_update_and_rejects_bad_secret():
 
     bot.set_webhook = set_webhook
     port = _free_port()
-    s = types.SimpleNamespace(WEBHOOK_URL="https://8080-x.instabox.app", WEBHOOK_SECRET="s" * 32,
-                              WEBHOOK_PORT=port)
+    s = types.SimpleNamespace(
+        WEBHOOK_URL="https://8080-x.instabox.app", WEBHOOK_SECRET="s" * 32, WEBHOOK_PORT=port
+    )
     stop = asyncio.Event()
     task = asyncio.create_task(webhook.serve(dp, bot, s, stop))
     for _ in range(50):
@@ -116,15 +121,28 @@ async def test_serve_delivers_update_and_rejects_bad_secret():
             break
     assert registered["url"] == "https://8080-x.instabox.app/telegram"
     assert registered["secret_token"] == "s" * 32
-    upd = {"update_id": 1, "message": {"message_id": 1, "date": 0, "text": "halo",
-                                        "chat": {"id": 5, "type": "private"},
-                                        "from": {"id": 5, "is_bot": False, "first_name": "a"}}}
+    upd = {
+        "update_id": 1,
+        "message": {
+            "message_id": 1,
+            "date": 0,
+            "text": "halo",
+            "chat": {"id": 5, "type": "private"},
+            "from": {"id": 5, "is_bot": False, "first_name": "a"},
+        },
+    }
     async with aiohttp.ClientSession() as http:
-        bad = await http.post(f"http://127.0.0.1:{port}/telegram", json=upd,
-                              headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"})
+        bad = await http.post(
+            f"http://127.0.0.1:{port}/telegram",
+            json=upd,
+            headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"},
+        )
         assert bad.status == 401
-        ok = await http.post(f"http://127.0.0.1:{port}/telegram", json=upd,
-                             headers={"X-Telegram-Bot-Api-Secret-Token": "s" * 32})
+        ok = await http.post(
+            f"http://127.0.0.1:{port}/telegram",
+            json=upd,
+            headers={"X-Telegram-Bot-Api-Secret-Token": "s" * 32},
+        )
         assert ok.status == 200
         health = await http.get(f"http://127.0.0.1:{port}/")
         assert health.status == 200
@@ -139,6 +157,7 @@ async def test_serve_delivers_update_and_rejects_bad_secret():
 
 
 # ---- temuan audit R-7: --port tanpa nilai, dan jangan dengar di 0.0.0.0 ----
+
 
 def test_port_flag_needs_a_number(monkeypatch):
     """`tgagent webhook --port` dulu IndexError, bukan pesan yang bisa dibaca."""
@@ -174,7 +193,9 @@ def test_setup_uses_the_given_port(monkeypatch):
 
     def run(cmd, **kw):
         calls.append(cmd)
-        return types.SimpleNamespace(returncode=0, stdout='{"url": "https://x.instabox.app"}', stderr="")
+        return types.SimpleNamespace(
+            returncode=0, stdout='{"url": "https://x.instabox.app"}', stderr=""
+        )
 
     out = []
     assert webhook.setup_webhook(["--port", "9001"], out=out.append, run=run) == 0
@@ -214,8 +235,9 @@ async def test_serve_listens_on_loopback(monkeypatch):
 
     bot.set_webhook = set_webhook
     port = _free_port()
-    s = types.SimpleNamespace(WEBHOOK_URL="https://8080-x.instabox.app",
-                              WEBHOOK_SECRET="s" * 32, WEBHOOK_PORT=port)
+    s = types.SimpleNamespace(
+        WEBHOOK_URL="https://8080-x.instabox.app", WEBHOOK_SECRET="s" * 32, WEBHOOK_PORT=port
+    )
     stop = asyncio.Event()
     task = asyncio.create_task(webhook.serve(dp, bot, s, stop))
     for _ in range(50):

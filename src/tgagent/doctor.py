@@ -58,8 +58,12 @@ def service_state(run=subprocess.run) -> str:
     if not unit_path().exists() or not shutil.which("systemctl"):
         return ""
     try:
-        r = run(["systemctl", "--user", "is-active", UNIT_NAME],
-                capture_output=True, text=True, timeout=5)
+        r = run(
+            ["systemctl", "--user", "is-active", UNIT_NAME],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
     except Exception:
         return ""
     return (r.stdout or "").strip() or "unknown"
@@ -81,8 +85,9 @@ def bot_status(run=subprocess.run) -> tuple[bool, str]:
 def start_background(popen=subprocess.Popen) -> str:
     """Start `tgagent --bot` detached, logging to ~/.tgagent/bot.log."""
     if service_state() and unit_path().exists():
-        r = subprocess.run(["systemctl", "--user", "restart", UNIT_NAME],
-                           capture_output=True, text=True)
+        r = subprocess.run(
+            ["systemctl", "--user", "restart", UNIT_NAME], capture_output=True, text=True
+        )
         if r.returncode == 0:
             return "bot di-restart lewat service systemd"
     pid = background_pid()
@@ -91,13 +96,23 @@ def start_background(popen=subprocess.Popen) -> str:
     # Popen menyalin fd ke proses anak; induk harus menutupnya, kalau tidak
     # handle-nya bocor selama TUI hidup (dulu dibiarkan terbuka).
     with open(LOG_FILE, "ab") as log:
-        popen([_exe(), "--bot"], stdout=log, stderr=subprocess.STDOUT,
-              stdin=subprocess.DEVNULL, start_new_session=True)
+        popen(
+            [_exe(), "--bot"],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
     return f"bot jalan di background, log: {LOG_FILE}"
 
 
-def restart_bot(run=subprocess.run, popen=subprocess.Popen, kill=os.kill,
-                home: Path | None = None, wait_s: float = 30) -> str:
+def restart_bot(
+    run=subprocess.run,
+    popen=subprocess.Popen,
+    kill=os.kill,
+    home: Path | None = None,
+    wait_s: float = 30,
+) -> str:
     """Make a running bot run the code just installed (install.sh calls this on
     update). The systemd unit is rewritten first so old installs get the
     current restart policy; a background bot is stopped and started again."""
@@ -110,9 +125,13 @@ def restart_bot(run=subprocess.run, popen=subprocess.Popen, kill=os.kill,
 
         unit.write_text(unit_text(_exe()))
         try:
-            ok = all(run(cmd, capture_output=True, text=True).returncode == 0 for cmd in (
-                ["systemctl", "--user", "daemon-reload"],
-                ["systemctl", "--user", "restart", UNIT_NAME]))
+            ok = all(
+                run(cmd, capture_output=True, text=True).returncode == 0
+                for cmd in (
+                    ["systemctl", "--user", "daemon-reload"],
+                    ["systemctl", "--user", "restart", UNIT_NAME],
+                )
+            )
         except FileNotFoundError:
             ok = False
         if ok:
@@ -141,8 +160,12 @@ def stop_background() -> str:
 def recent_log(lines: int = 15, run=subprocess.run) -> str:
     if service_state(run):
         try:
-            r = run(["journalctl", "--user", "-u", "tgagent-bot", "-n", str(lines),
-                     "--no-pager"], capture_output=True, text=True, timeout=5)
+            r = run(
+                ["journalctl", "--user", "-u", "tgagent-bot", "-n", str(lines), "--no-pager"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
             if r.stdout.strip():
                 return r.stdout.strip()
         except Exception:
@@ -177,19 +200,42 @@ async def telegram_checks(token: str, bot_running: bool, client=None) -> list[Ch
             from tgagent.webhook import full_url
 
             if not hook.url:
-                out.append((False, "Webhook", "belum terdaftar di Telegram: "
-                                              "systemctl --user restart tgagent-bot"))
+                out.append(
+                    (
+                        False,
+                        "Webhook",
+                        "belum terdaftar di Telegram: systemctl --user restart tgagent-bot",
+                    )
+                )
             elif hook.url != full_url(want):
-                out.append((False, "Webhook", f"Telegram mengirim ke {hook.url}, bukan {full_url(want)}: "
-                                              "restart bot, atau matikan aplikasi lain yang memakai token ini"))
+                out.append(
+                    (
+                        False,
+                        "Webhook",
+                        f"Telegram mengirim ke {hook.url}, bukan {full_url(want)}: "
+                        "restart bot, atau matikan aplikasi lain yang memakai token ini",
+                    )
+                )
             elif hook.last_error_message:
-                out.append((False, "Webhook", f"error terakhir: {hook.last_error_message} "
-                                              f"({hook.pending_update_count} pesan antre)"))
+                out.append(
+                    (
+                        False,
+                        "Webhook",
+                        f"error terakhir: {hook.last_error_message} "
+                        f"({hook.pending_update_count} pesan antre)",
+                    )
+                )
             else:
                 out.append((True, "Webhook", f"{hook.url} ({hook.pending_update_count} antre)"))
         elif hook.url:
-            out.append((False, "Webhook", f"terpasang ke {hook.url}: bot menghapusnya saat start, "
-                                          "atau matikan aplikasi lain yang memakai token ini"))
+            out.append(
+                (
+                    False,
+                    "Webhook",
+                    f"terpasang ke {hook.url}: bot menghapusnya saat start, "
+                    "atau matikan aplikasi lain yang memakai token ini",
+                )
+            )
         else:
             out.append((True, "Webhook", "tidak ada (polling bisa jalan)"))
         if not bot_running and not want:
@@ -197,8 +243,14 @@ async def telegram_checks(token: str, bot_running: bool, client=None) -> list[Ch
                 await bot.get_updates(offset=-1, limit=1, timeout=0)
                 out.append((True, "Bot lain", "tidak ada proses lain yang memakai token ini"))
             except TelegramConflictError:
-                out.append((False, "Bot lain", "token ini dipakai proses lain (OpenClaw/bot lama?). "
-                                               "Matikan itu, atau buat token baru di @BotFather"))
+                out.append(
+                    (
+                        False,
+                        "Bot lain",
+                        "token ini dipakai proses lain (OpenClaw/bot lama?). "
+                        "Matikan itu, atau buat token baru di @BotFather",
+                    )
+                )
             except Exception:
                 pass
     finally:
@@ -229,8 +281,10 @@ def config_check(values: dict[str, str]) -> list[Check]:
     except ValueError as e:
         return [(False, "Konfigurasi", f"{e}: jalankan `tgagent setup`")]
     ids = values.get("ALLOWED_USER_IDS", "")
-    return [(True, "Konfigurasi", "lengkap"),
-            (True, "Akses", f"hanya ID {ids}" if ids else "pakai /auth <kode>")]
+    return [
+        (True, "Konfigurasi", "lengkap"),
+        (True, "Akses", f"hanya ID {ids}" if ids else "pakai /auth <kode>"),
+    ]
 
 
 async def run_checks(values: dict[str, str], with_model: bool = True) -> list[Check]:
@@ -260,14 +314,27 @@ def unit_check(home: Path | None = None) -> Check:
         text = path.read_text(errors="replace")
     except OSError as e:
         return False, "Unit systemd", f"tidak bisa dibaca: {e}"
-    missing = [d.rstrip("=") for d in ("NoNewPrivileges=true", "PrivateTmp=true",
-                                       "StartLimitBurst=", "StartLimitIntervalSec=",
-                                       'ExecStart="')
-               if d not in text]
+    missing = [
+        d.rstrip("=")
+        for d in (
+            "NoNewPrivileges=true",
+            "PrivateTmp=true",
+            "StartLimitBurst=",
+            "StartLimitIntervalSec=",
+            'ExecStart="',
+        )
+        if d not in text
+    ]
     if missing:
-        return False, "Unit systemd", (
-            "versi lama, tanpa " + ", ".join(missing)
-            + ": jalankan `tgagent service` untuk memperbarui")
+        return (
+            False,
+            "Unit systemd",
+            (
+                "versi lama, tanpa "
+                + ", ".join(missing)
+                + ": jalankan `tgagent service` untuk memperbarui"
+            ),
+        )
     return True, "Unit systemd", "ExecStart ter-quote + hardening aktif"
 
 
@@ -278,9 +345,14 @@ def ripgrep_check(which=None) -> Check:
     found = (which or shutil.which)("rg")
     if found:
         return True, "ripgrep", found
-    return False, "ripgrep", (
-        "tidak ada: tool grep & symbols tidak jalan. Pasang: sudo apt install ripgrep "
-        "(Fedora: sudo dnf install ripgrep, macOS: brew install ripgrep)")
+    return (
+        False,
+        "ripgrep",
+        (
+            "tidak ada: tool grep & symbols tidak jalan. Pasang: sudo apt install ripgrep "
+            "(Fedora: sudo dnf install ripgrep, macOS: brew install ripgrep)"
+        ),
+    )
 
 
 def env_perm_check() -> Check:

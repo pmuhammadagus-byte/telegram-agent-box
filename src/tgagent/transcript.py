@@ -16,11 +16,11 @@ from tgagent import store
 
 logger = logging.getLogger(__name__)
 
-TURNS_LOADED = 12          # newest turns considered for the prompt
-BUDGET_CHARS = 48000       # total size of the history put in front of the model
-RECENT_TURNS = 2           # these keep tool output up to RECENT_CHARS
+TURNS_LOADED = 12  # newest turns considered for the prompt
+BUDGET_CHARS = 48000  # total size of the history put in front of the model
+RECENT_TURNS = 2  # these keep tool output up to RECENT_CHARS
 RECENT_CHARS = 6000
-OLD_CHARS = 1200           # tool output / long args in older turns
+OLD_CHARS = 1200  # tool output / long args in older turns
 
 
 def _cut(text: str, limit: int) -> str:
@@ -38,8 +38,11 @@ def _slim_content(content, limit: int):
     if isinstance(content, BinaryContent):
         return "[lampiran biner tidak disimpan]"
     if isinstance(content, (list, tuple)):
-        return [x if isinstance(x, str) else "[lampiran tidak disimpan]" for x in content] \
-            if any(not isinstance(x, str) for x in content) else list(content)
+        return (
+            [x if isinstance(x, str) else "[lampiran tidak disimpan]" for x in content]
+            if any(not isinstance(x, str) for x in content)
+            else list(content)
+        )
     try:
         import json
 
@@ -59,9 +62,16 @@ def _slim_args(args, limit: int):
 def compact(messages: list, limit: int) -> list:
     """Same messages, attachments dropped, long tool I/O trimmed, no thinking
     parts and no per-request instructions (those are re-sent fresh)."""
-    from pydantic_ai.messages import (ModelRequest, ModelResponse, RetryPromptPart, TextPart,
-                                      ThinkingPart, ToolCallPart, ToolReturnPart,
-                                      UserPromptPart)
+    from pydantic_ai.messages import (
+        ModelRequest,
+        ModelResponse,
+        RetryPromptPart,
+        TextPart,
+        ThinkingPart,
+        ToolCallPart,
+        ToolReturnPart,
+        UserPromptPart,
+    )
 
     out = []
     for m in messages:
@@ -69,8 +79,7 @@ def compact(messages: list, limit: int) -> list:
             parts = []
             for p in m.parts:
                 if isinstance(p, UserPromptPart):
-                    c = p.content if isinstance(p.content, str) else _slim_content(
-                        p.content, limit)
+                    c = p.content if isinstance(p.content, str) else _slim_content(p.content, limit)
                     if isinstance(c, list):
                         c = "\n".join(x for x in c if isinstance(x, str))
                     parts.append(dataclasses.replace(p, content=c))
@@ -102,8 +111,11 @@ def finish(messages: list, reply: str) -> list:
 
     msgs = list(messages)
     # drop a trailing response whose tool calls never got results (timeout)
-    while msgs and isinstance(msgs[-1], ModelResponse) and any(
-            isinstance(p, ToolCallPart) for p in msgs[-1].parts):
+    while (
+        msgs
+        and isinstance(msgs[-1], ModelResponse)
+        and any(isinstance(p, ToolCallPart) for p in msgs[-1].parts)
+    ):
         msgs.pop()
     if msgs and isinstance(msgs[-1], ModelResponse):
         msgs[-1] = dataclasses.replace(msgs[-1], parts=[TextPart(reply)])

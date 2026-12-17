@@ -1,4 +1,5 @@
 """Coworker tools: files and buttons back to the chat, vision, documents, sub-agent."""
+
 import zipfile
 
 import pytest
@@ -85,15 +86,19 @@ async def test_read_document_pdf_docx_xlsx_txt(turn):
     assert "Total 125000" in await vt.read_document(path="inv.pdf")
 
     with zipfile.ZipFile(root / "s.docx", "w") as z:
-        z.writestr("word/document.xml",
-                   "<w:document><w:body><w:p><w:r><w:t>Halo dunia</w:t></w:r></w:p></w:body></w:document>")
+        z.writestr(
+            "word/document.xml",
+            "<w:document><w:body><w:p><w:r><w:t>Halo dunia</w:t></w:r></w:p></w:body></w:document>",
+        )
     assert "Halo dunia" in await vt.read_document(path="s.docx")
 
     with zipfile.ZipFile(root / "d.xlsx", "w") as z:
         z.writestr("xl/sharedStrings.xml", "<sst><si><t>Nama</t></si><si><t>Budi</t></si></sst>")
-        z.writestr("xl/worksheets/sheet1.xml",
-                   '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>42</v></c></row>'
-                   '<row r="2"><c r="A2" t="s"><v>1</v></c></row></sheetData></worksheet>')
+        z.writestr(
+            "xl/worksheets/sheet1.xml",
+            '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>42</v></c></row>'
+            '<row r="2"><c r="A2" t="s"><v>1</v></c></row></sheetData></worksheet>',
+        )
     out = await vt.read_document(path="d.xlsx")
     assert "Nama\t42" in out and "Budi" in out
 
@@ -143,8 +148,17 @@ def test_tools_registered():
     from tgagent import tools
 
     names = {f.__name__ for f in tools.ALL}
-    assert {"send_file", "ask_choice", "view_image", "read_document", "delegate",
-            "browser_screenshot", "mcp_list", "mcp_test", "mcp_remove"} <= names
+    assert {
+        "send_file",
+        "ask_choice",
+        "view_image",
+        "read_document",
+        "delegate",
+        "browser_screenshot",
+        "mcp_list",
+        "mcp_test",
+        "mcp_remove",
+    } <= names
 
 
 async def test_mcp_remove_from_chat_is_rejected(monkeypatch, tmp_path):
@@ -155,4 +169,4 @@ async def test_mcp_remove_from_chat_is_rejected(monkeypatch, tmp_path):
     out = await vt.mcp_remove(name="notion")
     assert "hanya lewat terminal" in out
     assert not (tmp_path / "mcp.json").exists()
-    assert mcp.remove("notion") is False    # backend utuh, cuma pintu chatnya ditutup
+    assert mcp.remove("notion") is False  # backend utuh, cuma pintu chatnya ditutup

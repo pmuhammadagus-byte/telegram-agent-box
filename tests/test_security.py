@@ -39,21 +39,27 @@ def test_bwrap_argv_binds_root_rw(monkeypatch, tmp_path):
     assert argv[i + 1] == str(tmp_path.resolve())
 
 
-@pytest.mark.parametrize("url", [
-    "http://169.254.169.254/latest/meta-data/",
-    "http://metadata.google.internal/computeMetadata/v1/",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://metadata.google.internal/computeMetadata/v1/",
+    ],
+)
 def test_metadata_blocked(url):
     with pytest.raises(policy.PolicyError):
         policy.check_url(url)
 
 
-@pytest.mark.parametrize("url", [
-    "http://192.168.1.10:8080/health",
-    "http://10.0.0.5/",
-    "http://127.0.0.1:9222/",
-    "http://localhost:3000/",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://192.168.1.10:8080/health",
+        "http://10.0.0.5/",
+        "http://127.0.0.1:9222/",
+        "http://localhost:3000/",
+    ],
+)
 def test_private_and_loopback_blocked(url):
     """SSRF guard: private/loopback targets are refused by default."""
     with pytest.raises(policy.PolicyError):
@@ -69,8 +75,9 @@ def test_private_allowed_with_optout(monkeypatch):
 def test_public_allowed_and_dns_checked(monkeypatch):
     policy.check_url("https://example.com")
     # a hostname that resolves to loopback is blocked like a literal IP
-    monkeypatch.setattr(policy.socket, "getaddrinfo",
-                        lambda *a, **k: [(2, 1, 6, "", ("127.0.0.1", 0))])
+    monkeypatch.setattr(
+        policy.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("127.0.0.1", 0))]
+    )
     with pytest.raises(policy.PolicyError):
         policy.check_url("http://rebind.example/")
 

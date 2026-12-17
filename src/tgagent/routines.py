@@ -97,8 +97,9 @@ def parse_when(when: str, now: float, tz: ZoneInfo) -> tuple[str, str, float]:
     )
 
 
-def add(chat_id: int, uid: int, prompt: str, when: str, tz: ZoneInfo,
-        now: float | None = None) -> Routine:
+def add(
+    chat_id: int, uid: int, prompt: str, when: str, tz: ZoneInfo, now: float | None = None
+) -> Routine:
     prompt = prompt.strip()
     if not prompt:
         raise ValueError("isi tugas routine kosong")

@@ -11,6 +11,7 @@ While a turn runs (waiting on a model looks idle too) an activity lease keeps
 the machine up, if INSTABOX_API_KEY is set. Without it the bot still works;
 only a very long silent model call can be paused mid-way.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -47,10 +48,15 @@ def full_url(base: str) -> str:
 
 # ---- setup: tgagent webhook ------------------------------------------------
 
+
 def publish_port(port: int, run=subprocess.run) -> str:
     """Publish PORT with the in-machine instabox-port tool; return its https URL."""
-    r = run(["instabox-port", "publish", str(port), "--name", "tgagent", "--public", "--json"],
-            capture_output=True, text=True, timeout=60)
+    r = run(
+        ["instabox-port", "publish", str(port), "--name", "tgagent", "--public", "--json"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout or "instabox-port gagal").strip()[:300])
     try:
@@ -106,8 +112,10 @@ def setup_webhook(argv: list[str], out=print, run=subprocess.run) -> int:
     args = [a for i, a in enumerate(argv) if a != "--port" and (i == 0 or argv[i - 1] != "--port")]
     if args and args[0] == "off":
         mcp.unset_env("WEBHOOK_URL")
-        out("Mode webhook dimatikan, bot kembali ke polling. "
-            "Jalankan: systemctl --user restart tgagent-bot")
+        out(
+            "Mode webhook dimatikan, bot kembali ke polling. "
+            "Jalankan: systemctl --user restart tgagent-bot"
+        )
         return 0
     if args:
         url = args[0].rstrip("/")
@@ -118,22 +126,29 @@ def setup_webhook(argv: list[str], out=print, run=subprocess.run) -> int:
         try:
             url = publish_port(port, run=run)
         except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as e:
-            out(f"Gagal publish port {port}: {e}\n"
-                "Bukan mesin InstaBox? Beri URL https publik sendiri: tgagent webhook https://...")
+            out(
+                f"Gagal publish port {port}: {e}\n"
+                "Bukan mesin InstaBox? Beri URL https publik sendiri: tgagent webhook https://..."
+            )
             return 1
     mcp.set_env("WEBHOOK_URL", url)
     mcp.set_env("WEBHOOK_PORT", str(port))
     if not os.getenv("WEBHOOK_SECRET"):
         mcp.set_env("WEBHOOK_SECRET", secrets.token_urlsafe(32))
-    out(f"Webhook: {full_url(url)} (port lokal {port})\n"
-        "Jalankan: systemctl --user restart tgagent-bot  lalu  tgagent doctor")
+    out(
+        f"Webhook: {full_url(url)} (port lokal {port})\n"
+        "Jalankan: systemctl --user restart tgagent-bot  lalu  tgagent doctor"
+    )
     if not os.getenv("INSTABOX_API_KEY"):
-        out("Opsional, supaya mesin tidak tidur saat model lama berpikir: "
-            "tgagent secret INSTABOX_API_KEY (key dengan scope machines:write)")
+        out(
+            "Opsional, supaya mesin tidak tidur saat model lama berpikir: "
+            "tgagent secret INSTABOX_API_KEY (key dengan scope machines:write)"
+        )
     return 0
 
 
 # ---- run: webhook server ----------------------------------------------------
+
 
 def bind_host() -> str:
     """Alamat yang didengarkan server webhook; default 127.0.0.1.
@@ -152,14 +167,16 @@ async def serve(dp, bot, settings, stop: asyncio.Event) -> None:
 
     url = full_url(settings.WEBHOOK_URL)
     app = web.Application()
+
     async def health(_r):
         return web.Response(text="tgagent ok")
 
     app.router.add_get("/", health)
     # handle_in_background: answer Telegram at once, run the agent after, so a
     # long turn is never re-delivered as a duplicate by Telegram's retry.
-    SimpleRequestHandler(dispatcher=dp, bot=bot, secret_token=settings.WEBHOOK_SECRET,
-                         handle_in_background=True).register(app, path=WEBHOOK_PATH)
+    SimpleRequestHandler(
+        dispatcher=dp, bot=bot, secret_token=settings.WEBHOOK_SECRET, handle_in_background=True
+    ).register(app, path=WEBHOOK_PATH)
     setup_application(app, dp, bot=bot)
     runner = web.AppRunner(app)
     await runner.setup()
@@ -167,9 +184,12 @@ async def serve(dp, bot, settings, stop: asyncio.Event) -> None:
         host = bind_host()
         site = web.TCPSite(runner, host, settings.WEBHOOK_PORT)
         await site.start()
-        await bot.set_webhook(url, secret_token=settings.WEBHOOK_SECRET,
-                              allowed_updates=dp.resolve_used_update_types(),
-                              drop_pending_updates=False)
+        await bot.set_webhook(
+            url,
+            secret_token=settings.WEBHOOK_SECRET,
+            allowed_updates=dp.resolve_used_update_types(),
+            drop_pending_updates=False,
+        )
         logger.info("webhook mode: %s -> %s:%s", url, host, settings.WEBHOOK_PORT)
         await stop.wait()
     finally:
@@ -180,6 +200,7 @@ async def serve(dp, bot, settings, stop: asyncio.Event) -> None:
 
 
 # ---- keep awake during a turn ----------------------------------------------
+
 
 @contextlib.asynccontextmanager
 async def keep_awake(ttl: int = 300, client=None):

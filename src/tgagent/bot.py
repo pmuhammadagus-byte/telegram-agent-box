@@ -19,8 +19,7 @@ from aiogram.types import (
     Message,
 )
 
-from tgagent import (humanize, mcp, memory, policy, routines, runtime, self_review,
-                     skills, store)
+from tgagent import humanize, mcp, memory, policy, routines, runtime, self_review, skills, store
 from tgagent.agent import _split, run_agent
 from tgagent.config import Settings
 from tgagent.runtime import Turn
@@ -120,9 +119,15 @@ def _elapsed_text(seconds: int) -> str:
     return f"{minutes} menit {rest} detik" if rest else f"{minutes} menit"
 
 
-async def _progress_after(chat_id: int, send, delay_s: float = 20, every_s: float = 60,
-                          max_notes: int = 9, slow_after: int = 4,
-                          slow_every_s: float = 150) -> None:
+async def _progress_after(
+    chat_id: int,
+    send,
+    delay_s: float = 20,
+    every_s: float = 60,
+    max_notes: int = 9,
+    slow_after: int = 4,
+    slow_every_s: float = 150,
+) -> None:
     """Honest progress on long runs, naming the steps actually taken, so a slow
     turn never looks like a dead bot (the 5-minute silence from the 13 Dec test).
 
@@ -152,10 +157,13 @@ async def _progress_after(chat_id: int, send, delay_s: float = 20, every_s: floa
                 # pernah bocor ke chat pada 16 Des. Dua lapis: langkahnya sudah
                 # berupa kalimat, dan scrub jaga-jaga kalau datanya mentah.
                 note = humanize.scrub(
-                    "Masih saya kerjakan, langkah terakhir: " + humanize.steps_text(new))
+                    "Masih saya kerjakan, langkah terakhir: " + humanize.steps_text(new)
+                )
             else:
-                note = ("Masih dikerjakan, model sedang berpikir/lambat. Batas satu pesan "
-                        f"{WORST_CASE_S // 60} menit; lewat itu saya laporkan yang sudah selesai.")
+                note = (
+                    "Masih dikerjakan, model sedang berpikir/lambat. Batas satu pesan "
+                    f"{WORST_CASE_S // 60} menit; lewat itu saya laporkan yang sudah selesai."
+                )
             await send(note + stamp)
         except Exception:
             pass
@@ -175,11 +183,11 @@ async def _keep_typing(chat_id: int) -> None:
 def _strip_md(text: str) -> str:
     """Telegram renders no markdown; strip what the LLM insists on emitting."""
     text = re.sub(r"```[a-zA-Z0-9]*\n?", "", text)  # fenced code blocks
-    text = re.sub(r"`([^`]*)`", r"\1", text)         # inline code
-    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)   # bold
+    text = re.sub(r"`([^`]*)`", r"\1", text)  # inline code
+    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)  # bold
     text = re.sub(r"(?<!\w)\*([^*]+)\*(?!\w)", r"\1", text)  # italic
-    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.M)         # headers
-    text = re.sub(r"^\s*[-*]\s+", "• ", text, flags=re.M)      # bullets
+    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.M)  # headers
+    text = re.sub(r"^\s*[-*]\s+", "• ", text, flags=re.M)  # bullets
     return text
 
 
@@ -195,9 +203,14 @@ async def _deliver(send, chunk: str) -> bool:
     Flood control waits as long as Telegram asks (capped), network and server
     errors back off, a rejected message (bad markup) goes again as plain text.
     Never raises: a reply that cannot be delivered is logged, not a crash."""
-    from aiogram.exceptions import (TelegramEntityTooLarge, TelegramForbiddenError,
-                                    TelegramNetworkError, TelegramRetryAfter,
-                                    TelegramServerError, TelegramUnauthorizedError)
+    from aiogram.exceptions import (
+        TelegramEntityTooLarge,
+        TelegramForbiddenError,
+        TelegramNetworkError,
+        TelegramRetryAfter,
+        TelegramServerError,
+        TelegramUnauthorizedError,
+    )
 
     kw: dict = {}
     for attempt in range(SEND_ATTEMPTS):
@@ -279,7 +292,7 @@ async def cmd_start(message: Message) -> None:
         "Sampaikan tujuannya — debugging, refactor, menulis kode, membaca "
         "repositori, atau menjalankan tes — dan saya kerjakan langsung.\n\n"
         "Saya ingat preferensimu, memakai skill yang kamu pasang dari GitHub, "
-        "dan bisa menjalankan tugas terjadwal (\"rangkum berita AI tiap jam 7\").\n\n"
+        'dan bisa menjalankan tugas terjadwal ("rangkum berita AI tiap jam 7").\n\n'
         "Kirim foto atau dokumen (PDF, DOCX, XLSX) juga bisa saya baca.\n\n"
         "/mcp lihat & tes konektor MCP (tambah/hapus lewat terminal)\n"
         "/memory lihat yang saya ingat\n/skills daftar skill\n"
@@ -356,9 +369,11 @@ async def cmd_skills(message: Message) -> None:
     # dari handler, jadi /skills install ... hanya menampilkan daftar dan tidak
     # mengubah apa pun. Jalur resminya terminal (tgagent skill ...).
     text = skills.render()
-    help_ = ("\n\nPasang/hapus skill lewat terminal: "
-             "tgagent skill install <owner/repo> atau tgagent skill hapus <nama>. "
-             "/skills di chat hanya untuk melihat daftar.")
+    help_ = (
+        "\n\nPasang/hapus skill lewat terminal: "
+        "tgagent skill install <owner/repo> atau tgagent skill hapus <nama>. "
+        "/skills di chat hanya untuk melihat daftar."
+    )
     await _reply(message, html.escape((text or "Belum ada skill.") + help_))
 
 
@@ -406,8 +421,9 @@ async def cmd_mcp(message: Message) -> None:
     if sub in ("add", "hapus", "remove", "del", "rm"):
         note = ""
         # token ditempel di chat (argumen selain kata kunci resmi): jangan simpan
-        extra = [x for x in parts[4:] if x.lower() != "auth"
-                 and not x.lower().startswith("header=")]
+        extra = [
+            x for x in parts[4:] if x.lower() != "auth" and not x.lower().startswith("header=")
+        ]
         if sub == "add" and extra:
             # Looks like a token pasted into chat: never store it.
             try:
@@ -455,10 +471,12 @@ def _turn(chat_id: int, user_id: int, send) -> Turn:
         if len(_choices) >= MAX_PENDING_CHOICES:
             _choices.pop(next(iter(_choices)))
         _choices[token] = options
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=o, callback_data=f"ch:{token}:{i}")]
-            for i, o in enumerate(options)
-        ])
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text=o, callback_data=f"ch:{token}:{i}")]
+                for i, o in enumerate(options)
+            ]
+        )
         await bot.send_message(chat_id, html.escape(question), reply_markup=kb)
 
     async def confirm(question: str, timeout_s: int = 120) -> bool:
@@ -470,10 +488,14 @@ def _turn(chat_id: int, user_id: int, send) -> Turn:
         if len(_approvals) >= MAX_PENDING_CHOICES:
             _approvals.pop(next(iter(_approvals)), None)
         _approvals[token] = fut
-        kb = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="Setujui", callback_data=f"cf:{token}:y"),
-            InlineKeyboardButton(text="Tolak", callback_data=f"cf:{token}:n"),
-        ]])
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(text="Setujui", callback_data=f"cf:{token}:y"),
+                    InlineKeyboardButton(text="Tolak", callback_data=f"cf:{token}:n"),
+                ]
+            ]
+        )
         try:
             # A full code preview (add_tool) has to reach the owner, not the
             # first 1500 characters of it: long questions are split exactly like
@@ -484,21 +506,27 @@ def _turn(chat_id: int, user_id: int, send) -> Turn:
             await bot.send_message(chat_id, parts[-1], reply_markup=kb)
         except Exception:
             logger.warning("prompt persetujuan gagal dikirim; dianggap ditolak")
-            policy.audit("approval", {"chat_id": chat_id},
-                         "ditolak: prompt persetujuan gagal dikirim", 0)
+            policy.audit(
+                "approval", {"chat_id": chat_id}, "ditolak: prompt persetujuan gagal dikirim", 0
+            )
             _approvals.pop(token, None)
             return False
         try:
             return await asyncio.wait_for(fut, timeout_s)
         except asyncio.TimeoutError:
-            policy.audit("approval", {"chat_id": chat_id},
-                         "ditolak: tanpa jawaban (timeout)", timeout_s * 1000)
+            policy.audit(
+                "approval",
+                {"chat_id": chat_id},
+                "ditolak: tanpa jawaban (timeout)",
+                timeout_s * 1000,
+            )
             return False
         finally:
             _approvals.pop(token, None)
 
-    return Turn(chat_id, user_id, send, send_file=send_file,
-                send_choices=send_choices, confirm=confirm)
+    return Turn(
+        chat_id, user_id, send, send_file=send_file, send_choices=send_choices, confirm=confirm
+    )
 
 
 async def run_routine(r: "routines.Routine") -> None:
@@ -531,8 +559,10 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
         # (log aiogram: update 62,9 s untuk pekerjaan 18,0 s = ~45 s senyap).
         # Katakan sekali apa yang sedang terjadi, sebelum kuncinya didapat.
         try:
-            await send("Pesan sebelumnya masih saya kerjakan, jadi pesan ini saya proses "
-                       "setelah itu selesai (biasanya di bawah satu menit).")
+            await send(
+                "Pesan sebelumnya masih saya kerjakan, jadi pesan ini saya proses "
+                "setelah itu selesai (biasanya di bawah satu menit)."
+            )
         except Exception:
             pass
     async with lock:
@@ -545,8 +575,10 @@ async def _process(chat_id: int, user_id: int, text: str, send, images=None) -> 
             logger.exception("turn failed")
             self_review.on_event("error", _self_review_notify)
             try:
-                await send(f"Maaf, ada error saat memproses pesan ini ({type(exc).__name__}). "
-                           "Bot tetap jalan; kirim ulang pesannya. Kalau berulang: tgagent doctor")
+                await send(
+                    f"Maaf, ada error saat memproses pesan ini ({type(exc).__name__}). "
+                    "Bot tetap jalan; kirim ulang pesannya. Kalau berulang: tgagent doctor"
+                )
             except Exception:
                 logger.exception("could not report the error to the chat")
         try:
@@ -625,7 +657,9 @@ async def handle_message(message: Message) -> None:
             d = message.document
             fid, name, size = d.file_id, d.file_name or "file", d.file_size or 0
         if size > UPLOAD_MAX_BYTES:
-            await message.answer("File lebih dari 20 MB, batas download bot Telegram. Kirim versi lebih kecil.")
+            await message.answer(
+                "File lebih dari 20 MB, batas download bot Telegram. Kirim versi lebih kecil."
+            )
             return
         try:
             rel = await _save_upload(fid, name)
@@ -640,15 +674,20 @@ async def handle_message(message: Message) -> None:
             from pydantic_ai import BinaryContent
 
             data = (Path(settings.SANDBOX_ROOT) / rel).read_bytes()
-            mt = "image/png" if rel.lower().endswith(".png") else (
-                "image/webp" if rel.lower().endswith(".webp") else "image/jpeg")
+            mt = (
+                "image/png"
+                if rel.lower().endswith(".png")
+                else ("image/webp" if rel.lower().endswith(".webp") else "image/jpeg")
+            )
             images = [BinaryContent(data=data, media_type=mt)]
             note += " (gambarnya terlampir di pesan ini)"
         else:
             note += " (baca dengan read_document)"
         text = f"{note}\n{text}".strip()
     if not text:
-        await message.answer("Maaf, jenis pesan ini belum bisa saya proses. Kirim teks, foto, atau dokumen.")
+        await message.answer(
+            "Maaf, jenis pesan ini belum bisa saya proses. Kirim teks, foto, atau dokumen."
+        )
         return
     await _process(message.chat.id, message.from_user.id, text, send, images)
 
@@ -687,22 +726,31 @@ async def handle_confirm(cb: CallbackQuery) -> None:
         # Percobaan menekan tombol persetujuan dari akun non-pemilik: layak
         # tercatat, karena yang disetujui di sini adalah kode yang jalan di
         # dalam proses bot.
-        policy.audit("approval", {"oleh": getattr(cb.from_user, "id", None)},
-                     "ditolak: bukan pemilik", 0)
+        policy.audit(
+            "approval", {"oleh": getattr(cb.from_user, "id", None)}, "ditolak: bukan pemilik", 0
+        )
         await cb.answer("Hanya pemilik bot yang bisa menyetujui.")
         return
     try:
         _, token, ans = (cb.data or "").split(":")
         fut = _approvals[token]
     except (ValueError, KeyError):
-        policy.audit("approval", {"oleh": getattr(cb.from_user, "id", None)},
-                     "ditolak: tombol kedaluwarsa", 0)
+        policy.audit(
+            "approval",
+            {"oleh": getattr(cb.from_user, "id", None)},
+            "ditolak: tombol kedaluwarsa",
+            0,
+        )
         await cb.answer("Permintaan ini sudah kedaluwarsa.")
         return
     if not fut.done():
         fut.set_result(ans == "y")
-        policy.audit("approval", {"oleh": cb.from_user.id},
-                     "disetujui" if ans == "y" else "ditolak: pemilik menekan Tolak", 0)
+        policy.audit(
+            "approval",
+            {"oleh": cb.from_user.id},
+            "disetujui" if ans == "y" else "ditolak: pemilik menekan Tolak",
+            0,
+        )
     try:
         await cb.message.edit_reply_markup(reply_markup=None)
     except Exception:
@@ -728,8 +776,9 @@ async def notify_interrupted() -> int:
     for chat_id, text in rows:
         short = text if len(text) <= 120 else text[:117] + "..."
         await _chat_sender(chat_id)(
-            "Bot sempat restart saat mengerjakan pesanmu: \"" + short + "\". "
-            "Hasilnya tidak sempat terkirim; kirim ulang pesannya (atau 'lanjut').")
+            'Bot sempat restart saat mengerjakan pesanmu: "' + short + '". '
+            "Hasilnya tidak sempat terkirim; kirim ulang pesannya (atau 'lanjut')."
+        )
         store.inflight_end(chat_id)
     return len(rows)
 
@@ -746,17 +795,19 @@ async def _supervise(worker: "asyncio.Task", stop: asyncio.Event, what: str):
     """
     stop_wait = asyncio.ensure_future(stop.wait())
     try:
-        done, _ = await asyncio.wait({worker, stop_wait},
-                                     return_when=asyncio.FIRST_COMPLETED)
+        done, _ = await asyncio.wait({worker, stop_wait}, return_when=asyncio.FIRST_COMPLETED)
     finally:
         if not stop_wait.done():
             stop_wait.cancel()
     if worker not in done:
         return None
     err = None if worker.cancelled() else worker.exception()
-    logger.error("%s berhenti sendiri (%s): bot tidak lagi melayani pesan. Keluar supaya "
-                 "service me-restart-nya. Cek: tgagent doctor", what,
-                 err or "selesai tanpa error")
+    logger.error(
+        "%s berhenti sendiri (%s): bot tidak lagi melayani pesan. Keluar supaya "
+        "service me-restart-nya. Cek: tgagent doctor",
+        what,
+        err or "selesai tanpa error",
+    )
     stop.set()  # release the schedulers, so shutdown is not blocked by a dead worker
     return err or RuntimeError(f"{what} berhenti tanpa error")
 
@@ -809,14 +860,16 @@ async def main() -> int:
     try:
         from aiogram.types import BotCommand
 
-        await bot.set_my_commands([
-            BotCommand(command="mcp", description="Konektor MCP: lihat & tes"),
-            BotCommand(command="memory", description="Yang saya ingat tentangmu"),
-            BotCommand(command="skills", description="Skill terpasang"),
-            BotCommand(command="routines", description="Tugas terjadwal"),
-            BotCommand(command="reset", description="Hapus riwayat percakapan"),
-            BotCommand(command="help", description="Bantuan"),
-        ])
+        await bot.set_my_commands(
+            [
+                BotCommand(command="mcp", description="Konektor MCP: lihat & tes"),
+                BotCommand(command="memory", description="Yang saya ingat tentangmu"),
+                BotCommand(command="skills", description="Skill terpasang"),
+                BotCommand(command="routines", description="Tugas terjadwal"),
+                BotCommand(command="reset", description="Hapus riwayat percakapan"),
+                BotCommand(command="help", description="Bantuan"),
+            ]
+        )
     except Exception:
         logger.info("set_my_commands skipped")
     webhook_mode = bool(getattr(settings, "WEBHOOK_URL", ""))
@@ -835,11 +888,16 @@ async def main() -> int:
     except TelegramUnauthorizedError as e:
         # Polling would retry a revoked token forever while looking alive.
         await _close_session()
-        raise SystemExit(f"Telegram menolak TELEGRAM_BOT_TOKEN ({e}). Ganti token: "
-                         "tgagent setup, lalu tgagent doctor.") from None
+        raise SystemExit(
+            f"Telegram menolak TELEGRAM_BOT_TOKEN ({e}). Ganti token: "
+            "tgagent setup, lalu tgagent doctor."
+        ) from None
     except Exception as e:
-        logger.warning("Telegram belum bisa dihubungi (%s); polling terus mencoba. "
-                       "Kalau lama: cek internet server / tgagent doctor", e)
+        logger.warning(
+            "Telegram belum bisa dihubungi (%s); polling terus mencoba. "
+            "Kalau lama: cek internet server / tgagent doctor",
+            e,
+        )
     await notify_interrupted()
     sched = asyncio.create_task(routines.scheduler(run_routine, _tz(), stop))
     review = asyncio.create_task(self_review.scheduler(_self_review_notify, stop))

@@ -46,9 +46,9 @@ DB = paths.DB
 
 AUDIT_MAX_BYTES = 5 * 1024 * 1024
 UPLOAD_MAX_AGE_DAYS = 14
-REPEAT_MIN = 3              # kegagalan konek berturut-turut sebelum konektor dinonaktifkan
+REPEAT_MIN = 3  # kegagalan konek berturut-turut sebelum konektor dinonaktifkan
 NOTIFY_COOLDOWN_S = 24 * 3600
-MIN_GAP_S = 300             # jeda minimal antar review event-driven (anti spam)
+MIN_GAP_S = 300  # jeda minimal antar review event-driven (anti spam)
 STARTUP_DELAY_S = 90
 
 # Kode paket ini sendiri tidak boleh disentuh reviewer (gate).
@@ -71,16 +71,17 @@ def _interval_h() -> int:
 @dataclass
 class Finding:
     kind: str
-    severity: str            # "safe" (boleh diterapkan otomatis) | "warn" | "critical"
-    detail: str              # teks Indonesia untuk laporan pemilik
-    fix: "callable" | None = None   # dijalankan hanya untuk severity "safe"
-    path: Path | None = None        # diperiksa gate sebelum fix dijalankan
-    key: str = ""                   # kunci dedupe notifikasi (default: kind)
+    severity: str  # "safe" (boleh diterapkan otomatis) | "warn" | "critical"
+    detail: str  # teks Indonesia untuk laporan pemilik
+    fix: "callable" | None = None  # dijalankan hanya untuk severity "safe"
+    path: Path | None = None  # diperiksa gate sebelum fix dijalankan
+    key: str = ""  # kunci dedupe notifikasi (default: kind)
     action: str = ""
-    next_step: str = ""             # langkah konkret bagi pemilik (temuan pending)
+    next_step: str = ""  # langkah konkret bagi pemilik (temuan pending)
 
 
 # ---- state sqlite (satu file dengan store bot) ------------------------------
+
 
 def _conn() -> sqlite3.Connection:
     paths.private_file(DB)
@@ -89,9 +90,7 @@ def _conn() -> sqlite3.Connection:
         "CREATE TABLE IF NOT EXISTS self_review("
         " ts REAL, kind TEXT, severity TEXT, detail TEXT, action TEXT)"
     )
-    c.execute(
-        "CREATE TABLE IF NOT EXISTS mcp_fails(name TEXT, ts REAL)"
-    )
+    c.execute("CREATE TABLE IF NOT EXISTS mcp_fails(name TEXT, ts REAL)")
     return c
 
 
@@ -108,15 +107,17 @@ def _db():
 
 def _record(kind: str, severity: str, detail: str, action: str = "") -> None:
     with _db() as c:
-        c.execute("INSERT INTO self_review VALUES (?,?,?,?,?)",
-                  (time.time(), kind, severity, detail[:500], action[:500]))
+        c.execute(
+            "INSERT INTO self_review VALUES (?,?,?,?,?)",
+            (time.time(), kind, severity, detail[:500], action[:500]),
+        )
 
 
 def _last_env_hash() -> str:
     with _db() as c:
         row = c.execute(
-            "SELECT detail FROM self_review WHERE kind='env_hash' "
-            "ORDER BY ts DESC LIMIT 1").fetchone()
+            "SELECT detail FROM self_review WHERE kind='env_hash' ORDER BY ts DESC LIMIT 1"
+        ).fetchone()
         return row[0] if row else ""
 
 
@@ -137,7 +138,8 @@ def _notified_before(key: str) -> bool:
         row = c.execute(
             "SELECT 1 FROM self_review WHERE severity IN ('warn','critical') "
             "AND detail LIKE ? ESCAPE '\\' AND ts >= ? LIMIT 1",
-            (f"[{_like_literal(key)}]%", time.time() - NOTIFY_COOLDOWN_S)).fetchone()
+            (f"[{_like_literal(key)}]%", time.time() - NOTIFY_COOLDOWN_S),
+        ).fetchone()
         return row is not None
 
 
@@ -145,7 +147,8 @@ def _mcp_streak(name: str) -> int:
     with _db() as c:
         row = c.execute(
             "SELECT COUNT(*) FROM mcp_fails WHERE name=? AND ts >= ?",
-            (name, time.time() - 7 * 24 * 3600)).fetchone()
+            (name, time.time() - 7 * 24 * 3600),
+        ).fetchone()
         return int(row[0]) if row else 0
 
 
@@ -165,6 +168,7 @@ def note_mcp_test(name: str, ok: bool) -> None:
 
 # ---- gate --------------------------------------------------------------------
 
+
 def gate_ok(p: Path | None) -> bool:
     """Hanya path di dalam TGAGENT_HOME, dan tidak pernah kode paket sendiri."""
     if p is None:
@@ -179,6 +183,7 @@ def gate_ok(p: Path | None) -> bool:
 
 
 # ---- analisis ----------------------------------------------------------------
+
 
 def _env_hash() -> str:
     try:
@@ -240,8 +245,11 @@ def _tool_risk(src: str) -> str | None:
             root = (node.module or "").split(".")[0]
             if root in RISKY_MODULES:
                 return f"from {node.module} import ..."
-        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-              and node.func.id in RISKY_CALLS):
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in RISKY_CALLS
+        ):
             return f"panggilan {node.func.id}()"
     return None
 
@@ -270,6 +278,7 @@ def _memory_dupes() -> list[tuple[int, int]]:
 
 # ---- perbaikan aman ----------------------------------------------------------
 
+
 def _harden_env(p: Path) -> str:
     from tgagent.config import _harden_env
 
@@ -287,8 +296,10 @@ def _quarantine(name: str, reason: str) -> str:
     dst = dst_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.py"
     src.rename(dst)
     dst.chmod(0o600)
-    return (f"tool '{name}' dikarantina ({reason}) -> quarantine/{dst.name}; "
-            "pulihkan dengan memindahkan file itu balik ke folder tools bila memang aman")
+    return (
+        f"tool '{name}' dikarantina ({reason}) -> quarantine/{dst.name}; "
+        "pulihkan dengan memindahkan file itu balik ke folder tools bila memang aman"
+    )
 
 
 def _disable_mcp(name: str, reason: str) -> str:
@@ -299,9 +310,11 @@ def _disable_mcp(name: str, reason: str) -> str:
     entry["disabled"] = True
     entry["disabled_reason"] = reason[:200]
     mcp._write(data)
-    return (f"konektor '{name}' dinonaktifkan otomatis ({reason}); "
-            "aktifkan lagi lewat terminal (edit ~/.tgagent/mcp.json, lalu restart) "
-            "setelah token/URL diperbaiki")
+    return (
+        f"konektor '{name}' dinonaktifkan otomatis ({reason}); "
+        "aktifkan lagi lewat terminal (edit ~/.tgagent/mcp.json, lalu restart) "
+        "setelah token/URL diperbaiki"
+    )
 
 
 def _rotate_audit(p: Path) -> str:
@@ -315,6 +328,7 @@ def _rotate_audit(p: Path) -> str:
 
 # ---- pengumpulan temuan --------------------------------------------------------
 
+
 def collect() -> list[Finding]:
     from tgagent.config import Settings
 
@@ -326,39 +340,66 @@ def collect() -> list[Finding]:
     if env.exists():
         mode = env.stat().st_mode & 0o777
         if mode & 0o077:
-            out.append(Finding(
-                "env_perm", "safe", f"permission .env {oct(mode)} (harusnya 600)",
-                fix=lambda: _harden_env(env), path=env, key="env_perm"))
+            out.append(
+                Finding(
+                    "env_perm",
+                    "safe",
+                    f"permission .env {oct(mode)} (harusnya 600)",
+                    fix=lambda: _harden_env(env),
+                    path=env,
+                    key="env_perm",
+                )
+            )
 
     # konfigurasi akses
     if not s.ALLOWED_USER_IDS and not s.AUTH_CODE:
-        out.append(Finding(
-            "access_open", "critical", key="access_open",
-            detail="ALLOWED_USER_IDS dan AUTH_CODE kosong: siapa pun yang pertama kirim "
-                   "pesan bisa jadi pemilik bot. Isi ALLOWED_USER_IDS dengan ID Telegram-mu di .env.",
-            next_step="Di mesin bot: tambahkan ALLOWED_USER_IDS=<id Telegram-mu> ke "
-                      "~/.tgagent/.env, lalu restart bot. Jangan lewat chat."))
+        out.append(
+            Finding(
+                "access_open",
+                "critical",
+                key="access_open",
+                detail="ALLOWED_USER_IDS dan AUTH_CODE kosong: siapa pun yang pertama kirim "
+                "pesan bisa jadi pemilik bot. Isi ALLOWED_USER_IDS dengan ID Telegram-mu di .env.",
+                next_step="Di mesin bot: tambahkan ALLOWED_USER_IDS=<id Telegram-mu> ke "
+                "~/.tgagent/.env, lalu restart bot. Jangan lewat chat.",
+            )
+        )
     elif s.AUTH_CODE and len(s.AUTH_CODE) < 8:
-        out.append(Finding(
-            "auth_weak", "warn", key="auth_weak",
-            detail="AUTH_CODE pendek (<8 karakter); perpanjang di .env supaya tidak mudah ditebak.",
-            next_step="Ganti dengan >=12 karakter acak di ~/.tgagent/.env, lalu restart bot."))
+        out.append(
+            Finding(
+                "auth_weak",
+                "warn",
+                key="auth_weak",
+                detail="AUTH_CODE pendek (<8 karakter); perpanjang di .env supaya tidak mudah ditebak.",
+                next_step="Ganti dengan >=12 karakter acak di ~/.tgagent/.env, lalu restart bot.",
+            )
+        )
     if os.getenv("TGAGENT_ALLOW_PRIVATE_NET", "").lower() in ("1", "true", "yes"):
-        out.append(Finding(
-            "private_net", "warn", key="private_net",
-            detail="TGAGENT_ALLOW_PRIVATE_NET aktif: guard anti-SSRF tool http/browser "
-                   "dimatikan. Matikan kalau tidak benar-benar perlu.",
-            next_step="Hapus atau set TGAGENT_ALLOW_PRIVATE_NET=0 di ~/.tgagent/.env lalu "
-                      "restart, supaya proteksi SSRF aktif kembali."))
+        out.append(
+            Finding(
+                "private_net",
+                "warn",
+                key="private_net",
+                detail="TGAGENT_ALLOW_PRIVATE_NET aktif: guard anti-SSRF tool http/browser "
+                "dimatikan. Matikan kalau tidak benar-benar perlu.",
+                next_step="Hapus atau set TGAGENT_ALLOW_PRIVATE_NET=0 di ~/.tgagent/.env lalu "
+                "restart, supaya proteksi SSRF aktif kembali.",
+            )
+        )
 
     # perubahan .env sejak review terakhir
     h = _env_hash()
     if h and _last_env_hash() and h != _last_env_hash():
-        out.append(Finding(
-            "config_changed", "warn", key=f"env:{h[:12]}",
-            detail="Isi .env berubah sejak review terakhir; konfigurasi diperiksa ulang.",
-            next_step="Kalau bukan kamu yang mengubah: periksa ~/.tgagent/.env dan baris "
-                      "terakhir audit.log."))
+        out.append(
+            Finding(
+                "config_changed",
+                "warn",
+                key=f"env:{h[:12]}",
+                detail="Isi .env berubah sejak review terakhir; konfigurasi diperiksa ulang.",
+                next_step="Kalau bukan kamu yang mengubah: periksa ~/.tgagent/.env dan baris "
+                "terakhir audit.log.",
+            )
+        )
 
     # tool dinamis berisiko (jalan di proses bot, tidak di sandbox bwrap)
     tools_dir = Path(paths.TOOLS_DIR)
@@ -370,87 +411,140 @@ def collect() -> list[Finding]:
                 continue
             risk = _tool_risk(src)
             if risk:
-                out.append(Finding(
-                    "risky_tool", "safe", key=f"tool:{f.stem}",
-                    detail=f"tool dinamis '{f.stem}' berisiko jalan di proses bot ({risk}). "
-                           "Dikarantina otomatis; pulihkan manual bila memang aman.",
-                    next_step=f"Baca ~/.tgagent/tools/{f.stem}.py; kalau isinya memang aman, "
-                              "kembalikan dari karantina.",
-                    fix=lambda stem=f.stem, r=risk: _quarantine(stem, r), path=f))
+                out.append(
+                    Finding(
+                        "risky_tool",
+                        "safe",
+                        key=f"tool:{f.stem}",
+                        detail=f"tool dinamis '{f.stem}' berisiko jalan di proses bot ({risk}). "
+                        "Dikarantina otomatis; pulihkan manual bila memang aman.",
+                        next_step=f"Baca ~/.tgagent/tools/{f.stem}.py; kalau isinya memang aman, "
+                        "kembalikan dari karantina.",
+                        fix=lambda stem=f.stem, r=risk: _quarantine(stem, r),
+                        path=f,
+                    )
+                )
 
     # tool bawaan yang gagal berulang di audit.log
     rows = _audit_tail()
     for tool, (err, ok) in _error_stats(rows).items():
         if err >= 3 and err > ok * 2:
-            last = next((str(r.get("outcome")) for r in reversed(rows)
-                         if r.get("tool") == tool
-                         and str(r.get("outcome", "")).startswith(("error:", "http "))), "")
-            out.append(Finding(
-                "recurring_error", "warn", key=f"toolerr:{tool}",
-                detail=f"tool '{tool}' gagal {err}x baru-baru ini (sukses {ok}x): "
-                       f"{last[:160]}. Coba strategi lain saat memanggil tool ini atau "
-                       "perbaiki penyebabnya.",
-                next_step=f"Cari baris yang gagal: grep '{tool}' ~/.tgagent/audit.log, lalu "
-                          "uji penyebabnya di terminal (bukan lewat chat)."))
+            last = next(
+                (
+                    str(r.get("outcome"))
+                    for r in reversed(rows)
+                    if r.get("tool") == tool
+                    and str(r.get("outcome", "")).startswith(("error:", "http "))
+                ),
+                "",
+            )
+            out.append(
+                Finding(
+                    "recurring_error",
+                    "warn",
+                    key=f"toolerr:{tool}",
+                    detail=f"tool '{tool}' gagal {err}x baru-baru ini (sukses {ok}x): "
+                    f"{last[:160]}. Coba strategi lain saat memanggil tool ini atau "
+                    "perbaiki penyebabnya.",
+                    next_step=f"Cari baris yang gagal: grep '{tool}' ~/.tgagent/audit.log, lalu "
+                    "uji penyebabnya di terminal (bukan lewat chat).",
+                )
+            )
 
     # konektor MCP
     try:
         mcp_entries = mcp.servers()
     except Exception as exc:  # config rusak: laporkan, jangan gagalkan review
         mcp_entries = {}
-        out.append(Finding(
-            "mcp_config", "warn", key="mcp_config",
-            detail=f"mcp.json tidak bisa dibaca: {str(exc)[:200]}"))
+        out.append(
+            Finding(
+                "mcp_config",
+                "warn",
+                key="mcp_config",
+                detail=f"mcp.json tidak bisa dibaca: {str(exc)[:200]}",
+            )
+        )
     for name, entry in mcp_entries.items():
         if not isinstance(entry, dict) or entry.get("disabled"):
             continue
         needs = bool(entry.get("headers") or entry.get("env"))
         if needs and not mcp.has_secret(name):
-            out.append(Finding(
-                "mcp_token", "warn", key=f"mcp_token:{name}",
-                detail=f"konektor '{name}' butuh token tapi MCP_{name.upper()}_TOKEN belum "
-                       "dipasang. Pasang via tgagent secret di mesin bot (bukan chat)."))
+            out.append(
+                Finding(
+                    "mcp_token",
+                    "warn",
+                    key=f"mcp_token:{name}",
+                    detail=f"konektor '{name}' butuh token tapi MCP_{name.upper()}_TOKEN belum "
+                    "dipasang. Pasang via tgagent secret di mesin bot (bukan chat).",
+                )
+            )
         if str(entry.get("url", "")).startswith("http://"):
-            out.append(Finding(
-                "mcp_http", "warn", key=f"mcp_http:{name}",
-                detail=f"konektor '{name}' pakai http:// (tidak terenkripsi); "
-                       "ganti ke https:// bila servernya mendukung."))
+            out.append(
+                Finding(
+                    "mcp_http",
+                    "warn",
+                    key=f"mcp_http:{name}",
+                    detail=f"konektor '{name}' pakai http:// (tidak terenkripsi); "
+                    "ganti ke https:// bila servernya mendukung.",
+                )
+            )
         if _mcp_streak(name) >= REPEAT_MIN:
-            out.append(Finding(
-                "mcp_failing", "safe", key=f"mcp_fail:{name}",
-                detail=f"konektor '{name}' gagal konek {_mcp_streak(name)}x berturut-turut.",
-                fix=lambda n=name: _disable_mcp(n, f"gagal konek {REPEAT_MIN}x berturut-turut"),
-                path=Path(mcp.MCP_CONFIG)))
+            out.append(
+                Finding(
+                    "mcp_failing",
+                    "safe",
+                    key=f"mcp_fail:{name}",
+                    detail=f"konektor '{name}' gagal konek {_mcp_streak(name)}x berturut-turut.",
+                    fix=lambda n=name: _disable_mcp(n, f"gagal konek {REPEAT_MIN}x berturut-turut"),
+                    path=Path(mcp.MCP_CONFIG),
+                )
+            )
 
     # daur ulang artefak
     a = Path(policy.AUDIT)
     if a.exists() and a.stat().st_size > AUDIT_MAX_BYTES:
-        out.append(Finding(
-            "audit_rotate", "safe", key="audit_rotate",
-            detail=f"audit.log {a.stat().st_size // 1024 // 1024}MB; diputar ke audit.log.1",
-            fix=lambda: _rotate_audit(a), path=a))
+        out.append(
+            Finding(
+                "audit_rotate",
+                "safe",
+                key="audit_rotate",
+                detail=f"audit.log {a.stat().st_size // 1024 // 1024}MB; diputar ke audit.log.1",
+                fix=lambda: _rotate_audit(a),
+                path=a,
+            )
+        )
 
     uploads = Path(s.SANDBOX_ROOT) / "uploads"
     if uploads.is_dir():
         cut = time.time() - UPLOAD_MAX_AGE_DAYS * 86400
-        old = [d for d in uploads.iterdir()
-               if d.is_dir() and d.stat().st_mtime < cut]
+        old = [d for d in uploads.iterdir() if d.is_dir() and d.stat().st_mtime < cut]
         if old:
             size = sum(f.stat().st_size for d in old for f in d.rglob("*") if f.is_file())
-            out.append(Finding(
-                "uploads_old", "warn", key="uploads_old",
-                detail=f"{len(old)} folder upload > {UPLOAD_MAX_AGE_DAYS} hari "
-                       f"({size // 1024 // 1024}MB) di {uploads}: "
-                       + ", ".join(d.name for d in sorted(old)[:5])
-                       + " (tidak dihapus otomatis karena itu file-mu; hapus manual bila sudah tidak perlu)"))
+            out.append(
+                Finding(
+                    "uploads_old",
+                    "warn",
+                    key="uploads_old",
+                    detail=f"{len(old)} folder upload > {UPLOAD_MAX_AGE_DAYS} hari "
+                    f"({size // 1024 // 1024}MB) di {uploads}: "
+                    + ", ".join(d.name for d in sorted(old)[:5])
+                    + " (tidak dihapus otomatis karena itu file-mu; hapus manual bila sudah tidak perlu)",
+                )
+            )
 
     dupes = _memory_dupes()
     if dupes:
-        out.append(Finding(
-            "mem_dupe", "safe", key="mem_dupe",
-            detail=f"{len(dupes)} memori duplikat (teks sama setelah normalisasi) dihapus.",
-            fix=lambda: ("hapus " + str(sum(memory.delete(u, i) for u, i in dupes))
-                         + " memori duplikat")))
+        out.append(
+            Finding(
+                "mem_dupe",
+                "safe",
+                key="mem_dupe",
+                detail=f"{len(dupes)} memori duplikat (teks sama setelah normalisasi) dihapus.",
+                fix=lambda: (
+                    "hapus " + str(sum(memory.delete(u, i) for u, i in dupes)) + " memori duplikat"
+                ),
+            )
+        )
 
     return out
 
@@ -472,8 +566,10 @@ def _report(trigger: str, fixed: list[Finding], pending: list[Finding]) -> str:
     keputusan, diurutkan dari yang paling penting, lengkap dengan langkahnya."""
     parts = [f"🔍 Self-review ({trigger})"]
     if fixed:
-        parts.append("Ditingkatkan otomatis:\n" + "\n".join(
-            f"• [{f.key or f.kind}] {f.action}" for f in fixed))
+        parts.append(
+            "Ditingkatkan otomatis:\n"
+            + "\n".join(f"• [{f.key or f.kind}] {f.action}" for f in fixed)
+        )
     if pending:
         lines = []
         for f in sorted(pending, key=lambda f: _SEV_ORDER.get(f.severity, 3)):
@@ -493,8 +589,7 @@ async def run_review(trigger: str = "periodic", notify=None) -> str | None:
     global _last_run
     if not enabled():
         return None
-    if (trigger in EVENT_KINDS and _last_run > 0
-            and time.monotonic() - _last_run < MIN_GAP_S):
+    if trigger in EVENT_KINDS and _last_run > 0 and time.monotonic() - _last_run < MIN_GAP_S:
         return None
     _last_run = time.monotonic()
     t0 = time.monotonic()
@@ -531,16 +626,23 @@ async def run_review(trigger: str = "periodic", notify=None) -> str | None:
             await notify(report)
         except Exception:  # noqa: BLE001
             logger.warning("self-review notify failed")
-    policy.audit("self_review", {"trigger": trigger},
-                 f"fixed={len(fixed)} pending={len(pending)}",
-                 int((time.monotonic() - t0) * 1000))
+    policy.audit(
+        "self_review",
+        {"trigger": trigger},
+        f"fixed={len(fixed)} pending={len(pending)}",
+        int((time.monotonic() - t0) * 1000),
+    )
     # Satu baris per siklus, cukup untuk melihat apakah review berguna:
     # berapa temuan, berapa yang ditangani, dan apa yang menunggu.
-    logger.info("self-review %s: %d temuan, %d diterapkan otomatis, %d menunggu keputusan, "
-                "%.0fms%s", trigger, len(findings), len(fixed), len(pending),
-                (time.monotonic() - t0) * 1000,
-                (" menunggu: " + ", ".join(sorted(f.key or f.kind for f in pending)))
-                if pending else "")
+    logger.info(
+        "self-review %s: %d temuan, %d diterapkan otomatis, %d menunggu keputusan, %.0fms%s",
+        trigger,
+        len(findings),
+        len(fixed),
+        len(pending),
+        (time.monotonic() - t0) * 1000,
+        (" menunggu: " + ", ".join(sorted(f.key or f.kind for f in pending))) if pending else "",
+    )
     return report
 
 
