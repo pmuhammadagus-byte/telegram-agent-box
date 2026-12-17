@@ -132,3 +132,50 @@ def test_write_replaces_the_file(tmp_path, monkeypatch):
     assert mod.add("notion", "https://example.com/mcp").startswith("added notion")
     assert "notion" in json.loads(cfg.read_text())["mcpServers"]
     assert not (tmp_path / "mcp.json.tmp").exists()
+
+
+# ---- R-8: URL MCP lewat guard anti-SSRF yang sama dengan tool web ------------
+
+def test_toolset_rejects_private_url(monkeypatch):
+    """mcp.json yang menunjuk ke loopback/LAN tidak boleh dibuka."""
+    from tgagent import policy
+
+    monkeypatch.delenv("TGAGENT_ALLOW_PRIVATE_NET", raising=False)
+    for url in ("http://127.0.0.1:8080/mcp", "http://10.0.0.5/mcp",
+                "http://169.254.169.254/latest/meta-data"):
+        with pytest.raises(policy.PolicyError):
+            mod._guard_url({"url": url})
+
+
+def test_guard_url_ignores_stdio_and_honours_opt_in(monkeypatch):
+    monkeypatch.setenv("TGAGENT_ALLOW_PRIVATE_NET", "1")
+    mod._guard_url({"url": "http://127.0.0.1:8080/mcp"})   # tidak raise
+    monkeypatch.delenv("TGAGENT_ALLOW_PRIVATE_NET", raising=False)
+    # command stdio bukan URL: guard tidak ikut campur
+    mod._guard_url({"command": "npx", "args": ["-y", "server"]})
+    mod._guard_url({})
+
+
+def test_toolset_and_http_status_use_the_guard(monkeypatch):
+    """Kedua jalur URL (bikin toolset & probe status HTTP) dijaga."""
+    import asyncio
+
+    from tgagent import policy
+
+    monkeypatch.delenv("TGAGENT_ALLOW_PRIVATE_NET", raising=False)
+    with pytest.raises(policy.PolicyError):
+        mod._toolset("local", {"url": "http://127.0.0.1:9/mcp"})
+    assert asyncio.run(mod._http_status({"url": "http://127.0.0.1:9/mcp"})) is None
+
+
+def test_load_toolsets_skips_blocked_url(monkeypatch, caplog):
+    """Satu entry yang diblokir dilewati; server lain tetap jalan."""
+    monkeypatch.delenv("TGAGENT_ALLOW_PRIVATE_NET", raising=False)
+    mod._write({"mcpServers": {
+        "internal": {"url": "http://192.168.1.10/mcp"},
+        "public": {"url": "https://mcp.example.com/mcp"},
+    }})
+    with caplog.at_level("WARNING"):
+        names = [ts.wrapped.id for ts in mod.load_toolsets()]
+    assert names == ["public"]
+    assert "internal" in caplog.text

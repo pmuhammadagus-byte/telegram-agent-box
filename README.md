@@ -256,7 +256,7 @@ Disimpan di `~/.tgagent/.env`. Isinya secret: amankan dengan `chmod 600 ~/.tgage
 | `SANDBOX_ROOT` | `~/tgagent-workspace` | folder kerja agent |
 | `WEB_SEARCH` | `duckduckgo` | `duckduckgo` atau `exa` |
 | `EXA_API_KEY` | — | wajib bila `WEB_SEARCH=exa` |
-| `TGAGENT_ALLOW_PRIVATE_NET` | — | `1` bila tool http/browser memang perlu menjangkau jaringan privat/loopback (default: diblokir, anti SSRF) |
+| `TGAGENT_ALLOW_PRIVATE_NET` | — | `1` bila tool http/browser atau URL connector MCP memang perlu menjangkau jaringan privat/loopback (default: diblokir, anti SSRF) |
 | `SELF_REVIEW` | `1` | `0` untuk mematikan self-review (agent memeriksa komposisinya sendiri) |
 | `SELF_REVIEW_INTERVAL_H` | `6` | jarak review periodik dalam jam (minimal 1) |
 | `MAX_FETCH_BYTES` | `2097152` (2 MiB) | batas byte yang dibaca `web_fetch` dan `http_request` dari satu respons; sisanya dilaporkan terpotong |
@@ -665,7 +665,9 @@ Bot ini menjalankan perintah shell atas nama kamu. Pahami batasnya:
   cloud (`169.254.169.254`) termasuk lewat redirect, plus alamat
   privat/loopback/LAN dan hostname yang me-resolve ke sana (anti SSRF). Set
   `TGAGENT_ALLOW_PRIVATE_NET=1` bila memang perlu; catatan: `bash` di sandbox
-  tetap punya akses jaringan penuh — guard ini hanya untuk tool http/browser.
+  tetap punya akses jaringan penuh — guard ini hanya untuk tool http/browser dan
+  URL connector MCP (entry MCP dengan URL privat/loopback dilewati saat
+  `mcp.json` dimuat, alasannya muncul di `/mcp test` dan log).
 - Prompt agent menegaskan konten web adalah data, bukan perintah, dan `add_tool`
   selalu butuh persetujuan pemilik lewat tombol (bukan cukup teks dari agent).
 - Satu instance bot per token: proses kedua keluar langsung (lock

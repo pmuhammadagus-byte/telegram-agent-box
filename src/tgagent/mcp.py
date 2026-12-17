@@ -19,7 +19,7 @@ import os
 import re
 from pathlib import Path
 
-from tgagent import paths
+from tgagent import paths, policy
 from tgagent.paths import HOME
 
 logger = logging.getLogger("tgagent.mcp")
@@ -294,10 +294,25 @@ def _expand(value):
     return value
 
 
+def _guard_url(entry: dict) -> None:
+    """URL MCP melewati guard anti-SSRF yang sama dengan tool web.
+
+    mcp.json bisa memuat URL apa pun (mis. http://127.0.0.1:8080 atau metadata
+    cloud). Sebelum ini jalur URL MCP tidak lewat `policy.check_url`, padahal
+    konektor itu mengirim permintaan keluar dari proses bot: satu entry di
+    config cukup untuk menembus jaringan privat tanpa lewat guard mana pun.
+    Pemanggil menangkap PolicyError (server itu dilewati, bukan crash).
+    """
+    url = entry.get("url")
+    if url:
+        policy.check_url(str(url))
+
+
 def _toolset(name: str, entry: dict):
     from pydantic_ai.mcp import MCPToolset
 
     entry = _expand(entry)
+    _guard_url(entry)
     if "command" in entry:
         from fastmcp.client.transports import StdioTransport
 
@@ -419,6 +434,7 @@ async def _http_status(entry: dict) -> str | None:
         e = _expand(entry)
         if "url" not in e:
             return None
+        _guard_url(e)
         headers = {"Accept": "application/json, text/event-stream",
                    "Content-Type": "application/json", **(e.get("headers") or {})}
         body = {"jsonrpc": "2.0", "id": 1, "method": "initialize",

@@ -29,10 +29,13 @@ async def test_search_backend_failure_degrades_to_bare_agent(scripted, monkeypat
     assert len(calls) == 2                      # exactly one degraded retry
 
 
-async def test_two_broken_pieces_report_both_notes(scripted):
+async def test_two_broken_pieces_report_both_notes(scripted, monkeypatch):
     """Dead connector AND dead search backend: the last rung answers and says so."""
     from tgagent import mcp
 
+    # URL loopback: guard anti-SSRF URL connector (R-8) dimatikan supaya entry
+    # ini benar-benar dicoba lalu gagal, bukan dilewati saat mcp.json dimuat.
+    monkeypatch.setenv("TGAGENT_ALLOW_PRIVATE_NET", "1")
     mcp.add("dead", "http://127.0.0.1:9/mcp", "test-token")
     calls = []
 

@@ -22,6 +22,9 @@ def _iso(tmp_path, monkeypatch):
     for k in list(os.environ):
         if k.startswith("MCP_") and k.endswith("_TOKEN"):
             monkeypatch.delenv(k)
+    # Fixture server-nya jalan di 127.0.0.1: guard anti-SSRF URL MCP (R-8)
+    # harus dimatikan di sini; tes guard-nya sendiri ada di tests/test_mcp.py.
+    monkeypatch.setenv("TGAGENT_ALLOW_PRIVATE_NET", "1")
     yield
 
 
