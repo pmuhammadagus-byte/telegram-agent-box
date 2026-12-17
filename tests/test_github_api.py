@@ -379,3 +379,35 @@ async def test_approved_collaborator_change_still_runs(gh):
     assert out.startswith("status=201"), out
     assert asked and "collaborator" in asked[0]
     assert len(gh.seen) == 1
+
+
+async def test_approval_preview_shows_the_whole_body(gh):
+    """Audit 2026-12-18: pratinjau dipotong 1000 karakter, jadi field yang
+    menentukan di ujung body tidak pernah terlihat pemilik."""
+    body = {"permission": "admin", "note": "x" * 1500, "repo": "o/r"}
+    t, asked = turn_with(False)
+    tok = runtime.current.set(t)
+    try:
+        await tools.github_api(method="PUT", path="/repos/o/r/collaborators/mallory", body=body)
+    finally:
+        runtime.current.reset(tok)
+
+    assert asked, "tidak ada permintaan persetujuan"
+    question = asked[0]
+    assert len(question) > 1000
+    assert '"permission": "admin"' in question  # field yang menentukan terlihat
+    assert "dipotong" not in question
+
+
+async def test_approval_preview_says_when_it_truncates(gh):
+    body = {"description": "y" * 9000}
+    t, asked = turn_with(False)
+    tok = runtime.current.set(t)
+    try:
+        await tools.github_api(method="PATCH", path="/repos/o/r", body={**body, "private": False})
+    finally:
+        runtime.current.reset(tok)
+
+    question = asked[0]
+    assert len(question) < 5000
+    assert "dipotong" in question and "total" in question

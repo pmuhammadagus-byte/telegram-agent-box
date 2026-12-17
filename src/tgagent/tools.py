@@ -627,6 +627,11 @@ async def http_request(url: str, method: str = "GET", body: str = "") -> str:
 # ---- GitHub REST, authenticated ------------------------------------------
 
 GITHUB_API = "https://api.github.com"
+# Isi permintaan yang ditampilkan di tombol persetujuan. Dulu pertanyaannya
+# dipotong 1000 karakter, jadi pemilik menyetujui body yang tidak bisa dinilai
+# (mis. "permission": "admin" di ujung JSON). bot.confirm sudah memecah pesan
+# panjang, jadi batas ini hanya untuk mencegah payload raksasa.
+APPROVAL_PREVIEW_CHARS = 4000
 # Token names the bot already uses for GitHub, in the order skills.py reads them.
 _GH_PATH = re.compile(r"^/[A-Za-z0-9_.\-/{}%,:+=&?~]*$")
 
@@ -760,6 +765,11 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
                 "bot, tidak bisa dijalankan dari sini."
             )
         preview = json.dumps(data, ensure_ascii=False) if data is not None else ""
+        if len(preview) > APPROVAL_PREVIEW_CHARS:
+            preview = (
+                preview[:APPROVAL_PREVIEW_CHARS]
+                + f" ...(dipotong: total {len(preview)} karakter, minta pemilik memeriksa body penuh)"
+            )
         question = f"GitHub: {method} {path} ({why}). Lanjutkan? {preview}"
         for secret_var in GITHUB_TOKEN_VARS:
             secret = os.environ.get(secret_var, "").strip()
@@ -768,7 +778,7 @@ async def github_api(method: str, path: str, body: str | dict | list = "") -> st
         appr_args = {"method": method, "path": path, "alasan": why, "usaha_oleh": turn.user_id}
         t_appr = time.monotonic()
         policy.audit("approval", appr_args, "diminta: aksi GitHub berisiko", 0)
-        if not await turn.confirm(question[:1000]):
+        if not await turn.confirm(question):
             policy.audit(
                 "approval",
                 appr_args,
