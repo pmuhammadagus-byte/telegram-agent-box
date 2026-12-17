@@ -181,20 +181,32 @@ def load_env_file() -> None:
 
 
 def _write_env(lines: list[str]) -> None:
-    """Atomically rewrite ~/.tgagent/.env with owner-only permissions."""
+    """Atomically rewrite ~/.tgagent/.env with owner-only permissions.
+
+    Nama file sementara dulu dibuat lewat `with_suffix(".env.tmp")`, yang untuk
+    `~/.tgagent/.env` menghasilkan `.env.env.tmp`: nama menyesatkan, dan file itu
+    tidak pernah dibersihkan kalau penulisan gagal — padahal isinya seluruh
+    token. Sekarang namanya `.env.tmp` (satu folder dengan `.env`, syarat
+    os.replace) dan file sementara selalu dihapus saat penulisan gagal.
+    """
     paths.ENV.parent.mkdir(parents=True, exist_ok=True)
-    tmp = paths.ENV.with_suffix(".env.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp = paths.ENV.with_name(paths.ENV.name + ".tmp")
     try:
-        os.write(fd, ("\n".join(lines) + ("\n" if lines else "")).encode())
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.replace(tmp, paths.ENV)
-    try:
-        os.chmod(paths.ENV, 0o600)
-    except OSError:
-        pass
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, ("\n".join(lines) + ("\n" if lines else "")).encode())
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, paths.ENV)
+        try:
+            os.chmod(paths.ENV, 0o600)
+        except OSError:
+            pass
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 def set_env(key: str, value: str) -> None:
