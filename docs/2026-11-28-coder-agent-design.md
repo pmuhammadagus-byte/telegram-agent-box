@@ -1,5 +1,21 @@
 # Design: Telegram Agent — Agentic Workspace Bot
 
+> **Dokumen historis (2026-11-28), bukan arsitektur sekarang.** Ini catatan
+> keputusan saat desain awal. Sejak itu kode berubah dan beberapa keputusan di
+> bawah sudah tidak berlaku; yang berlaku adalah README dan kode di `src/tgagent/`.
+> Yang sudah berbeda:
+>
+> - "Tanpa approval": sekarang ada approval pemilik untuk `add_tool`, aksi
+>   GitHub yang berisiko (DELETE, visibilitas, collaborator, secret Actions), dan
+>   pilihan tool dinamis. Lihat `bot._is_owner` dan `tools._gh_risky`.
+> - Python 3.13: paket ini mendukung 3.10+ dan CI menguji 3.10, 3.11, 3.12.
+> - "TUI hanya konfigurasi, tanpa chat": TUI sekarang punya tab chat.
+> - Todo di `data/`: sekarang di `~/.tgagent/todos/`.
+> - "±30 pesan terakhir": sekarang sampai 60 giliran disimpan dan 12 giliran
+>   terbaru diputar ulang dengan batas karakter (`transcript.py`).
+> - Struktur `main.py` + `src/`: sekarang paket `src/tgagent/` dengan entry
+>   `tgagent` (`tui.py:main`).
+
 ## Intent and Why
 
 Bot Telegram sebagai antarmuka kerja sehari-hari ke VM ini: dari HP, user
