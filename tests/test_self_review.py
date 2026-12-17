@@ -205,3 +205,22 @@ async def test_on_event_schedules_review():
             break
         await asyncio.sleep(0.02)
     assert mcp.servers()["bar"].get("disabled") is True
+
+
+# ---- cooldown notifikasi ------------------------------------------------------
+
+def test_like_literal_escapes_wildcards():
+    assert self_review._like_literal("mcp_token:my_server") == r"mcp\_token:my\_server"
+    assert self_review._like_literal("100%") == r"100\%"
+    assert self_review._like_literal(r"a\b") == r"a\\b"
+
+
+def test_notified_before_treats_key_wildcards_as_text():
+    """Kunci temuan harfiah: `_` dan `%` tidak boleh cocok dengan apa pun."""
+    self_review._record("mcp_token", "warn", "[mcp_token:my_server] token lemah")
+    assert self_review._notified_before("mcp_token:my_server") is True
+    assert self_review._notified_before("mcp_token:my-server") is False
+    assert self_review._notified_before("mcp_token:myXserver") is False
+    assert self_review._notified_before("mcp_token:my%server") is False
+    # kunci lain yang seharusnya tetap ditahan cooldown
+    assert self_review._notified_before("mcp_token:my_server") is True
