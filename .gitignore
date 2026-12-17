@@ -12,3 +12,5 @@ build/
 audit.log
 store.db
 data/
+.coverage
+htmlcov/

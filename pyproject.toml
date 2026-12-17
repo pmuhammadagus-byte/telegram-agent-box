@@ -41,8 +41,11 @@ tgagent = "tgagent.tui:main"
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
+    # Liputan tes: `pytest --cov=tgagent` dipakai untuk melihat modul yang
+    # belum tersentuh tes, bukan sebagai ambang yang memblokir commit.
+    "pytest-cov>=5",
     "build>=1.2",
-    # Dipakai tests/test_lint_clean.py: bug yang tidak terlihat mata (nama tak
+    # Dipakai tests/test_code_quality.py: bug yang tidak terlihat mata (nama tak
     # terdefinisi, kode mati, file handle bocor) ikut gagal di CI.
     "ruff>=0.6",
 ]
@@ -59,3 +62,9 @@ packages = ["src/tgagent"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["tgagent"]
+
+[tool.coverage.report]
+show_missing = true
