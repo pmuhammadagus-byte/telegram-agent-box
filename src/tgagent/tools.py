@@ -1158,6 +1158,43 @@ async def git_log(path: str = ".", count: int = 10) -> str:
     )
 
 
+# Interpreter untuk run_pytest/run_target. Dulu keduanya memanggil
+# `.venv/bin/python` tanpa cek apa pun: di proyek tanpa venv perintahnya berhenti
+# dengan "No such file or directory" (exit 127) dan agen melaporkan "test gagal"
+# padahal pytest tidak pernah jalan. Sekarang interpreter yang ada dipakai, dan
+# kalau tidak ada satu pun yang bisa, jawabannya jelas.
+PY_CANDIDATES = (".venv/bin/python", "python3", "python")
+
+
+def _py_pick_snippet(need_pytest: bool = False) -> str:
+    """Shell yang menaruh interpreter siap pakai pertama di $PYPICK.
+
+    Kandidat dicoba di dalam sandbox (`command -v`), jadi yang diuji benar-benar
+    program yang ada di sana. Yang tidak ada cukup dilewati. Kalau semuanya
+    gagal, skrip berhenti dengan exit 127 dan satu pesan yang menjelaskan
+    sebabnya, bukan "No such file or directory".
+    """
+    probe = ' && "$py" -c "import pytest" >/dev/null 2>&1' if need_pytest else ""
+    cands = " ".join(PY_CANDIDATES)
+    if need_pytest:
+        hint = ("tidak ada Python dengan pytest di folder ini (dicoba: "
+                f"{cands}); buat venv: python3 -m venv .venv && "
+                ".venv/bin/pip install -e '.[dev]'")
+    else:
+        hint = f"tidak ada interpreter Python di folder ini (dicoba: {cands})"
+    return (
+        f"for py in {cands}; do\n"
+        f'  if command -v "$py" >/dev/null 2>&1{probe}; then\n'
+        '    PYPICK="$py"; break\n'
+        "  fi\n"
+        "done\n"
+        'if [ -z "$PYPICK" ]; then\n'
+        f'  echo "ERROR: {hint}"\n'
+        "  exit 127\n"
+        "fi\n"
+    )
+
+
 @_logged("run_pytest")
 async def run_pytest(path: str = ".", args: str = "-q") -> str:
     """Jalankan pytest di satu folder dan kembalikan ekor keluarannya sebagai bukti test. Pakai
@@ -1168,7 +1205,9 @@ async def run_pytest(path: str = ".", args: str = "-q") -> str:
         return "ERROR: args contain shell metacharacters"
     p = policy.resolve(path)
     return await bash(
-        command=f"cd {shlex.quote(str(p))} && .venv/bin/python -m pytest {args} 2>&1 | tail -40",
+        command=(f"cd {shlex.quote(str(p))} || exit 1\n"
+                 + _py_pick_snippet(need_pytest=True)
+                 + f'"$PYPICK" -m pytest {args} 2>&1 | tail -40'),
         cwd=".",
     )
 
@@ -1258,12 +1297,15 @@ async def run_target(target: str, args: str = "") -> str:
     p = policy.resolve(target)
     if p.suffix == ".py":
         return await bash(
-            command=(f"cd {shlex.quote(str(p.parent))} && "
-                     f".venv/bin/python {shlex.quote(p.name)} {args} 2>&1 | tail -40"),
+            command=(f"cd {shlex.quote(str(p.parent))} || exit 1\n"
+                     + _py_pick_snippet()
+                     + f'"$PYPICK" {shlex.quote(p.name)} {args} 2>&1 | tail -40'),
             cwd=".",
         )
     return await bash(
-        command=f"cd {shlex.quote(str(p))} && .venv/bin/python -m pytest {args} 2>&1 | tail -40",
+        command=(f"cd {shlex.quote(str(p))} || exit 1\n"
+                 + _py_pick_snippet(need_pytest=True)
+                 + f'"$PYPICK" -m pytest {args} 2>&1 | tail -40'),
         cwd=".",
     )
 
