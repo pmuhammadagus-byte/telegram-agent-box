@@ -1,5 +1,6 @@
 """Installing SKILL.md skills from a GitHub repo tarball."""
 import io
+import stat
 import tarfile
 
 import pytest
@@ -25,6 +26,7 @@ REPO = {
     "skills/systematic-debugging/SKILL.md":
         "---\nname: Systematic Debugging\ndescription: >\n  Use when a bug\n  appears\n---\nSteps.",
     "skills/systematic-debugging/root-cause.md": "trace back",
+    "skills/systematic-debugging/scripts/check.sh": "#!/bin/sh\ntrue\n",
     "skills/no-front/SKILL.md": "# Plain heading\nbody",
     "../escape/SKILL.md": "---\nname: evil\ndescription: x\n---\n",
 }
@@ -142,3 +144,23 @@ def test_suggest_close_repo_name():
     assert skills._suggest("SuperPowers", names) == "superpowers"
     assert skills._suggest("zzz-unrelated", names) == ""
     assert skills._suggest("x", []) == ""
+
+
+def test_installed_files_and_dirs_are_private(tmp_path):
+    """Skill yang dipasang tidak boleh terbaca user lokal lain: 0700/0600.
+
+    `save()` dulu menulis berkas skill 0644 (dan direktori mengikuti umask),
+    padahal isi skill ikut dipakai agent sebagai instruksi."""
+    skills.install("obra/superpowers")
+    assert stat.S_IMODE(tmp_path.stat().st_mode) == 0o700
+    d = tmp_path / "systematic-debugging"
+    assert stat.S_IMODE(d.stat().st_mode) == 0o700
+    assert stat.S_IMODE((d / "scripts").stat().st_mode) == 0o700
+    for f in (d / "SKILL.md", d / "root-cause.md", d / "scripts" / "check.sh",
+              d / ".source"):
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600, f
+    # isi SKILL.md dulu 0644: mode lama diperbaiki saat dipasang ulang
+    (d / "SKILL.md").chmod(0o644)
+    skills.install("obra/superpowers", overwrite=True)
+    assert stat.S_IMODE((d / "SKILL.md").stat().st_mode) == 0o600
+    assert not (tmp_path / ".systematic-debugging.tmp").exists()

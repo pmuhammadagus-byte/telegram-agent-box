@@ -300,20 +300,24 @@ def fetch(source: str) -> list[Package]:
 def save(pkgs: list[Package], overwrite: bool = False) -> list[tuple[str, str]]:
     """Write fetched packages to ~/.tgagent/skills. Returns (name, status)."""
     out = []
+    root = paths.private_dir(_dir())      # 0700, sama seperti isi ~/.tgagent lain
     for p in pkgs:
-        dest = _dir() / p.name
+        dest = root / p.name
         if (dest / "SKILL.md").exists() and not overwrite:
             out.append((p.name, "dilewati (sudah ada)"))
             continue
-        tmp = _dir() / f".{p.name}.tmp"
+        tmp = root / f".{p.name}.tmp"
         shutil.rmtree(tmp, ignore_errors=True)
         for rel, data in p.files.items():
             f = (tmp / rel).resolve()
             if not f.is_relative_to(tmp.resolve()):
                 continue
-            f.parent.mkdir(parents=True, exist_ok=True)
+            # Isi skill privat: direktori 0700, berkas 0600 (seperti
+            # ~/.tgagent lain). chmod 0644 dulu membuat isinya terbaca user
+            # lokal lain begitu SKILLS_DIR dibuat lebih longgar oleh umask.
+            paths.private_dir(f.parent)
             f.write_bytes(data)
-            f.chmod(0o644)
+            paths.restrict(f, paths.FILE_MODE)
         shutil.rmtree(dest, ignore_errors=True)
         tmp.rename(dest)
         out.append((p.name, "dipasang"))
