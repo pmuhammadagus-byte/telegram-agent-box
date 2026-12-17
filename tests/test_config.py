@@ -101,3 +101,30 @@ def test_allowed_ids_spaces_and_trailing_comma(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "k")
     monkeypatch.setenv("ALLOWED_USER_IDS", " 111, 222 ,")
     assert Settings().ALLOWED_USER_IDS == {111, 222}
+
+
+def test_github_user_is_empty_by_default(monkeypatch):
+    """Audit 2026-12-18: default-nya akun penulis repo, jadi pemasangan baru
+    mengira "repo saya" menunjuk ke akun orang lain."""
+    from tgagent.config import Settings
+
+    monkeypatch.delenv("GITHUB_USER", raising=False)
+    assert Settings(validate=False).GITHUB_USER == ""
+
+
+def test_context_does_not_invent_a_github_account(monkeypatch):
+    from tgagent import agent
+    from tgagent.config import Settings
+
+    monkeypatch.delenv("GITHUB_USER", raising=False)
+    ctx = agent._context(Settings(validate=False))
+    assert "pmuhammadagus-byte" not in ctx
+    assert "GET /user" in ctx and "jangan menebak" in ctx
+
+
+def test_env_example_has_no_personal_defaults():
+    import pathlib
+
+    text = (pathlib.Path(__file__).resolve().parents[1] / ".env.example").read_text()
+    assert "/data/workspace" not in text
+    assert "pmuhammadagus" not in text

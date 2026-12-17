@@ -32,12 +32,13 @@ def _capture(monkeypatch, reply="jawaban"):
 @pytest.mark.parametrize("history", [[], [("user", "halo"), ("assistant", "Halo, ada apa?")]])
 async def test_model_gets_instructions_and_question_last(monkeypatch, history):
     seen = _capture(monkeypatch)
+    monkeypatch.setenv("GITHUB_USER", "akun-contoh")  # tidak ada default bawaan lagi
     out = await agent_mod.run_agent("berapa issue di repo saya?", history)
     assert out == "jawaban"
     last = seen[0][-1]
     assert last.parts[-1].content == "berapa issue di repo saya?"
     assert "engineer senior" in last.instructions
-    assert "pmuhammadagus-byte" in last.instructions
+    assert "akun-contoh" in last.instructions
     users = [p.content for m in seen[0] for p in m.parts if p.part_kind == "user-prompt"]
     assert users == [u for r, u in history if r == "user"] + ["berapa issue di repo saya?"]
 

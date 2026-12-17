@@ -122,7 +122,9 @@ class Settings:
             )
         self.FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "").strip()
         self.AUTH_CODE = os.getenv("AUTH_CODE", "")
-        self.GITHUB_USER = os.getenv("GITHUB_USER", "pmuhammadagus-byte")
+        # Kosong = tidak disebutkan. Dulu default-nya akun penulis repo ini, jadi
+        # setiap pemasangan baru mengira "repo saya" menunjuk ke akun orang lain.
+        self.GITHUB_USER = os.getenv("GITHUB_USER", "").strip()
         # Retired: the bot no longer learns by itself (no lessons, no self-made
         # skills). Still parsed so an old .env with AUTO_LEARN=... loads unchanged.
         self.AUTO_LEARN = os.getenv("AUTO_LEARN", "1") not in ("0", "false", "no")

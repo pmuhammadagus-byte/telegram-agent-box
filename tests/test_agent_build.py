@@ -1,7 +1,7 @@
 """Build tests: both web-search backends must construct without error."""
 
 
-def test_run_agent_injects_context(scripted):
+def test_run_agent_injects_context(scripted, monkeypatch):
     """Every prompt must carry GitHub user + live context, question last."""
     import asyncio
 
@@ -16,9 +16,10 @@ def test_run_agent_injects_context(scripted):
         return ModelResponse(parts=[TextPart("ok")])
 
     scripted(model)
+    monkeypatch.setenv("GITHUB_USER", "akun-contoh")  # tidak ada default bawaan lagi
     out = asyncio.run(agent_mod.run_agent("hitung repo saya"))
     assert out == "ok"
-    assert "pmuhammadagus-byte" in captured["last"].instructions
+    assert "akun-contoh" in captured["last"].instructions
     assert "jangan tanya lagi" in captured["last"].instructions
     assert captured["last"].parts[-1].content == "hitung repo saya"
 

@@ -161,9 +161,7 @@ CONTEXT = """KONTEKS SAAT INI (fakta terbaru, pakai ini, jangan tanya lagi):
 - Waktu sekarang: {now}
 - Workspace (root sandbox): {root}. Path relatif dari sini; di luar root pakai path absolut.
   Isi teratas: {workspace}
-- Pemilik GitHub: {user}. "repo saya" / "akun saya" = {user}. GitHub REST (juga repo
-  private, dengan token pemilik): github_api, mis. GET /repos/{user}/NAMA atau
-  GET /user/repos?per_page=100.
+- {github}
 - Konektor MCP terpasang: {connectors}
 - DILARANG meminta token/PAT lewat chat; arahkan ke tgagent secret MCP_<NAMA>_TOKEN di mesin.
 
@@ -488,11 +486,27 @@ def _assistant_context(s) -> dict[str, str]:
     }
 
 
+def _github_line(user: str) -> str:
+    """Satu baris konteks GitHub. Nama akun hanya disebut kalau pemilik mengisinya:
+    dulu default-nya akun penulis repo, sehingga pemasangan baru menunjuk ke akun
+    orang lain."""
+    if user:
+        return (
+            f'Pemilik GitHub: {user}. "repo saya" / "akun saya" = {user}. GitHub REST '
+            "(juga repo private, dengan token pemilik): github_api, mis. "
+            f"GET /repos/{user}/NAMA atau GET /user/repos?per_page=100."
+        )
+    return (
+        "Pemilik GitHub: GITHUB_USER belum diisi, jadi jangan menebak nama akunnya. "
+        "Pakai GET /user lewat github_api, atau tanya pemiliknya."
+    )
+
+
 def _context(s) -> str:
     return CONTEXT.format(
         root=s.SANDBOX_ROOT,
         workspace=_workspace(s.SANDBOX_ROOT),
-        user=s.GITHUB_USER,
+        github=_github_line(s.GITHUB_USER),
         connectors=_connectors(),
         **_assistant_context(s),
     )
