@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from tgagent import memory, routines, runtime, skills
 from tgagent.config import Settings
-from tgagent.tools import _logged
+from tgagent.toolcore import _logged
 
 MAX_UPDATES_PER_TURN = 5
 

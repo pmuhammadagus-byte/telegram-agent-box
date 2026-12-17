@@ -10,17 +10,22 @@ import re
 import shlex
 import signal
 import time
-from collections.abc import Awaitable, Callable
-from functools import wraps
 from pathlib import Path
 
 import httpx
 from urllib.parse import parse_qs, urlparse
 
-from tgagent import config, humanize, policy, runtime
+from tgagent import config, policy, runtime
+from tgagent.toolcore import (
+    GITHUB_TOKEN_VARS,
+    OUT_MAX,
+    _logged,
+    _trim,
+    _outcome,  # noqa: F401 - dipakai tes & modul lain lewat tgagent.tools
+    github_token,
+)
 
 BASH_TIMEOUT = 120
-OUT_MAX = 8000
 
 # grep dan symbols memanggil ripgrep. Tanpa rg, create_subprocess_exec gagal
 # dengan FileNotFoundError yang tidak menjelaskan apa pun ke pengguna.
@@ -83,14 +88,6 @@ async def _kill_tree(proc, group: bool = False) -> None:
         await proc.wait()
 
 
-def _trim(s: str, limit: int = OUT_MAX) -> str:
-    if len(s) <= limit:
-        return s
-    head = s[: limit // 2]
-    tail = s[-(limit // 2) :]
-    return f"{head}\n...<{len(s) - limit} chars trimmed>...\n{tail}"
-
-
 def _human_bytes(n: int) -> str:
     size = float(n)
     for unit in ("B", "KB", "MB", "GB"):
@@ -133,74 +130,6 @@ async def _read_capped(resp, limit: int) -> tuple[bytes, bool]:
         if len(buf) > limit:
             return bytes(buf[:limit]), True
     return bytes(buf), False
-
-
-_STATUS = re.compile(r"^(?:ERROR: [^\n]*\n)?status=(\d{3})\b")
-
-
-def _outcome(out) -> str:
-    """What the audit log records: 'ok' only when the tool really succeeded.
-    A returned 'ERROR: ...' or an HTTP status outside 2xx/3xx is not ok, even
-    though the tool itself ran without raising."""
-    s = out if isinstance(out, str) else ""
-    m = _STATUS.match(s)
-    if m and not 200 <= int(m.group(1)) < 400:
-        return f"http {m.group(1)}"
-    if s.lstrip().startswith("ERROR"):
-        # Penolakan pemilik disengaja, bukan kegagalan teknis: kalau dicatat
-        # sebagai error, self-review akan melaporkan tool bawaan "gagal
-        # berulang" hanya karena pemilik beberapa kali menekan Tolak.
-        first = s.strip().splitlines()[0][7:].strip()
-        if first.startswith(("Pemilik menolak", "Ditolak pemilik")):
-            return "ditolak: " + first[:200]
-        return "error: " + first[:200]
-    return "ok"
-
-
-def _logged(name: str):
-    """Audit every tool call without repeating the boilerplate 9 times."""
-
-    def deco(fn: Callable[..., Awaitable[str]]):
-        @wraps(fn)
-        async def wrapper(**kwargs):
-            t0 = time.monotonic()
-            # The token is machine-owned, never a tool argument. Redact at the
-            # outer boundary too: callbacks and audit arguments can echo it.
-            secrets = ()
-            if name == "github_api":
-                github_token()  # refresh rotated tokens before taking the snapshot
-                secrets = tuple(os.environ.get(v, "").strip() for v in GITHUB_TOKEN_VARS
-                                if os.environ.get(v, "").strip())
-
-            def safe(value):
-                text = str(value)
-                for secret in secrets:
-                    text = text.replace(secret, "***")
-                return text
-
-            audit_args = {k: safe(v) for k, v in kwargs.items()} if secrets else kwargs
-            turn = runtime.current.get()
-            if turn is not None:
-                # Catatan progres untuk pemilik, bukan untuk mesin: kalimat
-                # Indonesia tanpa nama tool/parameter (16 Des: "github_api
-                # /repos/..." pernah bocor ke chat; lihat humanize).
-                turn.steps.append(humanize.step(name, kwargs))
-            try:
-                out = await fn(**kwargs)
-                if secrets:
-                    out = safe(out)
-                policy.audit(name, audit_args, _outcome(out), int((time.monotonic() - t0) * 1000))
-                return out
-            except policy.PolicyError as e:
-                policy.audit(name, audit_args, f"blocked: {safe(e)}", int((time.monotonic() - t0) * 1000))
-                return f"ERROR: {safe(e)}"
-            except Exception as e:
-                policy.audit(name, audit_args, f"error: {safe(e)}", int((time.monotonic() - t0) * 1000))
-                return f"ERROR: {type(e).__name__}: {safe(e)}"
-
-        return wrapper
-
-    return deco
 
 
 @_logged("read_file")
@@ -655,21 +584,7 @@ async def http_request(url: str, method: str = "GET", body: str = "") -> str:
 
 GITHUB_API = "https://api.github.com"
 # Token names the bot already uses for GitHub, in the order skills.py reads them.
-GITHUB_TOKEN_VARS = ("GITHUB_TOKEN", "MCP_GITHUB_TOKEN", "GITHUB_MCP_TOKEN")
 _GH_PATH = re.compile(r"^/[A-Za-z0-9_.\-/{}%,:+=&?~]*$")
-
-
-def github_token() -> tuple[str, str]:
-    """(variable name, token). Re-reads ~/.tgagent/.env so a token the owner
-    just set with `tgagent secret` works on the next message."""
-    from tgagent import mcp
-
-    mcp.load_env_file()
-    for var in GITHUB_TOKEN_VARS:
-        val = os.environ.get(var, "").strip()
-        if val:
-            return var, val
-    return "", ""
 
 
 def _gh_risky(method: str, path: str, data) -> str:
@@ -1347,7 +1262,10 @@ ALL = [
 ]
 
 # Assistant tools (memory, skills, routines, progress updates) live in their own
-# module; imported last because they reuse _logged from this one.
+# module. Keduanya mengimpor decorator audit dari tgagent.toolcore (daun), bukan
+# dari modul ini, supaya tidak ada siklus impor: dulu `import
+# tgagent.assistant_tools` sebagai impor pertama langsung gagal dengan
+# "partially initialized module".
 from tgagent import assistant_tools as _assistant  # noqa: E402
 
 ALL += _assistant.ALL

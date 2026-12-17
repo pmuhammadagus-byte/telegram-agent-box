@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 
 from tgagent import mcp, policy, routines, runtime
-from tgagent.tools import _logged, _trim
+from tgagent.toolcore import _logged, _trim
 
 MAX_FILES_PER_TURN = 10
 MAX_CHOICES = 8
