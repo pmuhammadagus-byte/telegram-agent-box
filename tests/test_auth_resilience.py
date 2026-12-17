@@ -40,13 +40,22 @@ def test_prompt_forbids_token_in_chat_and_unverified_missing():
 
 
 def test_rotated_token_in_file_beats_stale_process_env(tmp_path, monkeypatch):
-    """Owner fixes an expired token in .env while the bot runs: next turn uses it."""
+    """Owner fixes an expired token in .env while the bot runs: next turn uses it.
+
+    Nilai lama datang dari proses yang sama (mis. hasil load turn sebelumnya,
+    atau ditulis lewat `set_env`), jadi kunci itu milik .env dan file menang.
+    Kunci yang bukan dari .env (systemd/host) tetap tidak disentuh.
+    """
     env = tmp_path / ".env"
-    env.write_text("GITHUB_MCP_TOKEN=baru\n")
+    env.write_text("GITHUB_MCP_TOKEN=lama-kedaluwarsa\n")
     monkeypatch.setattr(paths, "ENV", env)
-    monkeypatch.setenv("GITHUB_MCP_TOKEN", "lama-kedaluwarsa")
+    monkeypatch.delenv("GITHUB_MCP_TOKEN", raising=False)
+    monkeypatch.setattr(mcp, "_from_env_file", set())
+    mcp.load_env_file()                                  # turn lama: token basi
+    assert os.environ["GITHUB_MCP_TOKEN"] == "lama-kedaluwarsa"
+    env.write_text("GITHUB_MCP_TOKEN=baru\n")           # pemilik memperbaiki
     monkeypatch.setenv("NOT_IN_FILE", "host")
-    mcp.load_env_file()
+    mcp.load_env_file()                                  # turn berikutnya
     assert os.environ["GITHUB_MCP_TOKEN"] == "baru"
     assert os.environ["NOT_IN_FILE"] == "host"
 
