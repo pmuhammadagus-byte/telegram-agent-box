@@ -382,6 +382,25 @@ def _toolset(name: str, entry: dict):
     raise ValueError("entry needs `url` or `command`")
 
 
+def _redact(text: str) -> str:
+    """Sensor nilai rahasia yang dikenal sebelum teks keluar ke chat.
+
+    Klien MCP bisa menggemakan header (mis. Authorization) di pesan galatnya.
+    github_api sudah menyensor token di setiap teks yang keluar; jalur /mcp test
+    belum, jadi satu galat dari server bisa membawa token ke Telegram.
+    """
+    for key, value in list(os.environ.items()):
+        value = (value or "").strip()
+        if len(value) < 8:
+            continue
+        if key.endswith(("_TOKEN", "_API_KEY", "_SECRET")) or key in (
+            "GITHUB_TOKEN",
+            "TELEGRAM_BOT_TOKEN",
+        ):
+            text = text.replace(value, "***")
+    return text
+
+
 def auth_hint(message: str) -> str:
     """Plain-language next step when a connector rejects its token.
 
@@ -487,6 +506,8 @@ async def _test(name: str) -> str:
         status = await _http_status(entry)
         if status:
             msg = f"HTTP {status}: {msg}"
+        # Sensor dulu, baru potong: memotong lebih dulu bisa menyisakan separuh token.
+        msg = _redact(msg)
         return f"ERROR: {name} gagal konek: {msg[:300]}{auth_hint(msg)}"
     names = [f"{name}_{t.name}" for t in tools]
     shown = ", ".join(names[:15]) + (f", +{len(names) - 15} lagi" if len(names) > 15 else "")

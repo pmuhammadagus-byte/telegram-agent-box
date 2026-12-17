@@ -202,3 +202,28 @@ def test_load_toolsets_skips_blocked_url(monkeypatch, caplog):
         names = [ts.wrapped.id for ts in mod.load_toolsets()]
     assert names == ["public"]
     assert "internal" in caplog.text
+
+
+async def test_mcp_test_error_never_echoes_the_token(monkeypatch):
+    """Audit 2026-12-18: pesan galat klien MCP dikirim ke chat tanpa sensor,
+    padahal klien bisa menggemakan header Authorization."""
+    from tgagent import mcp
+
+    token = "ghp_SECRETTOKEN_abcdefghijklmnop"
+    monkeypatch.setenv("MCP_FOO_TOKEN", token)
+    monkeypatch.setattr(mcp, "servers", lambda: {"foo": {"url": "https://foo.example/mcp"}})
+
+    def boom(name, entry):
+        raise RuntimeError(f"HTTP 401: Bad credentials (Authorization: Bearer {token})")
+
+    monkeypatch.setattr(mcp, "_toolset", boom)
+    monkeypatch.setattr(mcp, "_http_status", _no_status)
+
+    out = await mcp._test("foo")
+
+    assert out.startswith("ERROR")
+    assert token not in out and "***" in out
+
+
+async def _no_status(entry):
+    return None
