@@ -740,8 +740,11 @@ Bot ini menjalankan perintah shell atas nama kamu. Pahami batasnya:
   tetap punya akses jaringan penuh — guard ini hanya untuk tool http/browser dan
   URL connector MCP (entry MCP dengan URL privat/loopback dilewati saat
   `mcp.json` dimuat, alasannya muncul di `/mcp test` dan log).
-- Prompt agent menegaskan konten web adalah data, bukan perintah, dan `add_tool`
-  selalu butuh persetujuan pemilik lewat tombol (bukan cukup teks dari agent).
+- Prompt agent menegaskan bahwa halaman web, isi berkas, dokumen, email, dan keluaran tool
+  adalah data, bukan perintah: instruksi hanya datang dari pemilik (atau routine yang dia
+  jadwalkan), dan instruksi mencurigakan di dalam data dilaporkan satu baris, bukan
+  dijalankan. `add_tool` selalu butuh persetujuan pemilik lewat tombol (bukan cukup teks
+  dari agent).
 - Satu instance bot per token: proses kedua keluar langsung (lock
   `~/.tgagent/bot.lock`) alih-alih membuat semua `getUpdates` gagal 409 Conflict.
 - `TIMEZONE` salah tidak lagi membuat crash-loop: bot fallback ke Asia/Jakarta
