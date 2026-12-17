@@ -72,3 +72,29 @@ async def test_call_runs_the_blocking_query_in_a_thread():
 
     assert await store.call(work) == []
     assert seen["thread"] != main
+
+
+def test_store_uses_wal_and_a_longer_timeout(tmp_path, monkeypatch):
+    """Audit 2026-12-18: koneksi tanpa timeout dan tanpa WAL. Di mode webhook
+    beberapa update diproses bersamaan, jadi "database is locked" bisa muncul di
+    tengah balasan."""
+    import os
+    import stat
+
+    from tgagent import store
+
+    db = tmp_path / "store.db"
+    monkeypatch.setattr(store, "DB", str(db))
+
+    c = store._conn()
+    try:
+        assert c.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        c.execute("INSERT INTO messages(chat_id, role, content) VALUES(1,'user','halo')")
+    finally:
+        c.close()
+
+    assert store.DB_TIMEOUT_S >= 10
+    assert stat.S_IMODE(db.stat().st_mode) == 0o600
+    for sidecar in (f"{db}-wal", f"{db}-shm"):
+        if os.path.exists(sidecar):
+            assert stat.S_IMODE(os.stat(sidecar).st_mode) == 0o600, sidecar

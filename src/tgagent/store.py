@@ -10,13 +10,26 @@ DB = paths.DB
 
 MAX_MSGS = 30
 MAX_CHARS = 24000
+# Satu koneksi yang sedang menulis bisa membuat yang lain menunggu. Bawaan
+# sqlite 5 detik terlalu pendek di mode webhook, yang memproses beberapa update
+# sekaligus: hasilnya "database is locked" di tengah balasan.
+DB_TIMEOUT_S = 10.0
 
 
 def _conn() -> sqlite3.Connection:
     # store.db memuat seluruh transkrip chat: buat 0600 dan rapikan file lama
     # yang masih 0644 sebelum sqlite membukanya.
     paths.private_file(DB)
-    c = sqlite3.connect(DB)
+    c = sqlite3.connect(DB, timeout=DB_TIMEOUT_S)
+    try:
+        # WAL: pembaca tidak memblokir penulis (mode webhook memproses update
+        # bersamaan). Berkas -wal/-shm ikut memuat transkrip, jadi izinnya
+        # dirapikan seperti store.db sendiri.
+        c.execute("PRAGMA journal_mode=WAL")
+        paths.restrict(f"{DB}-wal")
+        paths.restrict(f"{DB}-shm")
+    except sqlite3.DatabaseError:
+        pass  # filesystem yang tidak mendukung WAL: tetap jalan seperti dulu
     c.execute(
         "CREATE TABLE IF NOT EXISTS messages("
         " id INTEGER PRIMARY KEY AUTOINCREMENT,"
