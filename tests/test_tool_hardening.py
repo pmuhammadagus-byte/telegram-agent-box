@@ -217,3 +217,51 @@ async def test_grep_without_ripgrep_says_how_to_install_it(monkeypatch, tmp_path
     for out in (await tools.grep(pattern="x"), await tools.symbols()):
         assert out.startswith("ERROR: ripgrep")
         assert "apt install ripgrep" in out and "tgagent doctor" in out
+
+
+@pytest.mark.asyncio
+async def test_cancelled_turn_kills_the_bash_child(monkeypatch):
+    """Audit 2026-12-18: pembatalan turn (batas giliran/shutdown) dulu
+    meninggalkan perintah di sandbox jalan sampai BASH_TIMEOUT habis, padahal
+    bot sudah melapor "belum selesai"."""
+    import asyncio
+    import os as _os
+
+    killed, group_kills = [], []
+    proc = _HangingProc()
+    monkeypatch.setattr(tools.policy, "have_bwrap", lambda: True)
+    monkeypatch.setattr(tools, "_pids_under", lambda pid: [4242])
+    monkeypatch.setattr(_os, "kill", lambda pid, sig: killed.append(pid))
+    monkeypatch.setattr(_os, "killpg", lambda pgid, sig: group_kills.append(pgid))
+    monkeypatch.setattr(_os, "getpgid", lambda pid: pid)
+    _fake_child(monkeypatch, proc)
+
+    task = asyncio.create_task(tools.bash(command="sleep 999"))
+    await asyncio.sleep(0.05)  # biarkan communicate() benar-benar menunggu
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert killed == [4242], "anak proses di sandbox harus ikut dimatikan"
+    assert group_kills == [999_999]
+    assert proc.killed
+
+
+@pytest.mark.asyncio
+async def test_cancelled_grep_does_not_touch_our_process_group(monkeypatch):
+    import asyncio
+    import os as _os
+
+    group_kills = []
+    proc = _HangingProc()
+    monkeypatch.setattr(_os, "killpg", lambda pgid, sig: group_kills.append(pgid))
+    _fake_child(monkeypatch, proc)
+
+    task = asyncio.create_task(tools.grep(pattern="x"))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert group_kills == [], "grep berbagi process group dengan bot: jangan killpg"
+    assert proc.killed

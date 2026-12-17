@@ -73,6 +73,24 @@ def _pids_under(pid: int) -> list[int]:
     return out
 
 
+def _kill_now(proc, group: bool = False) -> None:
+    """Kill without awaiting, for the cancellation path.
+
+    Saat turn dibatalkan (batas giliran, shutdown), `communicate()` ikut
+    dibatalkan dan perintah di dalam bwrap TIDAK dimatikan oleh jalur timeout
+    tool itu sendiri: ia terus jalan sampai BASH_TIMEOUT habis. Di sini tidak
+    ada await, karena task-nya sedang dibatalkan.
+    """
+    if group:
+        for victim in _pids_under(proc.pid):
+            with contextlib.suppress(ProcessLookupError, OSError):
+                os.kill(victim, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    with contextlib.suppress(ProcessLookupError, OSError):
+        proc.kill()
+
+
 async def _kill_tree(proc, group: bool = False) -> None:
     """Stop a child that blew its deadline, and reap it.
 
@@ -239,6 +257,9 @@ async def grep(pattern: str, path: str = ".", glob_filter: str = "") -> str:
     except (asyncio.TimeoutError, TimeoutError):
         await _kill_tree(proc)
         return "ERROR: grep timed out after 30s"
+    except asyncio.CancelledError:
+        _kill_now(proc)
+        raise
     body = (out + err).decode(errors="replace").replace(str(policy.ROOT) + "/", "")
     return _trim(body.strip()) or "(no matches)"
 
@@ -265,6 +286,9 @@ async def symbols(path: str = ".") -> str:
     except (asyncio.TimeoutError, TimeoutError):
         await _kill_tree(proc)
         return "ERROR: symbols timed out after 30s"
+    except asyncio.CancelledError:
+        _kill_now(proc)
+        raise
     body = out.decode(errors="replace").replace(str(policy.ROOT) + "/", "")
     return _trim(body.strip()[: OUT_MAX * 2]) or "(no definitions)"
 
@@ -296,6 +320,9 @@ async def bash(command: str, cwd: str = ".") -> str:
         # real command running (see _kill_tree).
         await _kill_tree(proc, group=True)
         return f"ERROR: timed out after {BASH_TIMEOUT}s"
+    except asyncio.CancelledError:
+        _kill_now(proc, group=True)  # turn dibatalkan: jangan tinggalkan perintahnya
+        raise
     return _trim(f"exit={proc.returncode}\n{out.decode(errors='replace')}")
 
 
