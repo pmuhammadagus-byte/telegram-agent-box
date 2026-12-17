@@ -3,7 +3,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/pmuhammadagus-byte/telegram-agent-box/main/install.sh | bash
 # Re-run to update: the running bot is restarted on the new version. Env: TGAGENT_DIR
 # (default ~/.tgagent/app), TGAGENT_REF (default main), TGAGENT_COMMIT (pin ke satu commit
-# SHA; diverifikasi setelah checkout), TGAGENT_NO_SETUP=1 to skip the questions,
+# SHA; diverifikasi setelah checkout), TGAGENT_SHA256 (sidik jari isi kode yang
+# diharapkan dari `git archive`; install berhenti kalau tidak cocok),
+# TGAGENT_NO_SETUP=1 to skip the questions,
 # TGAGENT_SERVICE=1 to install the service without asking, TGAGENT_REPO (git URL).
 set -euo pipefail
 
@@ -11,6 +13,7 @@ REPO="${TGAGENT_REPO:-https://github.com/pmuhammadagus-byte/telegram-agent-box.g
 DIR="${TGAGENT_DIR:-$HOME/.tgagent/app}"
 REF="${TGAGENT_REF:-main}"
 COMMIT="${TGAGENT_COMMIT:-}"
+EXPECT_SHA="${TGAGENT_SHA256:-}"
 BIN="$HOME/.local/bin"
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -24,6 +27,25 @@ retry() {
     warn "gagal (percobaan $i/$n), coba lagi dalam $((i * 5)) detik..."
     sleep $((i * 5)); i=$((i + 1))
   done
+}
+
+# Sidik jari SHA-256. Semua jalur install berasal dari "curl | bash" tanpa
+# checksum dari GitHub, jadi tanpa ini tidak ada cara memeriksa bahwa isi kode
+# yang mendarat di mesin sama dengan yang diterbitkan: cukup dicetak supaya
+# pemilik bisa membandingkan, dan TGAGENT_SHA256 membuat install berhenti
+# kalau tidak cocok.
+digest() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d" " -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 | cut -d" " -f1
+  else return 1
+  fi
+}
+
+# Sidik jari pohon kode yang benar-benar ter-checkout (isi berkas, bukan commit
+# SHA): dua pohon dengan isi sama selalu menghasilkan hash sama, jadi nilainya
+# bisa dibandingkan antar mesin dan antar rilis.
+tree_hash() {
+  git -C "$1" archive --format=tar "$(git -C "$1" rev-parse HEAD)" 2>/dev/null | digest
 }
 
 command -v git >/dev/null || die "git belum ada. Pasang: sudo apt install git"
@@ -85,7 +107,21 @@ if [ -n "$COMMIT" ]; then
   [ "$HEAD_SHA" = "$COMMIT" ] \
     || die "checkout tidak sesuai: minta $COMMIT, dapat $HEAD_SHA"
 fi
-say "kode terpasang: $(git -C "$DIR" rev-parse --short HEAD) (ref $REF)"
+if [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+  warn "$DIR masih punya perubahan lokal setelah checkout; isi kode tidak lagi sama dengan rilis"
+fi
+FINGERPRINT="$(tree_hash "$DIR" || true)"
+if [ -n "$FINGERPRINT" ]; then
+  say "kode terpasang: $(git -C "$DIR" rev-parse --short HEAD) (ref $REF)"
+  say "sidik jari kode (sha256 isi): $FINGERPRINT"
+  if [ -n "$EXPECT_SHA" ]; then
+    [ "$FINGERPRINT" = "$EXPECT_SHA" ] \
+      || die "sidik jari tidak cocok: diharapkan $EXPECT_SHA, dapat $FINGERPRINT"
+    say "sidik jari cocok dengan TGAGENT_SHA256"
+  fi
+else
+  warn "tidak bisa menghitung sidik jari (git archive/sha256sum tidak ada); dilewati"
+fi
 
 say "pasang dependensi (venv di $DIR/.venv)"
 if [ ! -x "$DIR/.venv/bin/python" ] || ! "$DIR/.venv/bin/python" -c 'import sys' 2>/dev/null; then

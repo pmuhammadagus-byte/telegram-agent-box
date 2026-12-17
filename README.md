@@ -102,6 +102,15 @@ sebelum memasang apa pun):
 TGAGENT_COMMIT=<sha-40-karakter> bash install.sh
 ```
 
+Installer juga mencetak **sidik jari kode** (`sha256` dari isi pohon kode yang
+ter-checkout, bukan commit SHA). Bandingkan dengan nilai yang diumumkan untuk
+rilis itu; kalau kamu sudah menentukannya sendiri, install berhenti saat tidak
+cocok dan tidak memasang apa pun:
+
+```bash
+TGAGENT_SHA256=<sha256-isi-kode> bash install.sh
+```
+
 Setiap push dan pull request diuji otomatis (GitHub Actions, `.github/workflows/tests.yml`):
 test suite di Python 3.10 dan 3.12, `compileall`, dan `bash -n install.sh`.
 
@@ -111,7 +120,9 @@ Installer akan:
   kurang disertai perintah pemasangannya; bubblewrap dan ripgrep hanya
   peringatan, install tetap jalan),
 - memasang app di `~/.tgagent/app` dan perintah `tgagent` di `~/.local/bin`,
-  lalu menampilkan commit yang terpasang (`TGAGENT_COMMIT` = pin ke satu commit),
+  lalu menampilkan commit serta sidik jari isi kode yang terpasang
+  (`TGAGENT_COMMIT` = pin ke satu commit, `TGAGENT_SHA256` = berhenti kalau isi
+  kode tidak cocok; perubahan lokal yang tersisa juga diperingatkan),
 - bertanya 5 hal: token bot, model, API key, ID Telegram, zona waktu
   (secret tidak tampil saat diketik; kode `/auth` dibuat otomatis),
 - menawarkan menjalankan bot sebagai **service** (hidup terus, auto-restart),
@@ -136,8 +147,8 @@ versi baru, dan perubahan lokal di `~/.tgagent/app` disimpan di `git stash`.
 | `journalctl --user -u tgagent-bot -f` | lihat log bot |
 
 Opsi installer (env): `TGAGENT_REF=<branch>` (default `main`),
-`TGAGENT_DIR=<folder>`, `TGAGENT_NO_SETUP=1` (lewati pertanyaan),
-`TGAGENT_SERVICE=1` (langsung pasang service).
+`TGAGENT_DIR=<folder>`, `TGAGENT_SHA256=<sha256>`, `TGAGENT_NO_SETUP=1`
+(lewati pertanyaan), `TGAGENT_SERVICE=1` (langsung pasang service).
 
 ## Mode asisten
 
