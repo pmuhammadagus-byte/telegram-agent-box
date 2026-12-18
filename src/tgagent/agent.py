@@ -15,6 +15,7 @@ Pieces, each with one job:
 import asyncio
 import contextvars
 import logging
+import os
 import re
 import time
 from collections.abc import Callable
@@ -182,7 +183,26 @@ REQUEST_TIMEOUT_S = 150
 # often ended with no answer at all). 150s keeps the worst case at 12,5
 # minutes instead of 15, and the owner hears the truth sooner.
 RETRY_TIMEOUT_S = 150
-WORST_CASE_S = AGENT_TIMEOUT_S + RETRY_TIMEOUT_S
+# Anggaran terburuk satu pesan: turn penuh, satu percobaan ulang karena model
+# menggantung, lalu satu percobaan lagi kalau jawabannya kosong atau terpotong
+# (run_agent memanggil _attempt ketiga dengan RETRY_TIMEOUT_S). Versi lama cuma
+# menjumlah dua tahap, jadi janji "batas satu pesan" di kabar progres lebih
+# pendek daripada kenyataan.
+WORST_CASE_S = AGENT_TIMEOUT_S + RETRY_TIMEOUT_S + RETRY_TIMEOUT_S
+
+
+def minutes_text(seconds: int) -> str:
+    """Menit apa adanya: bilangan bulat tetap bulat, pecahan satu desimal.
+
+    `seconds // 60` menulis 750 detik sebagai "12 menit" padahal 12,5. Angka ini
+    dibaca pemilik sebagai janji kapan bot melapor, jadi tidak boleh kurang.
+    """
+    minutes = seconds / 60
+    if minutes.is_integer():
+        return f"{int(minutes)}"
+    return f"{minutes:.1f}".replace(".", ",")
+
+
 # How often a reply that fails verification goes back to the model.
 MAX_VERIFY_RETRIES = 2
 
@@ -927,15 +947,42 @@ def _error_reply(exc: BaseException, calls=None) -> str:
 _SECRET_TEXT = re.compile(
     r"(sk-[A-Za-z0-9_\-]{8,}|gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}"
     r"|AIza[A-Za-z0-9_\-]{10,}|xox[baprs]-[A-Za-z0-9\-]{8,}"
+    r"|\d{6,12}:[A-Za-z0-9_-]{30,}"  # token bot Telegram: <id>:<rahasia>
     r"|(?i:bearer)\s+[A-Za-z0-9._\-]{8,}"
     r"|(?i:(?:api[_-]?key|access[_-]?token|authorization|password|token))\s*[=:]\s*\S{6,})"
 )
+
+# Rahasia yang benar-benar dipegang proses ini. Pola di atas cuma menebak bentuk;
+# ini menyamakan nilainya, jadi kunci model berformat bebas (endpoint
+# OpenAI-compatible seperti api.tokenobral.my.id) ikut tersensor sebelum masuk
+# chat atau log. Nilai pendek (AUTH_CODE 6 huruf) dilewati: terlalu gampang
+# muncul sebagai kata biasa.
+_SECRET_ENV = (
+    "TELEGRAM_BOT_TOKEN",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "EXA_API_KEY",
+    "GITHUB_TOKEN",
+    "MCP_GITHUB_TOKEN",
+    "GITHUB_MCP_TOKEN",
+    "AUTH_CODE",
+)
+
+
+def _secret_values() -> tuple[str, ...]:
+    return tuple(
+        value
+        for value in (os.environ.get(name, "").strip() for name in _SECRET_ENV)
+        if len(value) >= 8
+    )
 
 
 def _safe_text(exc: BaseException, limit: int = 200) -> str:
     """Error text that is safe to put in a chat message or a log line: secrets
     masked, control characters and newlines flattened, length capped."""
     text = _SECRET_TEXT.sub("[RAHASIA]", str(exc))
+    for secret in _secret_values():
+        text = text.replace(secret, "[RAHASIA]")
     text = "".join(ch if ch.isprintable() else " " for ch in text)
     text = re.sub(r"\s+", " ", text).strip()
     return text[:limit]
@@ -1011,12 +1058,12 @@ def _broken(reply: str) -> bool:
 def _timeout_reply(calls) -> str:
     if calls:
         return (
-            f"Belum selesai: batas {AGENT_TIMEOUT_S // 60} menit untuk satu pesan habis. "
+            f"Belum selesai: batas {minutes_text(AGENT_TIMEOUT_S)} menit untuk satu pesan habis. "
             f"Yang sudah dikerjakan: {verify.human_summary(calls)}. "
             "Kirim 'lanjut' untuk meneruskan dari situ."
         )
     return (
-        f"Maaf, model tidak menjawab dalam {AGENT_TIMEOUT_S // 60} menit dan percobaan "
+        f"Maaf, model tidak menjawab dalam {minutes_text(AGENT_TIMEOUT_S)} menit dan percobaan "
         "ulang dengan riwayat pendek juga timeout. Kemungkinan model/endpoint sedang "
         "lambat atau mati. Cek base URL / model, lalu jalankan: tgagent doctor"
     )

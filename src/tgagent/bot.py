@@ -143,7 +143,7 @@ async def _progress_after(
     supaya pemilik bisa membedakan 'model gratis ini lambat' dari 'bot
     menggantung'. `max_notes` cukup untuk menutupi WORST_CASE_S: versi lama
     berhenti di 3 catatan, sisanya senyap sampai 15 menit."""
-    from tgagent.agent import WORST_CASE_S
+    from tgagent.agent import WORST_CASE_S, minutes_text
 
     start = time.monotonic()
     await asyncio.sleep(delay_s)
@@ -167,7 +167,7 @@ async def _progress_after(
             else:
                 note = (
                     "Masih dikerjakan, model sedang berpikir/lambat. Batas satu pesan "
-                    f"{WORST_CASE_S // 60} menit; lewat itu saya laporkan yang sudah selesai."
+                    f"{minutes_text(WORST_CASE_S)} menit; lewat itu saya laporkan yang sudah selesai."
                 )
             await send(note + stamp)
         except Exception as e:  # noqa: BLE001 - kabar progres bukan hal krusial

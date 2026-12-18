@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import socket
+import subprocess
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -125,6 +126,50 @@ def have_bwrap() -> bool:
     return shutil.which("bwrap") is not None
 
 
+# Hasil probe, sekali per proses: None = belum diperiksa.
+_BWRAP_PROC: bool | None = None
+
+
+def bwrap_proc_ok() -> bool:
+    """Bisa bwrap me-mount procfs baru di mesin ini?
+
+    MicroVM (InstaBox) dan sebagian kontainer menolak `--proc /proc` dengan
+    EPERM walau user namespace-nya jalan: tiap perintah shell lalu gagal dengan
+    stderr bwrap mentah, dan semua tool yang butuh shell (bash, git, run_pytest)
+    mati tanpa penjelasan. Mount procfs itulah yang membuat /proc host tidak
+    terlihat, jadi kalau ditolak sandbox dijalankan tanpa /proc sama sekali
+    (bwrap tidak me-mount apa pun), bukan tanpa isolasi.
+    """
+    global _BWRAP_PROC
+    if _BWRAP_PROC is None:
+        argv = [
+            "bwrap",
+            "--die-with-parent",
+            "--unshare-pid",
+            "--ro-bind",
+            "/usr",
+            "/usr",
+            "--symlink",
+            "usr/bin",
+            "/bin",
+            "--proc",
+            "/proc",
+            "/bin/true",
+        ]
+        try:
+            _BWRAP_PROC = (
+                subprocess.run(argv, check=False, capture_output=True, timeout=10).returncode == 0
+            )
+        except (OSError, subprocess.SubprocessError):
+            _BWRAP_PROC = False
+        if not _BWRAP_PROC:
+            logger.warning(
+                "bubblewrap tidak bisa me-mount /proc di mesin ini: tool shell jalan "
+                "tanpa /proc (isolasi PID tetap aktif)"
+            )
+    return _BWRAP_PROC
+
+
 def bwrap_argv() -> list[str]:
     """Mount namespace for bash: sandbox root rw, system dirs read-only,
     everything else (including home directories) absent."""
@@ -155,9 +200,9 @@ def bwrap_argv() -> list[str]:
     ):
         if Path(f).exists():
             args += ["--ro-bind", f, f]
+    if bwrap_proc_ok():
+        args += ["--proc", "/proc"]
     args += [
-        "--proc",
-        "/proc",
         "--dev",
         "/dev",
         "--tmpfs",

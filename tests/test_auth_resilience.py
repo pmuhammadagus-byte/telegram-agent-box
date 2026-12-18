@@ -98,7 +98,7 @@ def test_progress_note_matches_real_worst_case():
     assert "WORST_CASE_S" in src and "5 menit tanpa hasil" not in src
     from tgagent import agent as a
 
-    assert a.WORST_CASE_S == a.AGENT_TIMEOUT_S + a.RETRY_TIMEOUT_S
+    assert a.WORST_CASE_S == a.AGENT_TIMEOUT_S + 2 * a.RETRY_TIMEOUT_S
 
 
 def test_doctor_flags_world_readable_env(tmp_path, monkeypatch):

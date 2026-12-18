@@ -323,7 +323,13 @@ async def bash(command: str, cwd: str = ".") -> str:
     except asyncio.CancelledError:
         _kill_now(proc, group=True)  # turn dibatalkan: jangan tinggalkan perintahnya
         raise
-    return _trim(f"exit={proc.returncode}\n{out.decode(errors='replace')}")
+    text = out.decode(errors="replace")
+    if proc.returncode != 0 and text.lstrip().startswith("bwrap:"):
+        # bwrap sendiri yang gagal, bukan perintahnya. Kirim penyebabnya, bukan
+        # stderr mentah yang dibaca model sebagai kesalahan perintahnya.
+        first = text.strip().splitlines()[0][:200]
+        return f"ERROR: sandbox shell tidak bisa dijalankan di mesin ini: {first}. Jalankan `tgagent doctor`."
+    return _trim(f"exit={proc.returncode}\n{text}")
 
 
 @_logged("web_fetch")

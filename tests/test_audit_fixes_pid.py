@@ -27,11 +27,17 @@ def sandbox(tmp_path, monkeypatch):
 
 def test_bwrap_argv_unshares_pid():
     """--proc /proc tanpa --unshare-pid berarti /proc host: sandbox bisa melihat
-    (dan mengirim sinyal ke) semua proses bot, dan membaca /proc/<pid>/environ."""
+    (dan mengirim sinyal ke) semua proses bot, dan membaca /proc/<pid>/environ.
+
+    Kalau mesin menolak mount procfs (microVM), argv sengaja tanpa /proc: tidak
+    ada procfs sama sekali lebih aman daripada procfs host.
+    """
     argv = policy.bwrap_argv()
     assert "--unshare-pid" in argv
-    i = argv.index("--proc")
-    assert argv[i + 1] == "/proc"  # procfs tetap ada, tapi milik PID ns sendiri
+    if "--proc" in argv:
+        i = argv.index("--proc")
+        assert argv[i + 1] == "/proc"  # procfs tetap ada, tapi milik PID ns sendiri
+        assert argv.index("--unshare-pid") < i
 
 
 @pytest.mark.skipif(not policy.have_bwrap(), reason="bwrap not installed")
@@ -65,4 +71,6 @@ async def test_proc_and_basic_commands_still_work(sandbox):
     out = await tools.bash(
         command="head -1 /proc/self/status; echo hi > f.txt && cat f.txt", cwd="."
     )
-    assert "Name:\t" in out and "hi" in out
+    assert "hi" in out
+    if policy.bwrap_proc_ok():
+        assert "Name:\t" in out

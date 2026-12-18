@@ -317,6 +317,7 @@ async def run_checks(values: dict[str, str], with_model: bool = True) -> list[Ch
     checks.append(env_perm_check())
     checks.append(unit_check())
     checks.append(ripgrep_check())
+    checks.append(bwrap_check())
     running, detail = bot_status()
     checks.append((running, "Proses bot", detail))
     checks += await telegram_checks(values["TELEGRAM_BOT_TOKEN"], running)
@@ -375,6 +376,30 @@ def ripgrep_check(which=None) -> Check:
             "tidak ada: tool grep & symbols tidak jalan. Pasang: sudo apt install ripgrep "
             "(Fedora: sudo dnf install ripgrep, macOS: brew install ripgrep)"
         ),
+    )
+
+
+def bwrap_check() -> Check:
+    """Tool bash, git, dan run_pytest menjalankan perintahnya lewat bubblewrap.
+
+    `have_bwrap()` cuma tahu binernya ada; di microVM/kontainer bwrap bisa gagal
+    saat me-mount procfs. Bedakan dua keadaan itu di sini, supaya "tool shell
+    mati" tidak jadi teka-teki.
+    """
+    from tgagent import policy
+
+    if not policy.have_bwrap():
+        return (
+            False,
+            "bubblewrap",
+            ("tidak ada: tool bash, git, dan run_pytest mati. Pasang: sudo apt install bubblewrap"),
+        )
+    if policy.bwrap_proc_ok():
+        return True, "bubblewrap", "siap (sandbox punya /proc sendiri)"
+    return (
+        True,
+        "bubblewrap",
+        "siap tanpa /proc: mesin ini menolak mount procfs, perintah tetap jalan",
     )
 
 
