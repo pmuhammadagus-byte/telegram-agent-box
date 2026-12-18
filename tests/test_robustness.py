@@ -160,6 +160,10 @@ def test_fallback_model_is_used_when_configured(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "k")
     monkeypatch.setenv("MODEL", "openai:gpt-4o")
     monkeypatch.setenv("FALLBACK_MODEL", "openai:gpt-4o-mini")
+    # config.py memuat ~/.tgagent/.env saat diimpor, jadi di mesin yang sudah
+    # dipakai OPENAI_BASE_URL bisa ikut masuk dan _one_model lalu mengembalikan
+    # objek model, bukan string. Tes ini menguji cabang tanpa base URL.
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     assert isinstance(agent._model(Settings(validate=False)), FallbackModel)
     monkeypatch.setenv("FALLBACK_MODEL", "nope:not-a-model")
     assert agent._model(Settings(validate=False)) == "openai:gpt-4o"  # typo never breaks main

@@ -42,6 +42,9 @@ def test_cadence_covers_the_whole_worst_case():
     assert p["slow_every_s"] >= p["every_s"]  # makin lama makin jarang, bukan spam
 
 
-def test_worst_case_is_under_fifteen_minutes():
-    assert agent_mod.WORST_CASE_S == agent_mod.AGENT_TIMEOUT_S + agent_mod.RETRY_TIMEOUT_S
-    assert agent_mod.WORST_CASE_S <= 12.5 * 60
+def test_worst_case_covers_every_attempt_within_fifteen_minutes():
+    """Anggaran terburuk = turn penuh + percobaan ulang karena menggantung +
+    percobaan ketiga untuk jawaban kosong/terpotong. Angka inilah yang dijanjikan
+    kabar progres ke pemilik, jadi harus mencakup ketiganya (dulu cuma dua)."""
+    assert agent_mod.WORST_CASE_S == agent_mod.AGENT_TIMEOUT_S + 2 * agent_mod.RETRY_TIMEOUT_S
+    assert agent_mod.WORST_CASE_S <= 15 * 60
